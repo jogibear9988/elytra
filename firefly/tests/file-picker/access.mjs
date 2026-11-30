@@ -192,9 +192,6 @@ const operations = [
     const file = await handle.getFile();
     check(handle.name === 'selected.txt' && await file.text() === 'original', 'selected file bytes');
     check(file.lastModified === 1700000000000 && file.type === 'text/plain', 'selected file metadata');
-    let denied = false;
-    try { await handle.createWritable(); } catch (error) { denied = error.name === 'NotAllowedError'; }
-    check(denied, 'read grant cannot write');
     check(await handle.queryPermission() === 'granted', 'selected read permission');
     check(await handle.queryPermission({ mode: 'readwrite' }) === 'prompt', 'read grant can request write');
     selected = handle;
@@ -234,6 +231,9 @@ const operations = [
     check(selectedWriteStatus.state === 'prompt', 'read approval leaves the separate write status pending');
     check(await (await rememberedNative.getFile()).text() === 'original', 'restored read sees selected file');
     check(await rememberedNative.queryPermission({ mode: 'readwrite' }) === 'prompt', 'read approval does not grant write');
+    let denied = false;
+    try { await selected.createWritable(); } catch (error) { denied = error.name === 'NotAllowedError'; }
+    check(denied, 'implicit permission request requires a gesture');
   },
   async () => {
     const recipient = new Worker('/native-handle-worker.js', { type: 'module' });
@@ -337,9 +337,8 @@ const operations = [
     const changed = new Promise((resolve) => {
       selectedWriteStatus.addEventListener('change', () => resolve(selectedWriteStatus.state), { once: true });
     });
-    const permission = await selected.requestPermission({ mode: 'readwrite' });
-    check(permission === 'granted' && await changed === 'granted', 'Permissions API observes the native write decision');
     const stream = await selected.createWritable();
+    check(await changed === 'granted', 'Permissions API observes the implicit write approval');
     await stream.write('modified with permission');
     await stream.close();
   },
@@ -347,6 +346,7 @@ const operations = [
     let cancelled = false;
     try { await showOpenFilePicker(); } catch (error) { cancelled = error.name === 'AbortError'; }
     check(cancelled, 'cancel rejects');
+    check(!navigator.userActivation.isActive, 'cancelling does not renew activation');
   },
   async () => {
     const status = await navigator.permissions.query({
@@ -356,8 +356,9 @@ const operations = [
     const changed = new Promise((resolve) => {
       status.addEventListener('change', () => resolve(status.state), { once: true });
     });
-    const decision = await rememberedNative.requestPermission({ mode: 'readwrite' });
-    check(decision === 'denied' && await changed === 'denied', 'Permissions API observes denied write access');
+    let denied = false;
+    try { await rememberedNative.createWritable(); } catch (error) { denied = error.name === 'NotAllowedError'; }
+    check(denied && await changed === 'denied', 'Permissions API observes the implicit write denial');
     check((await navigator.permissions.query({ name: 'file-system', handle: rememberedNative })).state === 'granted',
       'denied write access leaves the approved read status granted');
   },

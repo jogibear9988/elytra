@@ -18168,6 +18168,23 @@ enabled. A negative control using the unchanged browser bridge failed with
 and partition checks passed in the same fixture. A clean build and native
 Linux and Windows execution of this change remain pending.
 
+## Request native write access from createWritable
+
+Opening a writable stream in a Window now uses the same document-bound
+permission prompt as `requestPermission()` when the write state is
+`prompt`. The browser establishes permission before opening the staged
+writer. An existing grant takes the direct path. Workers continue to need
+an existing write grant. The stream result carries the permission decision
+so a live `PermissionStatus` updates on approval and refusal.
+
+The macOS ARM64 Release fixture passed with the rebuilt browser bridge and
+LibWeb writer translation unit, linked against the accepted build objects.
+It verified refusal without another gesture, native approval and denial,
+permission change events, staged close and on-disk readback. It also
+covered the three pickers, cancellation without renewed activation, and
+private storage in windows and workers. Fresh Linux and Windows runtime
+acceptance and service-worker support remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

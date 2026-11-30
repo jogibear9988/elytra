@@ -1274,7 +1274,7 @@ index 00000000000..d08eaf47dd9
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 00000000000..beab3fb96b5
+index 00000000000..de74b5d5be5
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 @@ -0,0 +1,81 @@
@@ -1343,10 +1343,10 @@ index 00000000000..beab3fb96b5
 +    void with_native_token(TokenCallback);
 +    void request_handle(JsonObject, Completion, FileSystemHandle* other = nullptr);
 +
++    void notify_permission_observers(JsonObject const&);
++
 +private:
 +    void permission_operation(StringView, bool writable, GC::Ref<WebIDL::Promise>);
-+
-+    void notify_permission_observers(JsonObject const&);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
 +    GC::Weak<HTML::EnvironmentSettingsObject> m_weak_environment;
@@ -2622,10 +2622,10 @@ index 00000000000..aad95967fcd
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 00000000000..1c53da4cb3f
+index 00000000000..6625dc0771d
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,306 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2883,6 +2883,7 @@ index 00000000000..1c53da4cb3f
 +    request_handle(move(metadata),
 +        [environment = GC::Root { environment() }, handle = GC::Root { *this },
 +            promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            handle->notify_permission_observers(result);
 +            if (reject_if_failed(*promise, result))
 +                return;
 +

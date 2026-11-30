@@ -126,6 +126,11 @@ saveButton.addEventListener('click', async () => {
 | `FileSystemFileHandle.getFile()` | A snapshot of up to 16 MiB with the file’s modification time and media type when recognized. A concurrent change can reject the snapshot. |
 | `FileSystemFileHandle.createWritable()` | Writable handles support `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. `keepExistingData` copies up to 16 MiB. One writer can be open per handle. |
 
+For a file opened read-only, call `createWritable()` from a user gesture
+to prompt for write permission. The promise rejects with `NotAllowedError`
+if the user refuses or a prompt requires a new gesture. A file selected
+with `showSaveFilePicker()` already has a write grant.
+
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.
 If the destination has changed since the writer opened, closing rejects
