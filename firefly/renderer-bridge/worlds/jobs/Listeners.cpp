@@ -154,9 +154,8 @@ JS::Completion WorldJobGuard::State::invoke_handler(
             auto completion = delegate();
             // A foreign callback stored in an owned handler map also needs
             // beforeunload conversion inside its principal frame.
-            if (auto before = Callbacks::before_unload_return_value(event);
-                !completion.is_error() && event.type() == Web::HTML::EventNames::beforeunload
-                && before.has_value()) {
+            if (auto before = Callbacks::before_unload_return_value(event); !completion.is_error()
+                && event.type() == Web::HTML::EventNames::beforeunload && before.has_value()) {
                 auto value = completion.value();
                 if (!value.is_nullish()) {
                     event.set_cancelled(true);

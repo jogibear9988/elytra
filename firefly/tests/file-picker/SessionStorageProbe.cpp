@@ -119,8 +119,8 @@ int main(int argc, char** argv)
         require(MUST(worker_grants.sync_read(worker, sync, first_unsupported_offset - 1, 16))
                     .is_empty(),
             "sync read returns EOF when the requested range crosses the native offset limit");
-        require(MUST(worker_grants.sync_read(worker, sync, first_unsupported_offset - 1, 0))
-                    .is_empty(),
+        require(
+            MUST(worker_grants.sync_read(worker, sync, first_unsupported_offset - 1, 0)).is_empty(),
             "empty sync reads at a valid starting offset do not need to seek");
         auto invalid_read = worker_grants.sync_read(worker, sync, first_unsupported_offset, 1);
         require(invalid_read.is_error() && invalid_read.error().code() == EINVAL,

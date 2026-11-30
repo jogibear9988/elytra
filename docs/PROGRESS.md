@@ -18999,6 +18999,12 @@ IndexedDB during navigation. Ladybird keeps that database in renderer
 memory, so the restart check covers the files that actually persist
 on disk. Cross-pin verification awaits a linked refreshed renderer.
 
+## Format the candidate's listener and filesystem probes
+
+The hosted style check identified the Rust listener callback setup
+and native session probe. Both files now pass the pinned native
+formatter. This change is limited to formatting.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
