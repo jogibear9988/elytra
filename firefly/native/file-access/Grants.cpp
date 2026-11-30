@@ -275,6 +275,33 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_save(Document owner, S
 #endif
 }
 
+ErrorOr<FileAccessGrants::Handle> FileAccessGrants::duplicate_read_grant(
+    Document owner, String const& token)
+{
+#ifdef AK_OS_WINDOWS
+    (void)owner;
+    (void)token;
+    return Error::from_errno(ENOTSUP);
+#else
+    auto entry = TRY(lookup(owner, token));
+    if (m_entries.size() >= max_grants)
+        return Error::from_errno(ENOSPC);
+    auto fd = fcntl(entry->descriptor->fd(), F_DUPFD_CLOEXEC, 0);
+    if (fd < 0)
+        return Error::from_errno(errno);
+    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
+    auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Read));
+    close.disarm();
+    // Keep the display name alive if adding an entry relocates the table.
+    auto name = entry->name;
+    auto reference = entry->native_reference;
+    auto handle = TRY(remember(owner, name.bytes_as_string_view(), entry->kind, move(file)));
+    m_entries.find(handle.token)->value.native_reference = reference;
+    handle.native_reference = move(reference);
+    return handle;
+#endif
+}
+
 #ifndef AK_OS_WINDOWS
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_saved_file(Document owner,
     StringView name, NonnullOwnPtr<Core::File> parent, bool create, RefPtr<PrivateBucket> bucket,

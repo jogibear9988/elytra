@@ -3,11 +3,16 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QTimer>
+#include <QUrl>
 #include <UI/Qt/WebContentView.h>
 
 namespace {
@@ -77,6 +82,12 @@ private:
             if (!canonical.has_value())
                 continue;
             auto title = canonical->title().to_byte_string();
+            if (title == "DROP_READY"sv && !m_dropped) {
+                m_dropped = true;
+                send_native_drop(*view);
+                continue;
+            }
+
             if (!title.starts_with("PICKER_READY_"sv) || title == m_last_title)
                 continue;
 
@@ -92,6 +103,21 @@ private:
         }
     }
 
+    static void send_native_drop(Ladybird::WebContentView& view)
+    {
+        QMimeData mime;
+        mime.setUrls({ QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE")),
+            QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY")) });
+        QPoint position(90, 40);
+        QDragEnterEvent enter(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDragMoveEvent move(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDropEvent drop(position, Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&view, &enter);
+        QCoreApplication::sendEvent(&view, &move);
+        QCoreApplication::sendEvent(&view, &drop);
+    }
+
+    bool m_dropped { false };
     ByteString m_last_title;
     unsigned m_dialogs { 0 };
 };

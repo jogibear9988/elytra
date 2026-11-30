@@ -15,13 +15,16 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/Profile.h>
 #include <LibWebView/StorageJar.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebWorkerClient.h>
 #include <QDir>
 #include <QFileInfo>
+#include <QMimeData>
 #include <QMimeDatabase>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace Firefly {
 namespace {
@@ -782,6 +785,65 @@ namespace {
 
 void Bridge::Impl::initialize_file_access()
 {
+    HubFrontend::set_native_drop_capture([this](Ladybird::RemoteView const& remote,
+                                             QMimeData const& mime, bool dropping)
+                                             -> Optional<Vector<Web::HTML::SelectedFile>> {
+        if (!FileAccessGrants::supported() || !mime.hasUrls())
+            return {};
+        auto view = HubFrontend::canonical_view(remote);
+        if (!view.has_value() || !view->has_traversable())
+            return {};
+        auto const& active = view->traversable().active_document();
+        auto page = active.host();
+        if (!page || !accessible_origin(*page, active.id()))
+            return {};
+        auto id = permission_contents(*page, active.id());
+        if (!id)
+            return {};
+
+        auto& state = windows.at(id);
+        if (!state.file_picker
+            || (state.kind == State::Kind::ChildView && !state.owner_id.has_value()))
+            return {};
+
+        auto const& path = WebView::Application::profile().paths().data;
+        auto canonical
+            = QFileInfo(QString::fromUtf8(path.characters(), path.length())).canonicalFilePath();
+        if (canonical.isEmpty())
+            return {};
+        auto private_path = QDir(canonical).filePath("ElytraOriginFiles").toUtf8();
+        auto private_area
+            = String::from_utf8(StringView(private_path.constData(), private_path.size()));
+        if (private_area.is_error())
+            return {};
+
+        QStringList paths;
+        for (auto const& url : mime.urls()) {
+            if (url.isLocalFile())
+                paths.append(url.toLocalFile());
+        }
+
+        if (!dropping) {
+            Vector<Web::HTML::SelectedFile> descriptions;
+            if (paths.size() <= static_cast<qsizetype>(FilePicker::max_files)) {
+                for (auto const& path : paths) {
+                    QFileInfo info(path);
+                    auto name = info.fileName().toUtf8();
+                    Web::HTML::SelectedFile item { Utf16String::from_utf8(
+                                                       StringView(name.constData(), name.size())),
+                        ByteBuffer {} };
+                    item.set_drop_ticket({}, info.isDir());
+                    descriptions.append(move(item));
+                }
+            }
+
+            return descriptions;
+        }
+
+        auto& picker = *state.file_picker;
+        picker.grants().set_private_area(private_area.release_value());
+        return picker.capture_drop(active.id(), paths);
+    });
     WebView::StorageJar::set_additional_usage_provider(profile_private_usage);
     WebView::WebWorkerClient::set_file_access_provider(
         receive_worker_request, [](auto& worker) { worker_grants->erase(&worker); });
@@ -870,6 +932,36 @@ void Bridge::Impl::initialize_file_access()
                 reply.fail(root.error());
             else
                 reply.send(handle_info(root.value()));
+            return;
+        }
+
+        if (*operation == "redeemDrop"sv) {
+            auto ticket = options.get_string("token"sv);
+            if (!ticket.has_value() || ticket->byte_count() != 36) {
+                reply.fail("TypeError"sv);
+                return;
+            }
+
+            auto document = page->hosted_document_with_id(reply.document);
+            auto const& settings = document->relevant_global_object().relevant_settings_object();
+            Optional<ByteString> origin_key;
+            if (auto key = WebView::obtain_a_storage_key(settings); key.has_value()) {
+                auto serialized = key->to_string();
+                origin_key
+                    = WebView::Profile::routing_identifier(serialized.bytes_as_string_view());
+            }
+
+            auto path = canonical_data.toUtf8();
+            auto handle = picker.redeem_drop(reply.document, *ticket,
+                StringView(path.constData(), path.size()),
+                origin_key.has_value() ? Optional<StringView>(origin_key->view())
+                                       : Optional<StringView> {});
+            if (handle.is_error()) {
+                reply.fail(handle.error());
+                return;
+            }
+
+            reply.send(handle_info(handle.value()));
             return;
         }
 
@@ -1079,6 +1171,7 @@ void Bridge::Impl::initialize_file_access()
 
 void Bridge::Impl::stop_file_access()
 {
+    HubFrontend::set_native_drop_capture({});
     WebView::StorageJar::set_additional_usage_provider({});
     WebView::WebWorkerClient::set_file_access_provider({}, {});
     worker_grants->clear();

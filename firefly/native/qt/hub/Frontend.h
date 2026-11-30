@@ -3,9 +3,12 @@
 #pragma once
 #include <AK/Function.h>
 #include <AK/Optional.h>
+#include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/Translator.h>
+
+class QMimeData;
 
 namespace Ladybird {
 class RemoteView;
@@ -19,6 +22,14 @@ void shutdown();
 Optional<WebView::ViewImplementation&> canonical_view(Ladybird::RemoteView const&);
 
 bool owns_page(Ladybird::RemoteView const&, WebView::WebContentPage const&);
+
+using NativeDropCapture = Function<Optional<Vector<Web::HTML::SelectedFile>>(
+    Ladybird::RemoteView const&, QMimeData const&, bool dropping)>;
+
+void set_native_drop_capture(NativeDropCapture);
+
+Optional<Vector<Web::HTML::SelectedFile>> capture_native_drop(
+    Ladybird::RemoteView const&, QMimeData const&, bool dropping);
 
 WebView::Settings& settings();
 

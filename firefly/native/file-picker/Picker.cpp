@@ -124,6 +124,8 @@ QString FilePicker::remembered_directory(QString const& key) const
 
 void FilePicker::retire_document()
 {
+    m_drop_grants.clear();
+    m_drop_document = {};
     m_grants.revoke_all();
     cancel();
 }

@@ -462,6 +462,48 @@ try {
     try { await picker(); } catch (error) { rejected = error.name === 'SecurityError'; }
     check(rejected, 'no activation rejects');
   }
+  const synthetic = new DataTransfer();
+  const syntheticItem = synthetic.items.add(new File(['script'], 'synthetic.txt'));
+  check(await syntheticItem.getAsFileSystemHandle() === null, 'script-created files have no native capability');
+  await new Promise((resolve, reject) => {
+    let hovered;
+    document.addEventListener('dragover', (event) => {
+      if (!event.dataTransfer.types.includes('Files'))
+        return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      hovered ??= event.dataTransfer.items[0]?.getAsFileSystemHandle();
+    });
+    document.addEventListener('drop', async (event) => {
+      event.preventDefault();
+      try {
+        const [fileItem, directoryItem] = event.dataTransfer.items;
+        const snapshot = fileItem.getAsFile();
+        check(directoryItem.getAsFile() === null, 'a directory is represented by a handle');
+        const [file, directory, anotherFile] = await Promise.all([
+          fileItem.getAsFileSystemHandle(),
+          directoryItem.getAsFileSystemHandle(),
+          fileItem.getAsFileSystemHandle(),
+        ]);
+        check(event.isTrusted, 'native drop is trusted');
+        check(await hovered === null, 'hover cannot mint handles');
+        check(file instanceof FileSystemFileHandle && file.name === 'selected.txt', 'dropped file handle');
+        check(directory instanceof FileSystemDirectoryHandle, 'dropped directory handle');
+        check(await file.isSameEntry(anotherFile), 'independent handle redemption');
+        check(await (await file.getFile()).text() === 'original', 'dropped file reads native bytes');
+        check(await snapshot.text() === 'original', 'legacy drop snapshot keeps its bytes');
+        check(await file.queryPermission({ mode: 'readwrite' }) === 'prompt', 'drop grants read only');
+        check(await (await directory.getFileHandle('selected.txt')).isSameEntry(file),
+          'dropped directory can open its child');
+        check(await fileItem.getAsFileSystemHandle() === null, 'drop item is inactive after event dispatch');
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    }, { once: true });
+    document.title = 'DROP_READY';
+  });
+
   const button = document.querySelector('button');
   button.onclick = async () => {
     button.disabled = true;

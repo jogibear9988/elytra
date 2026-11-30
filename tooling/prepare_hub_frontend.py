@@ -90,6 +90,45 @@ def transform(name, original):
         )
     else:
         c.replace("#include <UI/Qt/Application.h>", '#include "native/qt/hub/Frontend.h"')
+    if name == "WebContentView.cpp":
+        c.replace(
+            """        VERIFY(event.mimeData()->hasUrls());
+
+        for (auto const& url : event.mimeData()->urls()) {
+            auto file_path = ak_byte_string_from_qstring(url.toLocalFile());
+
+            if (auto file = WebView::create_selected_file(file_path); file.is_error())
+                warnln("Unable to open file {}: {}", file_path, file.error());
+            else
+                files.append(file.release_value());
+        }
+    } else if (type == Web::DragEvent::Type::Drop) {
+        browser_data = make<DragData>(event);""",
+            """        VERIFY(event.mimeData()->hasUrls());
+
+        auto protected_items = !event.source()
+            ? Firefly::HubFrontend::capture_native_drop(*this, *event.mimeData(), false)
+            : Optional<Vector<Web::HTML::SelectedFile>> {};
+        if (protected_items.has_value()) {
+            files = protected_items.release_value();
+        } else {
+            for (auto const& url : event.mimeData()->urls()) {
+                auto file_path = ak_byte_string_from_qstring(url.toLocalFile());
+
+                if (auto file = WebView::create_selected_file(file_path); file.is_error())
+                    warnln("Unable to open file {}: {}", file_path, file.error());
+                else
+                    files.append(file.release_value());
+            }
+        }
+    } else if (type == Web::DragEvent::Type::Drop) {
+        if (!event.source()) {
+            if (auto dropped = Firefly::HubFrontend::capture_native_drop(*this, *event.mimeData(), true);
+                dropped.has_value())
+                files = dropped.release_value();
+        }
+        browser_data = make<DragData>(event);""",
+        )
     if name == "RemoteView.cpp":
         c.replace(
             "    : BookmarkStoreObserver(Application::bookmark_store())\n    , m_is_private(initial_state.is_private)",

@@ -133,6 +133,32 @@ origin and picker ID until the view closes. Write grants are document-scoped.
 Recursive removal stays on the selected filesystem and has a depth and entry
 limit.
 
+### Dragging files and directories into a page
+
+Call `DataTransferItem.getAsFileSystemHandle()` inside the native `drop`
+event handler. You can wait for the returned promises after the handler
+returns. Items from hover events or script-created data transfers resolve
+to `null`.
+
+```js
+dropZone.addEventListener('dragover', (event) => event.preventDefault());
+dropZone.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  const pending = Array.from(event.dataTransfer.items, (item) => item.getAsFileSystemHandle());
+  for (const handle of await Promise.all(pending)) {
+    if (handle) console.log(handle.kind, handle.name);
+  }
+});
+```
+
+Firefly grants read access to the active secure top-level document for
+local files and directories dropped on its native view. The browser retains
+the paths and sends only item descriptions during hover. A drop can grant
+up to 16 entries, with up to 4 MiB per file and 16 MiB total for the
+accompanying file snapshots. Files that exceed those byte limits and
+entries that cannot be opened safely are skipped. A later drop retires unused
+tickets. Handles already returned remain usable until the document closes.
+
 ### Origin-private storage
 
 In a secure same-origin window, `await navigator.storage.getDirectory()`
@@ -207,9 +233,9 @@ permission has been remembered. Native paths stay inside the browser.
 
 ### Remaining compatibility
 
-The native file-grant provider and shared-worker storage are verified on
-macOS. Windows support, private-browsing storage, native drag-and-drop
-handles, and Linux runtime verification remain open. The pinned Ladybird
+The native file-grant provider, drag-and-drop handles, and shared-worker
+storage are verified on macOS. Windows support, private-browsing storage, and Linux runtime
+verification remain open. The pinned Ladybird
 build cannot yet start a service worker, so service-worker storage remains
 unavailable. The compatibility surface is tracked against the
 [File System Standard](https://fs.spec.whatwg.org/) and the

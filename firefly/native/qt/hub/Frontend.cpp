@@ -2,6 +2,7 @@
  * view. */
 #include "Frontend.h"
 #include <AK/Debug.h>
+#include <AK/NeverDestroyed.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
@@ -12,6 +13,7 @@
 namespace Firefly::HubFrontend {
 namespace {
     bool ready;
+    NeverDestroyed<NativeDropCapture> native_drop_capture;
 }
 
 void initialize()
@@ -39,6 +41,19 @@ bool owns_page(Ladybird::RemoteView const& remote, WebView::WebContentPage const
 {
     auto native = canonical_view(remote);
     return native.has_value() && page.is_open() && &page.view() == &*native;
+}
+
+void set_native_drop_capture(NativeDropCapture capture)
+{
+    *native_drop_capture = move(capture);
+}
+
+Optional<Vector<Web::HTML::SelectedFile>> capture_native_drop(
+    Ladybird::RemoteView const& view, QMimeData const& data, bool dropping)
+{
+    if (!ready || !*native_drop_capture)
+        return {};
+    return (*native_drop_capture)(view, data, dropping);
 }
 
 WebView::Settings& settings()

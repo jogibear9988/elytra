@@ -1,8 +1,11 @@
 /** Bounded byte snapshots avoid passing descriptors whose later read could grow without limit. */
 #include "Picker.h"
 #include <AK/LexicalPath.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
 #include <QDir>
+#include <QFileInfo>
+#include <errno.h>
 #include <sys/stat.h>
 
 namespace Firefly {
@@ -47,5 +50,78 @@ ErrorOr<Vector<Web::HTML::SelectedFile>> FilePicker::snapshot(
     }
 
     return selected;
+}
+
+Vector<Web::HTML::SelectedFile> FilePicker::capture_drop(
+    FileAccessGrants::Document document, QStringList const& paths)
+{
+    for (auto const& grant : m_drop_grants)
+        m_grants.release(m_drop_document, grant.token);
+    m_drop_grants.clear();
+    m_drop_document = document;
+
+    Vector<Web::HTML::SelectedFile> files;
+    if (paths.size() > static_cast<qsizetype>(max_files))
+        return files;
+
+    size_t available = max_total_bytes;
+    for (auto const& path : paths) {
+        auto encoded = path.toUtf8();
+        auto directory = QFileInfo(path).isDir();
+        auto granted = m_grants.admit(document, StringView(encoded.constData(), encoded.size()),
+            directory ? FileAccessGrants::Kind::Directory : FileAccessGrants::Kind::File);
+        if (granted.is_error())
+            continue;
+
+        auto const& handle = granted.value();
+        ArmedScopeGuard release = [&] { m_grants.release(document, handle.token); };
+        ByteBuffer contents;
+        if (!directory) {
+            auto before = m_grants.file_version(document, handle.token);
+            if (before.is_error())
+                continue;
+            auto copied = [&]() -> ErrorOr<ByteBuffer> {
+                ByteBuffer data;
+                auto limit = min(available, max_file_bytes);
+                while (data.size() <= limit) {
+                    auto block = TRY(m_grants.read(document, handle.token, data.size(),
+                        min(FileAccessGrants::max_read_size, limit - data.size() + 1)));
+                    if (block.is_empty())
+                        return data;
+                    TRY(data.try_append(block.bytes()));
+                }
+
+                return Error::from_errno(E2BIG);
+            }();
+            auto after = m_grants.file_version(document, handle.token);
+            if (copied.is_error() || after.is_error()
+                || before.value().fingerprint != after.value().fingerprint)
+                continue;
+            contents = copied.release_value();
+            available -= contents.size();
+        }
+
+        Web::HTML::SelectedFile file { Utf16String::from_utf8(handle.name), move(contents) };
+        file.set_drop_ticket(handle.token, directory);
+        files.append(move(file));
+        m_drop_grants.append(granted.release_value());
+        release.disarm();
+    }
+
+    return files;
+}
+
+ErrorOr<FileAccessGrants::Handle> FilePicker::redeem_drop(FileAccessGrants::Document document,
+    String const& ticket, StringView profile_data, Optional<StringView> origin_key)
+{
+    if (m_drop_document != document)
+        return Error::from_errno(EACCES);
+    auto original
+        = m_drop_grants.find_if([&](auto const& handle) { return handle.token == ticket; });
+    if (original == m_drop_grants.end())
+        return Error::from_errno(EACCES);
+    if (origin_key.has_value() && !original->native_reference.has_value())
+        (void)m_grants.issue_native_reference(document, *original, profile_data, *origin_key);
+    return m_grants.duplicate_read_grant(document, ticket);
 }
 }

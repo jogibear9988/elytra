@@ -2476,6 +2476,151 @@ index 00000000000..fe2026d8f29
 +}
 +
 +}
+diff --git a/Libraries/LibWeb/HTML/DataTransferItem.cpp b/Libraries/LibWeb/HTML/DataTransferItem.cpp
+index 0e0d64d7419..23093eb0049 100644
+--- a/Libraries/LibWeb/HTML/DataTransferItem.cpp
++++ b/Libraries/LibWeb/HTML/DataTransferItem.cpp
+@@ -7,11 +7,19 @@
+ 
+ #include <AK/ByteBuffer.h>
+ #include <LibGC/Heap.h>
++#include <LibGC/Root.h>
++#include <LibWeb/Bindings/FileSystemHandle.h>
++#include <LibWeb/Bindings/WrapperWorld.h>
++#include <LibWeb/DOM/Document.h>
+ #include <LibJS/Runtime/PrimitiveString.h>
+ #include <LibWeb/FileAPI/File.h>
++#include <LibWeb/FileSystemAccess/FileSystemHandle.h>
++#include <LibWeb/FileSystemAccess/Provider.h>
+ #include <LibWeb/HTML/DataTransfer.h>
+ #include <LibWeb/HTML/DataTransferItem.h>
+ #include <LibWeb/HTML/EventLoop/EventLoop.h>
++#include <LibWeb/HTML/Scripting/Environments.h>
++#include <LibWeb/HTML/Window.h>
+ #include <LibWeb/WebIDL/AbstractOperations.h>
+ #include <LibWeb/WebIDL/CallbackType.h>
+ 
+@@ -130,7 +138,7 @@ GC::Ptr<FileAPI::File> DataTransferItem::get_as_file() const
+     auto const& item = m_data_transfer->drag_data(*m_item_index);
+ 
+     // 2. If the drag data item kind is not File, then return null.
+-    if (item.kind != DragDataStoreItem::Kind::File)
++    if (item.kind != DragDataStoreItem::Kind::File || item.dropped_directory)
+         return nullptr;
+ 
+     // 3. Return a new File object representing the actual data of the item represented by the DataTransferItem object.
+@@ -138,6 +146,46 @@ GC::Ptr<FileAPI::File> DataTransferItem::get_as_file() const
+     return FileAPI::File::create(item.file_data, item.file_name, item.type_string.to_utf16_string());
+ }
+ 
++WebIDL::ExceptionOr<void> DataTransferItem::get_as_file_system_handle(GC::Ref<WebIDL::Promise> promise) const
++{
++    // Copy the ticket during trusted drop dispatch. DataTransfer disables the
++    // item as soon as that event returns, even while the IPC reply is pending.
++    if (mode() != DragDataStore::Mode::ReadOnly) {
++        WebIDL::resolve_promise(*promise, JS::js_null());
++        return {};
++    }
++
++    auto const& item = m_data_transfer->drag_data(*m_item_index);
++    auto& realm = WebIDL::promise_realm(*promise);
++    auto* window = window_from_global_object(realm.global_object());
++    if (!window || item.kind != DragDataStoreItem::Kind::File
++        || !item.drop_ticket.has_value() || item.drop_ticket->is_empty()) {
++        WebIDL::resolve_promise(*promise, JS::js_null());
++        return {};
++    }
++
++    auto& document = window->associated_document();
++    JsonObject options;
++    options.set("operation"sv, "redeemDrop"sv);
++    options.set("token"sv, *item.drop_ticket);
++    FileSystemAccess::request(document, move(options),
++        [document = GC::Root { document }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            if (FileSystemAccess::reject_if_failed(*promise, result))
++                return;
++
++            auto handle = FileSystemAccess::FileSystemHandle::from_grant(*document, result);
++            if (!handle) {
++                FileSystemAccess::reject(*promise, "UnknownError"sv);
++                return;
++            }
++
++            auto& realm = WebIDL::promise_realm(*promise);
++            WebIDL::resolve_promise(*promise,
++                Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *handle }));
++        });
++    return {};
++}
++
+ // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
+ GC::Ptr<EntriesAPI::FileSystemEntry> DataTransferItem::webkit_get_as_entry() const
+ {
+@@ -155,7 +203,8 @@ GC::Ptr<EntriesAPI::FileSystemEntry> DataTransferItem::webkit_get_as_entry() con
+         return nullptr;
+ 
+     // 5. Return a new FileSystemEntry object representing the entry.
+-    return EntriesAPI::FileSystemEntry::create(EntriesAPI::EntryType::File, item.file_name.to_utf8().to_byte_string());
++    auto type = item.dropped_directory ? EntriesAPI::EntryType::Directory : EntriesAPI::EntryType::File;
++    return EntriesAPI::FileSystemEntry::create(type, item.file_name.to_utf8().to_byte_string());
+ }
+ 
+ }
+diff --git a/Libraries/LibWeb/HTML/DataTransferItem.h b/Libraries/LibWeb/HTML/DataTransferItem.h
+index 6676c414e47..24077067bc8 100644
+--- a/Libraries/LibWeb/HTML/DataTransferItem.h
++++ b/Libraries/LibWeb/HTML/DataTransferItem.h
+@@ -11,6 +11,7 @@
+ #include <LibWeb/EntriesAPI/FileSystemEntry.h>
+ #include <LibWeb/Export.h>
+ #include <LibWeb/HTML/DragDataStore.h>
++#include <LibWeb/WebIDL/Promise.h>
+ 
+ namespace Web::WebIDL {
+ 
+@@ -37,6 +38,8 @@ public:
+     void get_as_string(GC::Ptr<WebIDL::CallbackType>) const;
+     GC::Ptr<FileAPI::File> get_as_file() const;
+ 
++    WebIDL::ExceptionOr<void> get_as_file_system_handle(GC::Ref<WebIDL::Promise>) const;
++
+     GC::Ptr<EntriesAPI::FileSystemEntry> webkit_get_as_entry() const;
+ 
+ private:
+diff --git a/Libraries/LibWeb/HTML/DataTransferItem.idl b/Libraries/LibWeb/HTML/DataTransferItem.idl
+index 87e4cadf117..d6735ab4a15 100644
+--- a/Libraries/LibWeb/HTML/DataTransferItem.idl
++++ b/Libraries/LibWeb/HTML/DataTransferItem.idl
+@@ -7,6 +7,7 @@ interface DataTransferItem {
+     readonly attribute DOMString type;
+     undefined getAsString(FunctionStringCallback? _callback);
+     File? getAsFile();
++    [SecureContext, CreatesPromise] Promise<FileSystemHandle?> getAsFileSystemHandle();
+ 
+     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
+     FileSystemEntry? webkitGetAsEntry();
+diff --git a/Libraries/LibWeb/HTML/DragDataStore.h b/Libraries/LibWeb/HTML/DragDataStore.h
+index 8d40c960733..3d59b50d986 100644
+--- a/Libraries/LibWeb/HTML/DragDataStore.h
++++ b/Libraries/LibWeb/HTML/DragDataStore.h
+@@ -8,6 +8,8 @@
+ 
+ #include <AK/ByteBuffer.h>
+ #include <AK/NonnullRefPtr.h>
++#include <AK/Optional.h>
++#include <AK/String.h>
+ #include <AK/RefCounted.h>
+ #include <AK/Utf16FlyString.h>
+ #include <AK/Utf16String.h>
+@@ -32,6 +34,8 @@ struct DragDataStoreItem {
+     Utf16String data;
+     ByteBuffer file_data;
+     Utf16String file_name;
++    Optional<String> drop_ticket {};
++    bool dropped_directory { false };
+ };
+ 
+ // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store
 diff --git a/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp b/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp
 index 840d0f6e639..187d29937a2 100644
 --- a/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp
@@ -2577,6 +2722,103 @@ index d19afde0707..f7a672f3b46 100644
  Window includes AnimationFrameProvider;
  Window includes GlobalEventHandlers;
  Window includes WindowEventHandlers;
+diff --git a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
+index da890375042..ff243b8ea8d 100644
+--- a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
++++ b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
+@@ -47,6 +47,24 @@ GC::Ptr<HTML::HTMLElement> DragAndDropEventHandler::first_draggable_inclusive_an
+     return draggable_element;
+ }
+ 
++static void append_drag_files(HTML::DragDataStore& store, Vector<HTML::SelectedFile>& files)
++{
++    for (auto& file : files) {
++        auto contents = file.take_contents();
++        auto mime_type = MimeSniff::Resource::sniff(contents);
++
++        store.add_item({
++            .kind = HTML::DragDataStoreItem::Kind::File,
++            .type_string = Utf16String::from_utf8(mime_type.essence()),
++            .data = {},
++            .file_data = move(contents),
++            .file_name = file.name(),
++            .drop_ticket = file.drop_ticket(),
++            .dropped_directory = file.is_dropped_directory(),
++        });
++    }
++}
++
+ EventResult DragAndDropEventHandler::handle_drag_start(
+     JS::Object const& relevant_global_object,
+     GC::Ptr<DOM::Node> drag_target,
+@@ -129,18 +147,7 @@ EventResult DragAndDropEventHandler::handle_drag_start(
+     //        File
+     //    The actual data
+     //        The file's contents and name.
+-    for (auto& file : files) {
+-        auto contents = file.take_contents();
+-        auto mime_type = MimeSniff::Resource::sniff(contents);
+-
+-        m_drag_data_store->add_item({
+-            .kind = HTML::DragDataStoreItem::Kind::File,
+-            .type_string = Utf16String::from_utf8(mime_type.essence()),
+-            .data = {},
+-            .file_data = move(contents),
+-            .file_name = file.name(),
+-        });
+-    }
++    append_drag_files(*m_drag_data_store, files);
+ 
+     // FIXME: 6. If the list of dragged nodes is not empty, then extract the microdata from those nodes into a JSON form, and
+     //           add one item to the drag data store item list, with its properties set as follows:
+@@ -407,8 +414,20 @@ EventResult DragAndDropEventHandler::handle_drop(
+     CSSPixelPoint offset,
+     unsigned button,
+     unsigned buttons,
+-    unsigned modifiers)
++    unsigned modifiers,
++    Vector<HTML::SelectedFile> files)
+ {
++    // The browser supplies a fresh, bounded snapshot with capabilities only
++    // once the user drops the files. In-page drags keep their original data.
++    if (m_drag_data_store && !m_source_node) {
++        for (size_t index = m_drag_data_store->size(); index > 0; --index) {
++            auto const& item = m_drag_data_store->item_list()[index - 1];
++            if (item.kind == HTML::DragDataStoreItem::Kind::File
++                && (!files.is_empty() || (item.drop_ticket.has_value() && item.drop_ticket->is_empty())))
++                m_drag_data_store->remove_item_at(index - 1);
++        }
++        append_drag_files(*m_drag_data_store, files);
++    }
+     return handle_drag_end(relevant_global_object, Cancelled::No, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
+ }
+ 
+diff --git a/Libraries/LibWeb/Page/DragAndDropEventHandler.h b/Libraries/LibWeb/Page/DragAndDropEventHandler.h
+index a834ad92ed7..a208da65945 100644
+--- a/Libraries/LibWeb/Page/DragAndDropEventHandler.h
++++ b/Libraries/LibWeb/Page/DragAndDropEventHandler.h
+@@ -31,7 +31,7 @@ public:
+     EventResult handle_drag_move(JS::Object const& relevant_global_object, GC::Ref<DOM::Node>, CSSPixelPoint screen_position, CSSPixelPoint page_offset, CSSPixelPoint client_offset, CSSPixelPoint offset, unsigned button, unsigned buttons, unsigned modifiers);
+     EventResult handle_drag_leave(JS::Object const& relevant_global_object, CSSPixelPoint screen_position, CSSPixelPoint page_offset, CSSPixelPoint client_offset, CSSPixelPoint offset, unsigned button, unsigned buttons, unsigned modifiers);
+     EventResult handle_drag_cancel(JS::Object const& relevant_global_object, CSSPixelPoint screen_position, CSSPixelPoint page_offset, CSSPixelPoint client_offset, CSSPixelPoint offset, unsigned button, unsigned buttons, unsigned modifiers);
+-    EventResult handle_drop(JS::Object const& relevant_global_object, CSSPixelPoint screen_position, CSSPixelPoint page_offset, CSSPixelPoint client_offset, CSSPixelPoint offset, unsigned button, unsigned buttons, unsigned modifiers);
++    EventResult handle_drop(JS::Object const& relevant_global_object, CSSPixelPoint screen_position, CSSPixelPoint page_offset, CSSPixelPoint client_offset, CSSPixelPoint offset, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
+ 
+     void reset();
+ 
+diff --git a/Libraries/LibWeb/Page/EventHandler.cpp b/Libraries/LibWeb/Page/EventHandler.cpp
+index c5ed7006380..85e2d66a607 100644
+--- a/Libraries/LibWeb/Page/EventHandler.cpp
++++ b/Libraries/LibWeb/Page/EventHandler.cpp
+@@ -2540,7 +2540,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
+     case DragEvent::Type::DragEnd:
+         return m_drag_and_drop_event_handler->handle_drag_leave(HTML::relevant_global_object(document), screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
+     case DragEvent::Type::Drop:
+-        return m_drag_and_drop_event_handler->handle_drop(HTML::relevant_global_object(document), screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
++        return m_drag_and_drop_event_handler->handle_drop(HTML::relevant_global_object(document), screen_position, page_offset, viewport_position, offset, button, buttons, modifiers, move(files));
+     }
+ 
+     VERIFY_NOT_REACHED();
 diff --git a/Libraries/LibWeb/Page/Page.h b/Libraries/LibWeb/Page/Page.h
 index a9bc5371907..57ef64366fa 100644
 --- a/Libraries/LibWeb/Page/Page.h
@@ -2743,6 +2985,94 @@ index c466d9fde06..cd6e69ace4d 100644
  libweb_js_bindings(EventTiming/EventCounts)
  libweb_js_bindings(EventTiming/PerformanceEventTiming)
  libweb_js_bindings(Fetch/Body)
+diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.cpp b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
+index 938f2f1f5e4..95468420c6e 100644
+--- a/Libraries/LibWebCommon/HTML/SelectedFile.cpp
++++ b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
+@@ -37,6 +37,8 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const&
+ SelectedFile::SelectedFile(SelectedFile const& other)
+     : m_name(other.name())
+     , m_file_or_contents(copy_file_or_contents(other))
++    , m_drop_ticket(other.m_drop_ticket)
++    , m_is_dropped_directory(other.m_is_dropped_directory)
+ {
+ }
+ 
+@@ -45,6 +47,8 @@ SelectedFile& SelectedFile::operator=(SelectedFile const& other)
+     if (&other != this) {
+         m_name = other.m_name;
+         m_file_or_contents = copy_file_or_contents(other);
++        m_drop_ticket = other.m_drop_ticket;
++        m_is_dropped_directory = other.m_is_dropped_directory;
+     }
+ 
+     return *this;
+@@ -63,6 +67,8 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::SelectedFile const& file)
+ {
+     TRY(encoder.encode(file.name()));
+     TRY(encoder.encode(file.file_or_contents()));
++    TRY(encoder.encode(file.drop_ticket()));
++    TRY(encoder.encode(file.is_dropped_directory()));
+     return {};
+ }
+ 
+@@ -72,6 +78,12 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+     auto name = TRY(decoder.decode<Utf16String>());
+     auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer>>()));
+ 
++    auto ticket = TRY(decoder.decode<Optional<String>>());
++    auto directory = TRY(decoder.decode<bool>());
++    // An empty ticket describes a protected hover item. It carries no grant.
++    if ((ticket.has_value() && !ticket->is_empty() && ticket->byte_count() != 36) || (directory && !ticket.has_value()))
++        return Error::from_string_literal("Invalid native drop ticket");
++
+     ByteBuffer contents;
+ 
+     if (file_or_contents.has<IPC::File>()) {
+@@ -81,5 +93,8 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+         contents = move(file_or_contents.get<ByteBuffer>());
+     }
+ 
+-    return Web::HTML::SelectedFile { move(name), move(contents) };
++    Web::HTML::SelectedFile selected { move(name), move(contents) };
++    if (ticket.has_value())
++        selected.set_drop_ticket(ticket.release_value(), directory);
++    return selected;
+ }
+diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.h b/Libraries/LibWebCommon/HTML/SelectedFile.h
+index b826560086e..5a96d312c7b 100644
+--- a/Libraries/LibWebCommon/HTML/SelectedFile.h
++++ b/Libraries/LibWebCommon/HTML/SelectedFile.h
+@@ -7,6 +7,8 @@
+ #pragma once
+ 
+ #include <AK/ByteBuffer.h>
++#include <AK/Optional.h>
++#include <AK/String.h>
+ #include <AK/Utf16String.h>
+ #include <AK/Variant.h>
+ #include <LibIPC/File.h>
+@@ -35,9 +37,20 @@ public:
+     auto const& file_or_contents() const { return m_file_or_contents; }
+     ByteBuffer take_contents();
+ 
++    // Only the browser may attach a native drop ticket. It carries no path.
++    Optional<String> const& drop_ticket() const { return m_drop_ticket; }
++    bool is_dropped_directory() const { return m_is_dropped_directory; }
++    void set_drop_ticket(String ticket, bool directory)
++    {
++        m_drop_ticket = move(ticket);
++        m_is_dropped_directory = directory;
++    }
++
+ private:
+     Utf16String m_name;
+     Variant<IPC::File, ByteBuffer> m_file_or_contents;
++    Optional<String> m_drop_ticket;
++    bool m_is_dropped_directory { false };
+ };
+ 
+ }
 diff --git a/Libraries/LibWebView/StorageJar.cpp b/Libraries/LibWebView/StorageJar.cpp
 index 02a30a10edb..d1fa86f4f91 100644
 --- a/Libraries/LibWebView/StorageJar.cpp

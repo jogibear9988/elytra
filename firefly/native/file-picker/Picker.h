@@ -62,6 +62,11 @@ public:
 
     void retire_document();
 
+    Vector<Web::HTML::SelectedFile> capture_drop(FileAccessGrants::Document, QStringList const&);
+
+    ErrorOr<FileAccessGrants::Handle> redeem_drop(FileAccessGrants::Document, String const& ticket,
+        StringView profile_data, Optional<StringView> origin_key);
+
     static ErrorOr<Vector<Web::HTML::SelectedFile>> snapshot(QStringList const&, bool multiple);
 
 private:
@@ -70,6 +75,8 @@ private:
     Factory m_factory;
     PathCompletion m_path_completion;
     FileAccessGrants m_grants;
+    FileAccessGrants::Document m_drop_document {};
+    Vector<FileAccessGrants::Handle> m_drop_grants;
     QPointer<QFileDialog> m_dialog;
     QPointer<QMessageBox> m_permission_dialog;
     PermissionCompletion m_permission_completion;

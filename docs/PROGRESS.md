@@ -17754,6 +17754,26 @@ unimplemented Run Service Worker step, so service-worker storage
 remains unavailable. Hosted Linux verification, the Windows provider,
 private browsing and drag-and-drop handles remain open.
 
+
+## Open native file and directory drops as filesystem handles
+
+The Qt frontend sends protected item descriptions during hover for an
+eligible Firefly view. At drop, the browser opens bounded files and
+directories and sends opaque tickets with the legacy file snapshots.
+Patch 0002 wires DataTransferItem.getAsFileSystemHandle() into the
+existing filesystem IPC. Only a trusted native drop supplies a ticket.
+The browser checks the active secure top-level document before issuing
+a fresh read grant. A later drop or navigation retires unused tickets,
+and each returned handle has an independent lifetime.
+
+The macOS Release build, native picker/grants probe and hidden browser
+fixture passed. The checks cover file and directory drops, hover and
+synthetic-item refusal, legacy File snapshots, byte reads, read-only
+permission, foreign-document refusal and repeated redemption. The
+pinned checkout is clean and the second patch applies after GeometryUtils.
+Linux runtime verification, the Windows provider, private-browsing
+storage and service-worker startup remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -460,6 +460,24 @@ multiple mode, monotonic serials, weak target/document/page identity, invalid-re
 cancellation and preservation of ordinary SDK requests without a sender. The native
 request scope does not itself implement the parent/helper transport or public API.
 
+
+## Native drop capabilities
+
+Review the Qt drop seam in `prepare_hub_frontend.py` and the
+`SelectedFile`, drag data store and `DataTransferItem` changes in patch
+0002. Preserve exact capture at the native drop and the read-only drag
+data store gate. The browser grants each ticket to the active secure
+top-level document and validates the same document when redeeming it.
+A ticket carries a basename and opaque identity through the renderer.
+Every redemption owns a separate read grant. A later drop or navigation
+retires unredeemed tickets.
+
+Run `check-firefly-file-picker` and `check-firefly-file-access`. The native
+probe exercises foreign-document refusal and independent grant lifetimes.
+The hidden browser fixture drives native Qt file and directory drops and
+checks hover, synthetic file denial and actual readback. Its Qt events
+are sent to the test widget without interacting with the desktop.
+
 ## Session permission adapters
 
 Review the owned permission compositions whenever the upstream permission model or

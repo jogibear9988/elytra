@@ -456,6 +456,32 @@ int main(int argc, char** argv)
             "an existing private grant reports a removed entry");
         grants.set_private_area({});
 
+        auto dropped = picker.capture_drop(owner, { moved, directory.path(), link });
+        require(dropped.size() == 2 && !dropped[0].is_dropped_directory()
+                && dropped[1].is_dropped_directory(),
+            "native drop captures a regular file and directory and refuses a symlink");
+        auto ticket = *dropped[0].drop_ticket();
+        require(picker.redeem_drop(foreign, ticket, profile_path, {}).is_error()
+                && picker.redeem_drop(owner, child_token, profile_path, {}).is_error(),
+            "drop redemption rejects foreign documents and unrelated capabilities");
+        auto dropped_file
+            = MUST(picker.redeem_drop(owner, ticket, profile_path, "fixture-bucket"sv));
+        auto another_drop
+            = MUST(picker.redeem_drop(owner, ticket, profile_path, "fixture-bucket"sv));
+        require(dropped_file.token != another_drop.token
+                && MUST(grants.is_same_entry(owner, dropped_file.token, another_drop.token))
+                && dropped_file.native_reference.has_value()
+                && another_drop.native_reference.has_value()
+                && dropped_file.native_reference->ticket == another_drop.native_reference->ticket,
+            "repeated redemption creates independent grants with a shared durable reference");
+        (void)picker.capture_drop(owner, {});
+        require(picker.redeem_drop(owner, ticket, profile_path, {}).is_error(),
+            "a later drop retires the previous ticket");
+        grants.release(owner, dropped_file.token);
+        require(!grants.read(owner, another_drop.token, 0, 16).is_error(),
+            "an existing redeemed grant remains live until released");
+        grants.release(owner, another_drop.token);
+
         auto save_path = directory.filePath("writable.txt");
         auto save_utf8 = save_path.toUtf8();
         auto save = grants.admit_save(owner, StringView(save_utf8.constData(), save_utf8.size()));
