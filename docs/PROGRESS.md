@@ -18231,7 +18231,8 @@ rejection when a copy would exceed quota. A focused hidden WebContent run
 against the accepted engine verified the browser snapshot size and the
 preserved tail bytes after a staged edit. The new assertions are part of
 the normal browser and native session fixtures. Linux and Windows runtime
-verification remain open.
+verification remain open. The source-style command flagged the native probe's layout. The
+pinned formatter was applied and the edited sources pass its check.
 
 ## Resume
 

@@ -105,7 +105,8 @@ int main(int argc, char** argv)
             "private filesystem bytes count only in the owning storage jar");
 
         constexpr u64 last_byte = 16 * 1024 * 1024;
-        auto large = MUST(page_grants.child(page, root.token, "large.bin"sv, Grants::Kind::File, true));
+        auto large
+            = MUST(page_grants.child(page, root.token, "large.bin"sv, Grants::Kind::File, true));
         writer = MUST(page_grants.begin_write(page, large.token, false));
         MUST(page_grants.write(page, writer, last_byte, "A"sv.bytes()));
         MUST(page_grants.finish_write(page, writer, true));
