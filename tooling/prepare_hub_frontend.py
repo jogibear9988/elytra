@@ -295,9 +295,9 @@ void retire_ui_client(Ladybird::HubConnection& connection)
         c.method(
             "HubConnection",
             "app_display_openssl_mismatch",
-            '    Firefly::HubFrontend::display_error_dialog(ByteString::formatted('
+            "    Firefly::HubFrontend::display_error_dialog(ByteString::formatted("
             '"OpenSSL version mismatch between curl ({}) and the linked library ({})", '
-            'curl_openssl_version, linked_openssl_version));',
+            "curl_openssl_version, linked_openssl_version));",
         )
         c.method("HubConnection", "app_quit_for_signal", "    Core::EventLoop::current().quit(0);")
         c.replace(

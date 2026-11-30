@@ -1,5 +1,5 @@
-# Keep the adapter on the LibWeb agent side where it can validate native document authority.
-# The pending response and body delivery are owned by LibFetch.
+# Keep the adapter on the LibWeb agent side where it can validate native document authority. The
+# pending response and body delivery are owned by LibFetch.
 set(protocol_fetch_source "${CMAKE_CURRENT_LIST_DIR}/Response.cpp"
                           "${CMAKE_CURRENT_LIST_DIR}/Dispatch.cpp")
 target_sources(LibWeb PRIVATE ${protocol_fetch_source})

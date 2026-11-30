@@ -18769,6 +18769,15 @@ session permission policy and the candidate's view-source reversal
 guard also pass locally. The hosted Release workflow has yet to run
 these candidate changes.
 
+## Apply the candidate's hosted source formatting checks
+
+The first hosted candidate source-style run found six files that
+needed formatting. The pinned C++, CMake and Python formatters now
+accept those files. The Hub, permission and Fetch controller source
+checks pass, and the Linux runtime fixture stages without a GUI.
+The macOS build produced the candidate's Rust WebIDL library after
+the interpreter-only compiler fix and continues compiling LibWeb.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

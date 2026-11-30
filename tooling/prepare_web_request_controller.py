@@ -8,7 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = "164dd89dd68c32953671aa52ba1e192c836e681b9f15de6a829a66d9dc9f6379"
 PREFIX = '#include "loading/web-request/Gate.h"\n'
-SEAM = "    m_started_fetch->fetch_executor->post(stop_command(state(), m_started_fetch->fetch_id));\n"
+SEAM = (
+    "    m_started_fetch->fetch_executor->post(stop_command(state(), m_started_fetch->fetch_id));\n"
+)
 HOOK = "    Firefly::WebRequestGate::cancel(token());\n"
 
 

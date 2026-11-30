@@ -2,8 +2,8 @@
 #include "FileModulePolicyTest.h"
 #include "loading/FileModules.h"
 #include <AK/ScopeGuard.h>
-#include <LibURL/Parser.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibURL/Parser.h>
 
 ErrorOr<void> check_file_module_policy()
 {

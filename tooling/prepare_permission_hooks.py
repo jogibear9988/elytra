@@ -73,9 +73,7 @@ def changes(name, original):
             ),
         ]
     if name == "WebContentClient.cpp":
-        seam = (
-            "bool WebContentClient::page_may_capture(WebContentPage const& page, Web::Permissions::PermissionName name, HashTable<String> const& file_grants) const\n{\n"
-        )
+        seam = "bool WebContentClient::page_may_capture(WebContentPage const& page, Web::Permissions::PermissionName name, HashTable<String> const& file_grants) const\n{\n"
         return '#include "native/permissions/Hooks.h"\n', [
             (
                 seam,
