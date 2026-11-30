@@ -1411,6 +1411,10 @@ static ErrorOr<void> lock_subtree(Core::File const& directory, Core::File const*
             return Error::from_errno(errno);
         if (metadata.st_dev != volume)
             return Error::from_errno(EXDEV);
+        // Recursive removal unlinks symlinks without opening their targets.
+        // Directory moves still require an entirely regular subtree.
+        if (!destination && S_ISLNK(metadata.st_mode))
+            continue;
         if (!S_ISDIR(metadata.st_mode) && !S_ISREG(metadata.st_mode))
             return Error::from_errno(EACCES);
 

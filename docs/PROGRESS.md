@@ -19598,6 +19598,18 @@ bindings and strict ordered patch application passed at
 `676a261e5`. Browser acceptance includes the native drop and
 whole-file readback. The linked renderer run remains pending.
 
+## Allow safe symlink removal during recursive file operations
+
+POSIX recursive removal skips symlinks during the file lock preflight.
+The deletion walk unlinks the directory entry without opening the
+target. The shared preflight continues to reject symlinks for directory
+moves and to check volume identity, traversal bounds and active writers.
+
+The existing macOS picker fixture reproduced the regression. It checks
+that a recursive removal deletes the link and its containing directory
+while preserving the target. The full native picker probe passed with
+the corrected provider using a hidden offscreen frontend.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
