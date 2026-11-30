@@ -19435,6 +19435,11 @@ configuration passed. The browser fixture covers a large native original
 and multi-step preparation in a dedicated worker. A linked browser run
 and native Linux and Windows results are still required.
 
+The hosted source-style job for `090380f5` reported missing blank lines
+in the native file grant provider and Qt bridge. The maintained-source
+formatter now accepts both units. The renderer build and browser
+acceptance continue on the Ladybird candidate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

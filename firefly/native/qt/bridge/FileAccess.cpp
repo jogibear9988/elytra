@@ -311,6 +311,7 @@ namespace {
                 metadata.set("preparing"sv, !ready.value());
             }
         }
+
         reply.send(move(metadata));
     }
 
@@ -344,6 +345,7 @@ namespace {
                 metadata.set("preparing"sv, !ready.value());
                 reply.send(move(metadata));
             }
+
             return;
         }
 

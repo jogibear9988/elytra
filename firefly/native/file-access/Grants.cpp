@@ -692,6 +692,7 @@ ErrorOr<String> FileAccessGrants::start_write(
         if (entry->private_bucket)
             TRY(entry->private_bucket->check_growth(copy_size));
     }
+
     auto copy_revision = copy_size ? sequence->version : Optional<String> {};
     if (copy_size && !copy_revision.has_value())
         return Error::from_errno(EAGAIN);
@@ -1812,6 +1813,7 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
             return {};
         return Error::from_errno(errno);
     }
+
     if (!S_ISDIR(metadata.st_mode) && !S_ISREG(metadata.st_mode))
         return Error::from_errno(EACCES);
     if (S_ISDIR(metadata.st_mode))
@@ -1824,6 +1826,7 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
             return {};
         return error;
     }
+
     auto selected = opened.release_value();
     if (expected_source && !TRY(same_file_descriptor(*selected, *expected_source)))
         return Error::from_errno(ENOENT);
@@ -1883,8 +1886,10 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
             if (linked.is_error() || linked.value())
                 continue;
         }
+
         descendant->removed = true;
     }
+
     return result;
 }
 
@@ -2391,6 +2396,7 @@ ErrorOr<RefPtr<FileAccessGrants::EntryFile>> FileAccessGrants::EntryFile::find_a
             && TRY(same_file_descriptor(*entry.descriptor, file)))
             return RefPtr { &entry };
     }
+
     return RefPtr<EntryFile> {};
 }
 
@@ -2408,6 +2414,7 @@ ErrorOr<bool> FileAccessGrants::EntryFile::matches_original_name() const
             return false;
         return error;
     }
+
     return same_file_descriptor(*current.value(), *descriptor);
 }
 
