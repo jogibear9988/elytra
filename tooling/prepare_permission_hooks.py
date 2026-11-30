@@ -19,6 +19,8 @@ PINS = {
             "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
             "1ae5381479a725c712cb425c076d77990ce7a01c24fed7ca4b76068c00a5dd24",
             "3228b7f35d586c7121a97ea1d1cb4e01957c11e71c4925d078f3e25648f8ff43",
+            # Child-frame initialization now uses the replicated policy container.
+            "d9f7b9194aea4b287dd11daae81c97497a9b26061df33bb4935bb8a585627833",
         ),
     ),
     "WebContentClient.cpp": (

@@ -19495,6 +19495,22 @@ ends of the copy and the leading gap. The worker fixture checks a
 direct Blob write from a retained snapshot. Linked execution is
 pending.
 
+## Refresh Ladybird to 676a261e5
+
+The candidate now pins official Ladybird
+`676a261e5f65b37940a3682469f883f4cda31188`. The two ordered patches
+apply unchanged, including the File System Access snapshot and writable
+stream transport. The pristine submodule and manifest agree. Cargo's
+dependency lock, the Rust toolchain and the vcpkg baseline are unchanged.
+
+Upstream now replicates a child frame's container policy as a unit and
+can skip the compositor scheduling wait when no GPU work is in flight.
+The canvas and document-permission adapters accept the two reviewed
+source revisions. Their existing hook placement is unchanged. The
+canvas/file provenance, permission and navigation IPC composition
+checks passed, including their source-drift controls. Native build
+and renderer execution on this exact revision remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

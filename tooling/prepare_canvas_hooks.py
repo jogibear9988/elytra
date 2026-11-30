@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "canvas/Canvas.h"\n'
 # The authored-background blend and opaque child-canvas conditions are unchanged
-# in f5ebd838d. Form ownership and Picture-in-Picture wake locks change elsewhere in Document.cpp.
+# in 676a261e5. Child documents inherit insecure-request settings from the
+# replicated policy container, independently of the canvas background.
 ENTRIES = {
     "Document.cpp": (
         "Libraries/LibWeb/DOM/Document.cpp",
@@ -18,6 +19,7 @@ ENTRIES = {
             "83316cc59f2cd3f6d95f0961d45330d091edf54bb6251bc42da2da319f8ff4ff",
             "3da49758a9cc0a925961c8d0f3bffc51478d7b850081bf6fc68256f86ca34540",
             "87d87fd053f752987833f1fdea535fd59312dc99a963d40e1d805a0acaf48453",
+            "d07ab1c2a466aadc220ca3ce9630e3d515f34af1025625ae56aed60f83103879",
         ),
         "    return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));\n",
         "    return Firefly::Canvas::base(*this, CSS::SystemColor::canvas(canvas_color_scheme(read))).blend(background_color(read));\n",
