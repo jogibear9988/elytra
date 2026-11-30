@@ -211,6 +211,18 @@ public:
     }
 };
 
+struct FileAccessGrants::ReadSnapshot {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    Document owner;
+    String file_token;
+    FileVersion version;
+    NonnullOwnPtr<Core::File> writer;
+    NonnullOwnPtr<Core::File> reader;
+    u64 copied { 0 };
+};
+
 struct FileAccessGrants::SyncAccess {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -548,6 +560,8 @@ static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const&
     return WindowsFileAccess::version(file);
 #else
     auto status = TRY(Core::System::fstat(file.fd()));
+    if (status.st_size < 0)
+        return Error::from_errno(EIO);
 #ifdef AK_OS_MACOS
     auto modified = status.st_mtimespec;
     auto changed = status.st_ctimespec;
@@ -558,7 +572,8 @@ static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const&
     auto fingerprint = TRY(String::formatted("{}:{}:{}:{}:{}:{}:{}", status.st_dev, status.st_ino,
         status.st_size, modified.tv_sec, modified.tv_nsec, changed.tv_sec, changed.tv_nsec));
     return FileAccessGrants::FileVersion { move(fingerprint),
-        UnixDateTime::from_unix_timespec(modified).milliseconds_since_epoch() };
+        UnixDateTime::from_unix_timespec(modified).milliseconds_since_epoch(),
+        static_cast<u64>(status.st_size) };
 #endif
 }
 
@@ -2682,6 +2697,84 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
     return {};
 }
 
+ErrorOr<FileAccessGrants::SnapshotHandle> FileAccessGrants::begin_snapshot(
+    Document owner, String const& token, StringView profile_data)
+{
+    auto entry = TRY(lookup(owner, token, Kind::File));
+    if (m_snapshots.size() >= max_cursors)
+        return Error::from_errno(ENOSPC);
+
+    auto version = TRY(file_version(owner, token));
+    auto area = TRY(open_profile_file_area(profile_data, true));
+    auto snapshot_token = new_token();
+    auto name = TRY(String::formatted(".snapshot-{}", snapshot_token)).to_byte_string();
+
+#ifdef AK_OS_WINDOWS
+    auto writer = TRY(WindowsFileAccess::open_metadata(*area, name.view(), true));
+    ArmedScopeGuard rollback = [&] { (void)WindowsFileAccess::discard_stage(*writer); };
+    auto reader = TRY(WindowsFileAccess::open_child(*area, name.view(), Kind::File));
+    if (!TRY(same_file_descriptor(*writer, *reader)))
+        return Error::from_errno(EAGAIN);
+    TRY(WindowsFileAccess::discard_stage(*writer));
+#else
+    auto parent = area->fd();
+    auto fd = openat(
+        parent, name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return Error::from_errno(errno);
+    ArmedScopeGuard rollback = [&] { (void)unlinkat(parent, name.characters(), 0); };
+    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
+    auto writer = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
+    close.disarm();
+    auto reader = TRY(open_entry(parent, name.view(), Kind::File));
+    if (!TRY(same_file_descriptor(*writer, *reader)))
+        return Error::from_errno(EAGAIN);
+    if (unlinkat(parent, name.characters(), 0) < 0)
+        return Error::from_errno(errno);
+#endif
+    // Neither descriptor depends on a name that another process can replace.
+    rollback.disarm();
+    auto snapshot = TRY(adopt_nonnull_own_or_enomem(
+        new (nothrow) ReadSnapshot { owner, token, version, move(writer), move(reader) }));
+    TRY(m_snapshots.try_set(snapshot_token, move(snapshot)));
+    return SnapshotHandle { move(snapshot_token), move(version), entry->name };
+}
+
+ErrorOr<OwnPtr<Core::File>> FileAccessGrants::prepare_snapshot(Document owner, String const& token)
+{
+    auto position = m_snapshots.find(token);
+    if (position == m_snapshots.end() || position->value->owner != owner)
+        return Error::from_errno(EACCES);
+
+    ArmedScopeGuard retire = [&] { m_snapshots.remove(token); };
+    auto& snapshot = *position->value;
+    if (TRY(file_version(owner, snapshot.file_token)).fingerprint != snapshot.version.fingerprint)
+        return Error::from_errno(EAGAIN);
+
+    if (snapshot.copied != snapshot.version.size) {
+        auto count = min<u64>(max_read_size, snapshot.version.size - snapshot.copied);
+        auto bytes = TRY(read(owner, snapshot.file_token, snapshot.copied, count));
+        if (bytes.size() != count
+            || TRY(file_version(owner, snapshot.file_token)).fingerprint
+                != snapshot.version.fingerprint)
+            return Error::from_errno(EAGAIN);
+        TRY(snapshot.writer->write_until_depleted(bytes.bytes()));
+        snapshot.copied += count;
+    }
+
+    if (snapshot.copied == snapshot.version.size)
+        return move(snapshot.reader);
+    retire.disarm();
+    return OwnPtr<Core::File> {};
+}
+
+void FileAccessGrants::close_snapshot(Document owner, String const& token)
+{
+    auto position = m_snapshots.find(token);
+    if (position != m_snapshots.end() && position->value->owner == owner)
+        m_snapshots.remove(position);
+}
+
 ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     Document owner, String const& token) const
 {
@@ -2725,7 +2818,7 @@ String FileAccessGrants::new_token() const
 {
     auto token = AK::generate_random_uuid();
     while (m_entries.contains(token) || m_cursors.contains(token) || m_writers.contains(token)
-        || m_sync_access.contains(token))
+        || m_sync_access.contains(token) || m_snapshots.contains(token))
         token = AK::generate_random_uuid();
     return token;
 }
@@ -2873,6 +2966,8 @@ void FileAccessGrants::release(Document owner, String const& token)
         [&](auto const&, auto const& writer) { return writer->entry_token == token; });
     m_sync_access.remove_all_matching(
         [&](auto const&, auto const& handle) { return handle->file_token == token; });
+    m_snapshots.remove_all_matching(
+        [&](auto const&, auto const& snapshot) { return snapshot->file_token == token; });
     m_save_targets.remove(token);
     m_entries.remove(it);
 }
@@ -2882,6 +2977,7 @@ void FileAccessGrants::revoke_all()
     m_cursors.clear();
     m_writers.clear();
     m_sync_access.clear();
+    m_snapshots.clear();
     m_save_targets.clear();
     m_entries.clear();
 }

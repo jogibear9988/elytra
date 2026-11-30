@@ -1,6 +1,7 @@
 /** Verify isolation and retirement using real WebView sessions and browser-owned file grants. */
 #include "native/file-access/Grants.h"
 #include "native/qt/bridge/SessionFileStorage.h"
+#include <LibCore/ImmutableBytes.h>
 #include <LibWebView/StorageJar.h>
 #include <QCoreApplication>
 #include <QDir>
@@ -435,6 +436,37 @@ int main(int argc, char** argv)
         require(copied_head.bytes() == "head"sv.bytes() && copied_tail.bytes() == "tail"sv.bytes(),
             "keepExistingData retains bytes beyond the former native copy limit");
 
+        auto copy_snapshot
+            = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        require(copy_snapshot.name == "prepare-large.txt"sv
+                && copy_snapshot.version.size == tail_offset + 4
+                && page_grants.prepare_snapshot(worker, copy_snapshot.token).is_error(),
+            "a snapshot exposes metadata and its token belongs to the requesting document");
+        OwnPtr<Core::File> snapshot_file;
+        size_t snapshot_steps = 0;
+        do {
+            snapshot_file = MUST(page_grants.prepare_snapshot(page, copy_snapshot.token));
+            ++snapshot_steps;
+        } while (!snapshot_file);
+        require(snapshot_steps == 18 && snapshot_file->write_some("x"sv.bytes()).is_error(),
+            "a large snapshot completes in bounded steps and returns a read-only descriptor");
+        auto immutable_snapshot = MUST(Core::ImmutableBytes::map_from_fd_range_and_close(
+            snapshot_file->leak_fd(), "file access snapshot fixture"sv, 0,
+            static_cast<size_t>(copy_snapshot.version.size)));
+
+        auto pending_snapshot
+            = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        require(!MUST(page_grants.prepare_snapshot(page, pending_snapshot.token)),
+            "capture starts before the selected file changes");
+        auto cancelled
+            = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        page_grants.close_snapshot(worker, cancelled.token);
+        require(!MUST(page_grants.prepare_snapshot(page, cancelled.token)),
+            "a different document cannot cancel the owner's snapshot");
+        page_grants.close_snapshot(page, cancelled.token);
+        require(page_grants.prepare_snapshot(page, cancelled.token).is_error(),
+            "cancelling retires both backing descriptors");
+
         auto changing = MUST(
             page_grants.start_write(page, copy_file.token, true, Grants::WriterLock::Siloed));
         require(!MUST(page_grants.prepare_write(page, changing)), "start copying the old version");
@@ -448,6 +480,14 @@ int main(int argc, char** argv)
                 && page_grants.finish_write(page, changing, true).is_error()
                 && newer_bytes.bytes() == "new"sv.bytes(),
             "preparation drops its stage when a sibling publishes a different source");
+        auto changed_snapshot = page_grants.prepare_snapshot(page, pending_snapshot.token);
+        require(changed_snapshot.is_error() && changed_snapshot.error().code() == EAGAIN
+                && page_grants.prepare_snapshot(page, pending_snapshot.token).is_error(),
+            "a source replacement retires the incomplete snapshot");
+        require(immutable_snapshot.is_file_backed()
+                && immutable_snapshot.bytes().slice(0, 4) == "head"sv.bytes()
+                && immutable_snapshot.bytes().slice(tail_offset) == "tail"sv.bytes(),
+            "a completed file-backed snapshot survives a replacement at the selected path");
         MUST(page_grants.remove(page, move_destination.token, "prepare-large.txt"sv, false));
         page_grants.release(page, copy_file.token);
 

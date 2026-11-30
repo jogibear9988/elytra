@@ -19440,6 +19440,25 @@ in the native file grant provider and Qt bridge. The maintained-source
 formatter now accepts both units. The renderer build and browser
 acceptance continue on the Ladybird candidate.
 
+## Prepare file-backed snapshots for the File System Access API
+
+The browser's native grant provider can prepare a snapshot in a private
+profile's file area without retaining the source in a contiguous memory
+buffer. Each step copies at most one MiB and checks the selected
+file's revision. The provider unlinks the temporary filename on POSIX
+or marks it for deletion on Windows. Only a read descriptor leaves the
+provider once the copy is complete. Cancellation, source grant release
+and document teardown retire incomplete copies.
+
+The macOS ARM64 session fixture passed on Ladybird `f5ebd838d` with
+a 17 MiB plus four-byte snapshot, a read-only mapping, document ownership
+and cancellation checks. It also checks that a replacement aborts an
+incomplete snapshot and that the completed mapping retains its bytes.
+The new provider has no browser transport yet. Browser and worker IPC
+still need to carry the read descriptor into LibWeb as a file-backed
+`File`; JavaScript's native `getFile()` currently has a 16 MiB limit.
+Linux and Windows execution of the provider remains unverified.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

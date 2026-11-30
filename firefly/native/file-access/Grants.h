@@ -144,7 +144,21 @@ public:
     struct FileVersion {
         String fingerprint;
         i64 last_modified;
+        u64 size;
     };
+
+    struct SnapshotHandle {
+        String token;
+        FileVersion version;
+        String name;
+    };
+
+    ErrorOr<SnapshotHandle> begin_snapshot(Document, String const& file, StringView profile_data);
+
+    // Empty while copying. A completed snapshot exposes only the read descriptor.
+    ErrorOr<OwnPtr<Core::File>> prepare_snapshot(Document, String const& snapshot);
+
+    void close_snapshot(Document, String const& snapshot);
 
     ErrorOr<FileVersion> file_version(Document, String const& token) const;
 
@@ -185,6 +199,7 @@ private:
     struct WriteSequence;
     struct Writer;
     struct SyncAccess;
+    struct ReadSnapshot;
     static constexpr size_t max_cursors = 32;
     static constexpr size_t max_scans_per_page = 256;
 
@@ -222,6 +237,7 @@ private:
     HashMap<String, NonnullOwnPtr<Writer>> m_writers;
     HashMap<String, NonnullOwnPtr<SyncAccess>> m_sync_access;
     HashMap<String, NonnullOwnPtr<Cursor>> m_cursors;
+    HashMap<String, NonnullOwnPtr<ReadSnapshot>> m_snapshots;
 };
 
 }

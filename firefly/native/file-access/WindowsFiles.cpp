@@ -771,12 +771,15 @@ ErrorOr<FileAccessGrants::FileVersion> version(Core::File const& file)
         || !GetFileInformationByHandleEx(handle, FileStandardInfo, &standard, sizeof(standard)))
         return win32_error(GetLastError());
 
+    if (standard.EndOfFile.QuadPart < 0)
+        return Error::from_errno(EIO);
     auto fingerprint = TRY(String::formatted("{}:{:hex-dump}:{}:{}:{}", id.VolumeSerialNumber,
         ReadonlyBytes { id.FileId.Identifier, sizeof(id.FileId.Identifier) },
         standard.EndOfFile.QuadPart, basic.LastWriteTime.QuadPart, basic.ChangeTime.QuadPart));
     constexpr i64 windows_epoch_to_unix_ms = 11'644'473'600'000;
     auto modified = basic.LastWriteTime.QuadPart / 10'000 - windows_epoch_to_unix_ms;
-    return FileAccessGrants::FileVersion { move(fingerprint), modified };
+    return FileAccessGrants::FileVersion { move(fingerprint), modified,
+        static_cast<u64>(standard.EndOfFile.QuadPart) };
 }
 
 ErrorOr<ByteBuffer> read(Core::File& file, u64 offset, size_t length)
