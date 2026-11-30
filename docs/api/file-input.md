@@ -220,8 +220,10 @@ tickets. Handles already returned remain usable until the document closes.
 
 In a secure same-origin window, `await navigator.storage.getDirectory()`
 returns the writable root for that origin and browsing profile without a
-picker. The root persists across navigation. Different origins use separate
-roots. Native picker grants cannot enter the private backing directory.
+picker. Persistent profiles keep files across navigation and application
+restarts. Named non-persistent sessions keep files until the session closes.
+Each origin has its own root. Native picker grants cannot enter the private
+backing directory.
 The filesystem stores up to 64 MiB per origin, including staged writes.
 `navigator.storage.estimate()` includes those bytes in the origin's
 reported storage usage from a Window, dedicated worker, or shared worker.
@@ -274,17 +276,21 @@ releases the worker's grants and discards any uncommitted writes.
 
 Origin-private file and directory handles support `structuredClone()`,
 same-origin `postMessage()`, and IndexedDB. The receiving environment
-opens a fresh capability on its first filesystem operation. An IndexedDB
-handle can be read after navigation. Reading a removed entry rejects
-with `NotFoundError`, including through a handle obtained before
-removal. A different origin cannot deserialize the handle.
+opens a fresh capability on its first filesystem operation. IndexedDB
+records on the current Ladybird pin live in the renderer and can survive
+same-renderer navigation. Their lifetime ends when the renderer exits.
+After restarting the app, call `navigator.storage.getDirectory()` and
+reopen the file by name. Reading a removed entry rejects with
+`NotFoundError`, including through a handle obtained before removal.
+A different origin cannot deserialize the handle.
 
 #### Restoring native picker handles
 
 Handles returned by native pickers can also be cloned or stored in
-IndexedDB. The browser stores the selection in the browsing profile and
-binds the reference to the selecting origin. A restored handle initially
-needs permission. In a Window, call `requestPermission()` during a
+IndexedDB for the renderer's lifetime. The browser saves the opaque
+selection reference in the browsing profile and binds it to the
+selecting origin. A restored handle needs permission unless a previous
+decision was remembered. In a Window, call `requestPermission()` during a
 user gesture to approve reading. Pass `{ mode: 'readwrite' }` to request
 editing. Select **Remember this permission** in the browser prompt to keep
 that decision for the origin and location. Otherwise the approval applies

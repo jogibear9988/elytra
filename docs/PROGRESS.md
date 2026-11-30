@@ -19067,6 +19067,14 @@ committed bytes. That test passed between two launches of the
 existing macOS Release renderer. Verification across the two
 Ladybird versions still needs the refreshed renderer binary.
 
+## Document profile and IndexedDB lifetimes
+
+The filesystem guide now describes which profile data survives a
+renderer restart. The restart fixture verifies reopening files from
+the root, while the navigation fixture verifies IndexedDB handles
+within the renderer's lifetime. Remembered picker decisions remain
+in the browsing profile.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
