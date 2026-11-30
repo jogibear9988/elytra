@@ -34,16 +34,32 @@ try {
   try { access.write(new Uint8Array(0), { at: 65 * 1024 * 1024 }); }
   catch (error) { quotaError = error.name; }
   check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'empty sync writes count against quota');
-  const multiChunk = new Uint8Array(512 * 1024);
+  const chunkSize = 256 * 1024;
+  const multiChunk = new Uint8Array(2 * chunkSize);
   multiChunk[0] = 42;
+  multiChunk[chunkSize - 1] = 43;
+  multiChunk[chunkSize] = 44;
   multiChunk[multiChunk.length - 1] = 31;
   quotaError = undefined;
   try { access.write(multiChunk, { at: 64 * 1024 * 1024 - 384 * 1024 }); }
   catch (error) { quotaError = error.name; }
   check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'full write is checked before the first chunk');
   check(access.write(multiChunk, { at: 9 }) === multiChunk.length, 'successful multi-chunk write reports all bytes');
-  const lastByte = new Uint8Array(1);
-  check(access.read(lastByte, { at: 8 + multiChunk.length }) === 1 && lastByte[0] === 31, 'last chunk is written');
+  const multiRead = new Uint8Array(multiChunk.length + 2);
+  multiRead.fill(255);
+  check(
+    access.read(multiRead.subarray(1), { at: 9 }) === multiChunk.length,
+    'multi-chunk read reports bytes through EOF'
+  );
+  check(
+    multiRead[1] === 42 && multiRead[chunkSize] === 43 &&
+      multiRead[chunkSize + 1] === 44 && multiRead[multiChunk.length] === 31,
+    'read preserves bytes across the chunk boundary'
+  );
+  check(
+    multiRead[0] === 255 && multiRead[multiRead.length - 1] === 255,
+    'multi-chunk read preserves untouched buffer bytes'
+  );
   access.truncate(9);
   const eofRead = new Uint8Array([255]);
   check(access.read(eofRead, { at: 30 }) === 0 && eofRead[0] === 255, 'past EOF leaves the buffer untouched');

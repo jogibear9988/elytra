@@ -18778,6 +18778,17 @@ checks pass, and the Linux runtime fixture stages without a GUI.
 The macOS build produced the candidate's Rust WebIDL library after
 the interpreter-only compiler fix and continues compiling LibWeb.
 
+## Cover multi-chunk synchronous reads in the browser fixture
+
+The dedicated-worker fixture now reads across the two native IPC
+chunks it wrote. It checks bytes on both sides of the boundary, the
+short count at EOF and the untouched bytes outside the returned
+range. This runs in the existing hidden picker and storage suite.
+
+The fixture, its embedded worker module and the source style check
+passed their syntax and formatting gates. The candidate browser
+fixture still awaits the running Release build.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
