@@ -349,7 +349,6 @@ const operations = [
     catch (error) { refusedNonEmpty = error.name === 'InvalidModificationError'; }
     check(refusedNonEmpty, 'non-empty directory requires recursive removal');
     await directory.removeEntry('new-folder', { recursive: true });
-    await directory.removeEntry('new-folder');
     let missing = false;
     try { await directory.getDirectoryHandle('new-folder'); }
     catch (error) { missing = error.name === 'NotFoundError'; }

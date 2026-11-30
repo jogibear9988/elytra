@@ -148,6 +148,9 @@ On the Ladybird refresh candidate, `removeEntry()` and `remove()` reject
 with `NoModificationAllowedError` when a writable stream holds the file
 or an origin-private synchronous access handle holds a conflicting lock.
 Recursive removal checks descendant locks before removing any entries.
+On the refresh candidate, `removeEntry()` rejects with `NotFoundError`
+when the named child is absent. Looking up a directory with
+`getFileHandle()` rejects with `TypeMismatchError`.
 A removed native file handle reports `NotFoundError` on subsequent reads.
 
 The browser retains the native paths and grants. Navigation retires grants

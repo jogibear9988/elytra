@@ -63,6 +63,16 @@ int main(int argc, char** argv)
         grants.set_private_area(MUST(String::from_utf8(view(protected_tree))));
         auto persistent_profile = MUST(storage.profile_for(*ordinary, canonical));
         auto root = MUST(grants.admit_private(page, view(persistent_profile), origin));
+        auto directory
+            = MUST(grants.child(page, root.token, "nested"sv, Grants::Kind::Directory, true));
+        for (auto create : { false, true }) {
+            auto mismatch = grants.child(page, root.token, "nested"sv, Grants::Kind::File, create);
+            require(mismatch.is_error() && mismatch.error().code() == EISDIR,
+                "opening a directory as a file reports a kind mismatch");
+        }
+
+        MUST(grants.remove_private_entry(page, directory.token, false));
+
         auto file = MUST(grants.child(page, root.token, "alias.txt"sv, Grants::Kind::File, true));
         auto alias = MUST(grants.child(page, root.token, "alias.txt"sv, Grants::Kind::File));
         auto writer = MUST(grants.begin_write(page, file.token, false));
@@ -74,6 +84,11 @@ int main(int argc, char** argv)
         require(descriptor && snapshot.version.size == 9,
             "a persistent OPFS alias snapshots the committed version");
         MUST(grants.remove_private_entry(page, file.token, false));
+        auto absent_file = grants.remove(page, root.token, "alias.txt"sv, false);
+        auto absent_directory = grants.remove(page, root.token, "nested"sv, true);
+        require(absent_file.is_error() && absent_file.error().code() == ENOENT
+                && absent_directory.is_error() && absent_directory.error().code() == ENOENT,
+            "removing an absent entry reports not found with either recursive option");
         auto bytes = MUST(descriptor->read_until_eof());
         require(bytes.bytes() == "committed"sv.bytes(),
             "a persistent OPFS snapshot remains readable after removing its source");

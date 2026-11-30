@@ -19723,6 +19723,21 @@ The complete macOS ARM64 Release renderer graph configured with the
 patched `6ac468845` source. Native compilation, browser acceptance and the
 hosted platform gates remain in progress.
 
+## Match handle lookup and removal errors to the File System Standard
+
+The macOS browser ran 146 imported Web Platform Tests from 13 upstream
+origin-private filesystem suites on the earlier `676a261e5` snapshot
+build. 134 passed. The results distinguish actual gaps from imported
+expectations that differ from the current File System Standard.
+
+The provider now returns a kind mismatch when file lookup encounters a
+directory, with or without creation. Its move path still reports an
+occupied destination. A named removal reports a missing entry for
+both recursive options, as required by the normative removal algorithm.
+The native macOS ARM64 session fixture passed both lookup variants and
+both absent-entry cases against the rebuilt `676a261e5` provider.
+The linked `6ac468845` JavaScript acceptance run is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -297,8 +297,11 @@ static ErrorOr<NonnullOwnPtr<Core::File>> open_entry(
         return kind == FileAccessGrants::Kind::Directory ? S_ISDIR(mode) : S_ISREG(mode);
     };
 
-    if (!matches_kind(metadata.st_mode))
-        return Error::from_errno(kind == FileAccessGrants::Kind::Directory ? ENOTDIR : EINVAL);
+    if (!matches_kind(metadata.st_mode)) {
+        if (kind == FileAccessGrants::Kind::Directory)
+            return Error::from_errno(ENOTDIR);
+        return Error::from_errno(S_ISDIR(metadata.st_mode) ? EISDIR : EINVAL);
+    }
 
     auto directory_flag = kind == FileAccessGrants::Kind::Directory ? O_DIRECTORY : 0;
     auto access = writable ? O_RDWR : O_RDONLY;
@@ -1493,12 +1496,8 @@ ErrorOr<void> FileAccessGrants::move_file(Core::File const& source_parent,
     OwnPtr<Core::File> held_destination;
     if (target.is_error()) {
         auto error = target.release_error();
-        if (error.is_errno() && error.code() == EINVAL) {
-            struct stat status {};
-            if (fstatat(destination.fd(), name.characters(), &status, AT_SYMLINK_NOFOLLOW) == 0
-                && S_ISDIR(status.st_mode))
-                return Error::from_errno(EEXIST);
-        }
+        if (error.is_errno() && error.code() == EISDIR)
+            return Error::from_errno(EEXIST);
 
         if (!error.is_errno() || error.code() != ENOENT)
             return error;
@@ -1828,11 +1827,8 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
     auto fd = directory.fd();
     auto basename = ByteString { name };
     struct stat metadata {};
-    if (fstatat(fd, basename.characters(), &metadata, AT_SYMLINK_NOFOLLOW) < 0) {
-        if (errno == ENOENT && !expected_source)
-            return {};
+    if (fstatat(fd, basename.characters(), &metadata, AT_SYMLINK_NOFOLLOW) < 0)
         return Error::from_errno(errno);
-    }
 
     if (!S_ISDIR(metadata.st_mode) && !S_ISREG(metadata.st_mode))
         return Error::from_errno(EACCES);
@@ -1840,14 +1836,8 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
         kind = Kind::Directory;
     auto opened = open_entry(fd, name, kind);
 #endif
-    if (opened.is_error()) {
-        auto error = opened.release_error();
-        if (!expected_source && error.is_errno() && error.code() == ENOENT)
-            return {};
-        return error;
-    }
+    auto selected = TRY(move(opened));
 
-    auto selected = opened.release_value();
     if (expected_source && !TRY(same_file_descriptor(*selected, *expected_source)))
         return Error::from_errno(ENOENT);
 #ifndef AK_OS_WINDOWS
