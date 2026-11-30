@@ -18601,6 +18601,19 @@ still targets an older engine. Release configuration passes the canvas
 adapter and reaches the autoplay source pin. Visual acceptance awaits
 the linked renderer.
 
+## Preserve native autoplay policy for MediaStream resumption
+
+The candidate now resumes an inactive MediaStream when new tracks
+arrive and autoplay is requested. The upstream resumption goes through
+the same native admission check as the first play. The owned adapter
+continues to cover explicit play, native controls, document adoption
+and audible changes.
+
+The generated media unit and the three owned autoplay units compiled
+against candidate headers. The four source-composition tests passed.
+Release configuration passes autoplay and reaches the HTML input
+File provenance adapter. Linked media playback tests remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

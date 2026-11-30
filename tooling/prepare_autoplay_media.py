@@ -5,11 +5,11 @@ import argparse
 import hashlib
 from pathlib import Path
 
-# Reviewed 9803f2d5: seekable ranges and video-sink bookkeeping changed;
-# autoplay admission, adoption, audible changes and native-control seams are intact.
+# Reviewed 55a562cf: a restarted MediaStream still consults is_allowed_to_play,
+# and manual play, load, adoption, and audible changes keep their existing seams.
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Libraries/LibWeb/HTML/HTMLMediaElement.cpp"
-DIGEST = "192dc8df2e23e4eb27eb3cf9238a01224287e689960b0abed853b641cb391738"
+DIGEST = "1b283d8a348fa483e3133b17073eefa169fb2f4eac8a8b99467298ad2da8f5ae"
 PREFIX = '#include "autoplay/Media.h"\n'
 SEAMS = [
     (
