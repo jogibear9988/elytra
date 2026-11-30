@@ -18218,6 +18218,24 @@ covered the three pickers, cancellation without renewed activation, and
 private storage in windows and workers. Fresh Linux and Windows runtime
 acceptance and service-worker support remain open.
 
+## Verify candidate picker, permission and worker source ports
+
+The November 30 candidate includes the activation and implicit write
+permission fixes from `master`. The updated two-patch stack applies
+cleanly. Its picker and writer translation units passed syntax checks
+with candidate headers.
+
+The permission adapters now follow the upstream shared capture gate.
+Camera requests and use remain denied for Firefly sessions. Standalone
+Ladybird retains its original permission behavior. The composed
+Permissions, WebContentPage and WebContentClient units passed syntax
+checks. Five permission source controls passed. The worker lifecycle
+composition preserved admission before thread creation, ownership at
+publication, and teardown before upstream agent shutdown. Its source
+and reversal checks passed. The worker Fetch transport still needs a
+port to the split upstream Fetch engine. Full integration, linking and
+runtime verification of this candidate remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

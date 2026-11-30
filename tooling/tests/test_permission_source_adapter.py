@@ -66,6 +66,17 @@ class PermissionSources(unittest.TestCase):
                         dispatch,
                     )
                 self.assertNotIn("Firefly::Permissions::dispatch_request", original)
+                deny_camera = result.index(
+                    "if (*permission_name == Web::Permissions::PermissionName::Camera)",
+                    result.index("void WebContentPage::did_request_permission"),
+                )
+                self.assertLess(deny_camera, dispatch)
+                self.assertIn("return name != Web::Permissions::PermissionName::Camera", result)
+            elif name == "WebContentClient.cpp":
+                general_gate = result.index("bool WebContentClient::page_may_capture(")
+                denial = result.index("if (Firefly::Permissions::active())", general_gate)
+                policy = result.index("auto view = page.traversable().view()", general_gate)
+                self.assertLess(denial, policy)
 
     def test_rust_reversal_and_unchanged_native_activation(self):
         rust.verify(SOURCE)

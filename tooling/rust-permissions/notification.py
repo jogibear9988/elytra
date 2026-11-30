@@ -9,7 +9,7 @@ import hashlib
 
 PINS = {
     "notifications_api/mod.rs": "699c6ab5a9efe83ec70939a91216166f7d99f3deb961b8160c2bb5aa3806862b",
-    "notifications_api/notification.rs": "37d6da3e7e63aa7fd28444d4c616c2f8d3c74252a02e52ca77a61d40e26fac92",
+    "notifications_api/notification.rs": "a732be777fe5df8e42d26446e640b436cf95a99f5c705972dfec6cc0f51e8369",
 }
 
 EXTERN = """unsafe extern "C" {

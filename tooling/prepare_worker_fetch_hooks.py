@@ -5,25 +5,25 @@ import argparse
 import hashlib
 from pathlib import Path
 
-# Reviewed f9acbe91: new media and compositor recovery callbacks leave worker
-# admission, publication and owner teardown unchanged.
+# The worker transport and GC changes preserve the admission, publication,
+# and teardown order used by these hooks.
 ROOT = Path(__file__).resolve().parents[1]
 PINS = {
     "WorkerPageClient.cpp": (
         "Services/WebContent/PageClient.cpp",
-        "f7d500b91d78549aaec774b60b8d11bd327775dad6b4d209f2f1e775ac63c469",
+        "1b8a68a5e857e1d3d269320b66b4b315f48e2848bbb33ceda2fad9c56dc271b6",
     ),
     "WorkerPageHost.cpp": (
         "Services/WebContent/Worker/PageHost.cpp",
-        "18fddeb911cab152e613e7c0d1dd4353b6ae1b562701c738f24a82920efe17aa",
+        "893a8f04774b08a9f18846d09872225e1225687c4ec511d880cdb97f9af6b02f",
     ),
     "WorkerThread.cpp": (
         "Services/WebContent/Worker/WorkerThread.cpp",
-        "3e87668c7cfa20ab4a00e761334339ab2cc4f778f09aa16d1c4d9667c86a07a3",
+        "c7a72a73194d6113d51e3b37a9de41c1b3fefa4700fe87fa403980030b0383ff",
     ),
     "WorkerHost.cpp": (
         "Services/WebContent/Worker/WorkerHost.cpp",
-        "f38c661efa46a0396fee91fbc4543025f8be77ebcbba107f9bd08d8995d89bd9",
+        "89a292fe50d9740f18abc3558559baa813e261270762e3399d5fa2c6e3e518fa",
     ),
 }
 PREFIX = '#include "loading/workers/Scope.h"\n'
@@ -31,7 +31,6 @@ PREFIX = '#include "loading/workers/Scope.h"\n'
 
 def edits(name):
     if name in ("WorkerPageClient.cpp", "WorkerPageHost.cpp"):
-        receiver = "page()" if name == "WorkerPageClient.cpp" else "page()"
         start = (
             "    auto started_thread = "
             + ("WebWorker::" if name == "WorkerPageClient.cpp" else "")
@@ -45,7 +44,7 @@ def edits(name):
         return PREFIX, [
             (
                 start,
-                f"    auto firefly_admission = Firefly::Workers::admit({receiver}, request);\n"
+                "    auto firefly_admission = Firefly::Workers::admit(page(), request);\n"
                 "    if (firefly_admission.is_error())\n        return {};\n" + start,
             ),
             (publish, "    firefly_admission.value().commit();\n" + publish),

@@ -10,15 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PINS = {
     "Permissions.cpp": (
         "Libraries/LibWeb/PermissionsAPI/Permissions.cpp",
-        "262bb05426411703345c0492fd1df556ee29fac17b92c4e5df9a4184115f651d",
+        "b531f887417678a639d5ab957a30e20e6623c4659835bbe2db4afdf90c03c3ad",
     ),
     "WebContentPage.cpp": (
         "Libraries/LibWebView/WebContentPage.cpp",
-        "81817c5a69a5fb69bf2733d132ea5c25cb849e039f7a100d3c2d8efae3bfffbb",
+        "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
     ),
     "WebContentClient.cpp": (
         "Libraries/LibWebView/WebContentClient.cpp",
-        "2f34972a3c3415e7a8187324163f3a771249d2cf9845457d07b863e8b46e3785",
+        "7441dd86d7919eba663d44a7a17e729907e2a22d4c03e62d7ad764a3fac74d4c",
     ),
 }
 
@@ -59,7 +59,7 @@ def changes(name, original):
             (
                 use,
                 use
-                + "    if (Firefly::Permissions::active())\n        return Firefly::Permissions::may_use(const_cast<WebContentPage&>(*this), document_id, name);\n",
+                + "    if (Firefly::Permissions::active())\n        return name != Web::Permissions::PermissionName::Camera\n            && Firefly::Permissions::may_use(const_cast<WebContentPage&>(*this), document_id, name);\n",
             ),
             (
                 "    if (*permission_name == Web::Permissions::PermissionName::Microphone && view().microphone_authorization() == MicrophoneAuthorization::Denied) {\n",
@@ -68,19 +68,19 @@ def changes(name, original):
             ),
             (
                 request,
-                "    if (Firefly::Permissions::active()) {\n        Firefly::Permissions::dispatch_request(*this, request_id, document_id, *permission_name);\n        return;\n    }\n\n"
+                "    if (Firefly::Permissions::active()) {\n        if (*permission_name == Web::Permissions::PermissionName::Camera) {\n            deny();\n            return;\n        }\n        Firefly::Permissions::dispatch_request(*this, request_id, document_id, *permission_name);\n        return;\n    }\n\n"
                 + request,
             ),
         ]
     if name == "WebContentClient.cpp":
         seam = (
-            "bool WebContentClient::page_may_capture_audio(WebContentPage const& page) const\n{\n"
+            "bool WebContentClient::page_may_capture(WebContentPage const& page, Web::Permissions::PermissionName name, HashTable<String> const& file_grants) const\n{\n"
         )
         return '#include "native/permissions/Hooks.h"\n', [
             (
                 seam,
                 seam
-                + "    // Media grants are explicitly unavailable in this initial embedder slice.\n    if (Firefly::Permissions::active())\n        return false;\n",
+                + "    // Firefly does not yet broker audio or video capture grants.\n    if (Firefly::Permissions::active())\n        return false;\n",
             )
         ]
     raise ValueError("Unknown permission translation unit")
