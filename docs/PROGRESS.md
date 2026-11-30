@@ -18755,6 +18755,20 @@ compiler fixtures. Firefly's Release graph regenerated with the option
 and resumed the build in the existing staging directory. Full Release
 linking and runtime acceptance remain pending.
 
+## Preserve preference defaults in the macOS Release policy checks
+
+Web preference normalization omits the optional session selection
+when no selector supplies one. The desktop path still carries the
+default or named session it selects. The Firefly ESM bundle was
+regenerated.
+
+The macOS Release CI run for `3e0836df` failed before the renderer
+build. On the candidate, the spellcheck and zoom policy fixtures that
+failed there now pass under Node and the accepted Mite binary. The
+session permission policy and the candidate's view-source reversal
+guard also pass locally. The hosted Release workflow has yet to run
+these candidate changes.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

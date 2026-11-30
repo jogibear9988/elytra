@@ -103,11 +103,12 @@ export default function createWebPreferences(
     if (additionalArguments.length > 64) {
       throw error('ERR_INVALID_ARG_VALUE', 'additionalArguments exceeds 64 entries');
     }
+    const selection = selectSession?.(prefs);
     return {
       preload: prefs.preload,
       additionalArguments,
       zoomFactor,
-      selection: selectSession?.(prefs),
+      ...(selection === undefined ? {} : { selection }),
       ...(autoplayPolicy === undefined ? {} : { autoplayPolicy })
     };
   };

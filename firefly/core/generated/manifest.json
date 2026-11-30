@@ -1,7 +1,7 @@
 {
   "generator": "esbuild 0.25.12",
   "files": {
-    "api.js": "ef13476c8920cb37ee119fee81522a27e089b754f5c63c9f56b7589167628d1e",
+    "api.js": "958984bb20959548001858ef56efebe6e269033519ceab21dfaa0cf26fadcab8",
     "safe-storage.js": "83556e5959e968894b3cdb91b7dfe295008a647c673c39cd3f91a37c5826da45",
     "utility-parent.js": "f7b869703035862989514d6d62ebc765a407ccd0e0dc322934082954511bf4fe",
     "utility-net.js": "c1b9d1ca33806cf17341c61a0a10a5f40aa89a135fcb2e6e462ac1e4b597d213",
@@ -52,7 +52,7 @@
     "firefly/core/window/constraints.mjs": "a13ca9fdc47638b9341eaef3b4bb0d521c4d3d3de8c823e37eb0f19e23a52762",
     "firefly/core/window/geometry.mjs": "1ce9b30e1cf8452325100bf97a4de72f2ea51249812f244048dc67eb3ea74309",
     "firefly/core/window/input.mjs": "31f3b674302aea7f1b5394b58a7f0bc5311de422d6c8a2027d0a53756e01761f",
-    "firefly/core/window/preferences.mjs": "34e549a8adf7cdfbffd08dfbe493834b5253b0c3105e6e63e6671dc7b8687c00",
+    "firefly/core/window/preferences.mjs": "1e752c119b59c91a9de77407fac62235078201d69da14cfdc70ea3c9e2704907",
     "firefly/core/window/title-bar.mjs": "4dfc979e7c6a7c73c44e339189782f3bf386af42e4b0565e3a8ea54adf83e802",
     "firefly/core/window/zoom.mjs": "7f54814d5b87e01136daef22580cc1532e3808daf81b3b90be45d8f6c25faa8c",
     "firefly/native/qt/app-regions.mjs": "1983284fb314ae1ff323fb2e03dbead8e96ec1adc4e272f2f1a7cb8755fa6d23",
