@@ -906,6 +906,18 @@ int main(int argc, char** argv)
             "an existing private grant reports a removed entry");
         grants.set_private_area({});
 
+        auto large_drop = picker.capture_drop(owner, { large, empty });
+        require(large_drop.size() == 2 && !large_drop[0].has_file_snapshot()
+                && !large_drop[0].is_dropped_directory() && large_drop[0].take_contents().is_empty()
+                && large_drop[1].has_file_snapshot() && large_drop[1].take_contents().is_empty(),
+            "a large drop carries only its file handle while a real empty file keeps its snapshot");
+        auto large_grant
+            = MUST(picker.redeem_drop(owner, *large_drop[0].drop_ticket(), profile_path, {}));
+        require(MUST(grants.file_version(owner, large_grant.token)).size
+                == Firefly::FilePicker::max_file_bytes + 1,
+            "a large drop grants the full file");
+        grants.release(owner, large_grant.token);
+
         auto dropped = picker.capture_drop(owner, { moved, directory.path(), link });
         require(dropped.size() == 2 && !dropped[0].is_dropped_directory()
                 && dropped[1].is_dropped_directory(),

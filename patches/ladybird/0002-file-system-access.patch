@@ -2176,7 +2176,7 @@ index 9417e682b665521bba5e4d007848e30aba5a6b4b..a9927fb09ef99bd27c8a0e1c2321b074
  
      // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs b/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
-index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff576dbd7b9 100644
+index d5f93fccea43b8b1f99f9312acd9af556a0c0811..a1589af69600489813b0e17c65b4ab176e7c98f7 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
 @@ -25,7 +25,11 @@ use crate::file_api::file::{File, FilePropertyBag};
@@ -2192,7 +2192,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
      fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
      fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
      fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>) -> *mut NativeDragImage;
-@@ -111,7 +115,12 @@ pub(super) enum Mode {
+@@ -111,7 +115,13 @@ pub(super) enum Mode {
  // https://html.spec.whatwg.org/multipage/dnd.html#the-drag-data-item-kind
  enum DragDataStoreItemData {
      Text(Utf16String),
@@ -2202,11 +2202,12 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
 +        name: Utf16String,
 +        drop_ticket: Option<Utf16String>,
 +        is_directory: bool,
++        has_file_snapshot: bool,
 +    },
  }
  
  struct DragDataStoreItem {
-@@ -199,10 +208,40 @@ impl DragDataStore {
+@@ -199,10 +209,42 @@ impl DragDataStore {
          });
      }
  
@@ -2218,6 +2219,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
 +        name: Utf16String,
 +        drop_ticket: Option<Utf16String>,
 +        is_directory: bool,
++        has_file_snapshot: bool,
 +    ) {
          self.item_list.borrow_mut().push(DragDataStoreItem {
              type_string,
@@ -2227,6 +2229,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
 +                name,
 +                drop_ticket,
 +                is_directory,
++                has_file_snapshot,
 +            },
 +        });
 +    }
@@ -2249,16 +2252,17 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
          });
      }
  
-@@ -213,6 +252,8 @@ impl DragDataStore {
+@@ -213,6 +255,9 @@ impl DragDataStore {
              type_string,
              FileBytes::Rust(blob.raw_bytes().to_vec()),
              file.name_string().clone(),
 +            None,
 +            false,
++            true,
          );
      }
  
-@@ -220,12 +261,18 @@ impl DragDataStore {
+@@ -220,12 +265,18 @@ impl DragDataStore {
          self.item_list.borrow_mut().remove(index);
      }
  
@@ -2272,7 +2276,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
 +            let DragDataStoreItemData::File {
 +                data,
 +                name,
-+                is_directory: false,
++                has_file_snapshot: true,
 +                ..
 +            } = &item.data
 +            else {
@@ -2280,7 +2284,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
              };
              let options = FilePropertyBag {
                  parent: BlobPropertyBag {
-@@ -237,20 +284,20 @@ impl DragDataStore {
+@@ -237,20 +288,20 @@ impl DragDataStore {
              };
              File::create(data.as_slice().to_vec(), name.clone(), &options)
          };
@@ -2306,13 +2310,14 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
              CppInterface::from_wrapper(Gc::from_non_null(wrapper.cast()))
          }
      }
-@@ -376,14 +423,27 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
+@@ -376,14 +427,29 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
      type_string: LentUtf16FlyString<'_>,
      data: NativeFileBytes,
      name: LentUtf16String<'_>,
 +    ticket: LentUtf16String<'_>,
 +    has_ticket: bool,
 +    is_directory: bool,
++    has_file_snapshot: bool,
  ) {
      store.add_file_data(
          type_string.to_utf16_fly_string(),
@@ -2320,6 +2325,7 @@ index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff5
          name.to_utf16_string(),
 +        has_ticket.then(|| ticket.to_utf16_string()),
 +        is_directory,
++        has_file_snapshot,
      );
  }
  
@@ -5500,7 +5506,7 @@ index aac155597270746fa645c3341116f406b252688c..e1d2904d0ed8d0e36fd299ebbd81a4a8
      // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
      FileSystemEntry? webkitGetAsEntry();
 diff --git a/Libraries/LibWeb/HTML/DragDataStore.cpp b/Libraries/LibWeb/HTML/DragDataStore.cpp
-index bf7e67a0f847efe1a5778aac11897a688b56351d..35203d5590640372118617b5f719ff569401d82a 100644
+index bf7e67a0f847efe1a5778aac11897a688b56351d..164a0a66d9a95765addc723b123931ad0127d06b 100644
 --- a/Libraries/LibWeb/HTML/DragDataStore.cpp
 +++ b/Libraries/LibWeb/HTML/DragDataStore.cpp
 @@ -5,18 +5,25 @@
@@ -5534,7 +5540,7 @@ index bf7e67a0f847efe1a5778aac11897a688b56351d..35203d5590640372118617b5f719ff56
  void web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
  void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_string, FlatPtr data);
 -void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
-+void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name, FlatPtr ticket, bool has_ticket, bool is_directory);
++void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name, FlatPtr ticket, bool has_ticket, bool is_directory, bool has_file_snapshot);
 +void web_rust_drag_data_store_retire_native_drop_files(RustDragDataStore const*, bool has_fresh_files);
  DragImageView web_rust_drag_data_store_bitmap(RustDragDataStore const*);
  
@@ -5550,13 +5556,13 @@ index bf7e67a0f847efe1a5778aac11897a688b56351d..35203d5590640372118617b5f719ff56
  
 -void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name)
 +void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name,
-+    Optional<String> const& drop_ticket, bool is_directory)
++    Optional<String> const& drop_ticket, bool is_directory, bool has_file_snapshot)
  {
      auto* owner = new ByteBuffer(move(data));
      auto bytes = owner->bytes();
 -    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity());
 +    auto ticket = drop_ticket.has_value() ? Utf16String::from_utf8(drop_ticket->bytes_as_string_view()) : Utf16String {};
-+    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity(), ticket.raw_identity(), drop_ticket.has_value(), is_directory);
++    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity(), ticket.raw_identity(), drop_ticket.has_value(), is_directory, has_file_snapshot);
 +}
 +
 +void DragDataStore::retire_native_drop_files(bool has_fresh_files)
@@ -5617,7 +5623,7 @@ index bf7e67a0f847efe1a5778aac11897a688b56351d..35203d5590640372118617b5f719ff56
 +
  }
 diff --git a/Libraries/LibWeb/HTML/DragDataStore.h b/Libraries/LibWeb/HTML/DragDataStore.h
-index f275f5756cc6ebfb982ca223075408a5a0f2266d..ba000e0926bf1ec177bae9a08c37d1c493f07f7e 100644
+index f275f5756cc6ebfb982ca223075408a5a0f2266d..040a3460dbb7ce7b6d04fb9b01a40b86b6096214 100644
 --- a/Libraries/LibWeb/HTML/DragDataStore.h
 +++ b/Libraries/LibWeb/HTML/DragDataStore.h
 @@ -8,7 +8,9 @@
@@ -5636,7 +5642,7 @@ index f275f5756cc6ebfb982ca223075408a5a0f2266d..ba000e0926bf1ec177bae9a08c37d1c4
      void add_text(Utf16FlyString const& type_string, Utf16String const& data);
 -    void add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name);
 +    void add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name,
-+        Optional<String> const& drop_ticket = {}, bool is_directory = false);
++        Optional<String> const& drop_ticket = {}, bool is_directory = false, bool has_file_snapshot = true);
 +    void retire_native_drop_files(bool has_fresh_files);
  
      Item item_at(size_t index) const;
@@ -5675,7 +5681,7 @@ index d19afde07077499ec301e658d2c28c14ba1ae7ed..f7a672f3b460ef5deb316b5d083a0a10
  Window includes GlobalEventHandlers;
  Window includes WindowEventHandlers;
 diff --git a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
-index b9c7d45608d46f8a307b5d521a2b31b5e8c9845d..2172bab4eccf7df681c68a224e30b8e89f8f734b 100644
+index b9c7d45608d46f8a307b5d521a2b31b5e8c9845d..6b96c122168fe68cd9f29a2084d5bc4f88c42cba 100644
 --- a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
 +++ b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
 @@ -49,6 +49,17 @@ GC::Ptr<HTML::HTMLElement> DragAndDropEventHandler::first_draggable_inclusive_an
@@ -5689,7 +5695,7 @@ index b9c7d45608d46f8a307b5d521a2b31b5e8c9845d..2172bab4eccf7df681c68a224e30b8e8
 +        auto mime_type = MimeSniff::Resource::sniff(contents);
 +
 +        store.add_file(Utf16FlyString::from_utf8(mime_type.essence()), move(contents), file.name(),
-+            file.drop_ticket(), file.is_dropped_directory());
++            file.drop_ticket(), file.is_dropped_directory(), file.has_file_snapshot());
 +    }
 +}
 +
@@ -5909,61 +5915,69 @@ index 2cd9f2524ad3f152da8424034aab7540bcd8aff4..c8888b023fdf90e5faebed74e3b8efff
  libweb_js_bindings(EventTiming/PerformanceEventTiming)
  libweb_js_bindings(Fetch/Body)
 diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.cpp b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
-index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..95468420c6e5730c309da22c1eb95bc5180e7477 100644
+index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d8382ae13ca83143fb34b212cb3375297fdea6cf 100644
 --- a/Libraries/LibWebCommon/HTML/SelectedFile.cpp
 +++ b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
-@@ -37,6 +37,8 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const&
+@@ -37,6 +37,9 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const&
  SelectedFile::SelectedFile(SelectedFile const& other)
      : m_name(other.name())
      , m_file_or_contents(copy_file_or_contents(other))
 +    , m_drop_ticket(other.m_drop_ticket)
 +    , m_is_dropped_directory(other.m_is_dropped_directory)
++    , m_has_file_snapshot(other.m_has_file_snapshot)
  {
  }
  
-@@ -45,6 +47,8 @@ SelectedFile& SelectedFile::operator=(SelectedFile const& other)
+@@ -45,6 +48,9 @@ SelectedFile& SelectedFile::operator=(SelectedFile const& other)
      if (&other != this) {
          m_name = other.m_name;
          m_file_or_contents = copy_file_or_contents(other);
 +        m_drop_ticket = other.m_drop_ticket;
 +        m_is_dropped_directory = other.m_is_dropped_directory;
++        m_has_file_snapshot = other.m_has_file_snapshot;
      }
  
      return *this;
-@@ -63,6 +67,8 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::SelectedFile const& file)
+@@ -63,6 +69,9 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::SelectedFile const& file)
  {
      TRY(encoder.encode(file.name()));
      TRY(encoder.encode(file.file_or_contents()));
 +    TRY(encoder.encode(file.drop_ticket()));
 +    TRY(encoder.encode(file.is_dropped_directory()));
++    TRY(encoder.encode(file.has_file_snapshot()));
      return {};
  }
  
-@@ -72,6 +78,12 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+@@ -72,8 +81,17 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
      auto name = TRY(decoder.decode<Utf16String>());
      auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer>>()));
  
 +    auto ticket = TRY(decoder.decode<Optional<String>>());
 +    auto directory = TRY(decoder.decode<bool>());
++    auto has_snapshot = TRY(decoder.decode<bool>());
 +    // An empty ticket describes a protected hover item. It carries no grant.
-+    if ((ticket.has_value() && !ticket->is_empty() && ticket->byte_count() != 36) || (directory && !ticket.has_value()))
++    if ((ticket.has_value() && !ticket->is_empty() && ticket->byte_count() != 36) || ((directory || !has_snapshot) && !ticket.has_value()) || (directory && has_snapshot))
 +        return Error::from_string_literal("Invalid native drop ticket");
 +
      ByteBuffer contents;
  
++    if (!has_snapshot && (!file_or_contents.has<ByteBuffer>() || !file_or_contents.get<ByteBuffer>().is_empty()))
++        return Error::from_string_literal("A handle-only drop has no embedded file bytes");
      if (file_or_contents.has<IPC::File>()) {
-@@ -81,5 +93,8 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+         auto file = TRY(Core::File::adopt_fd(file_or_contents.get<IPC::File>().take_fd(), Core::File::OpenMode::Read));
+         contents = TRY(file->read_until_eof());
+@@ -81,5 +99,8 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
          contents = move(file_or_contents.get<ByteBuffer>());
      }
  
 -    return Web::HTML::SelectedFile { move(name), move(contents) };
 +    Web::HTML::SelectedFile selected { move(name), move(contents) };
 +    if (ticket.has_value())
-+        selected.set_drop_ticket(ticket.release_value(), directory);
++        selected.set_drop_ticket(ticket.release_value(), directory, has_snapshot);
 +    return selected;
  }
 diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.h b/Libraries/LibWebCommon/HTML/SelectedFile.h
-index b826560086ea979068fc6f7fdb990762349db70d..5a96d312c7be128a65a089160aa9a103ce6b8876 100644
+index b826560086ea979068fc6f7fdb990762349db70d..d3dc8b9170d74524523cc96daf22ccd38f6cfb42 100644
 --- a/Libraries/LibWebCommon/HTML/SelectedFile.h
 +++ b/Libraries/LibWebCommon/HTML/SelectedFile.h
 @@ -7,6 +7,8 @@
@@ -5975,17 +5989,19 @@ index b826560086ea979068fc6f7fdb990762349db70d..5a96d312c7be128a65a089160aa9a103
  #include <AK/Utf16String.h>
  #include <AK/Variant.h>
  #include <LibIPC/File.h>
-@@ -35,9 +37,20 @@ public:
+@@ -35,9 +37,23 @@ public:
      auto const& file_or_contents() const { return m_file_or_contents; }
      ByteBuffer take_contents();
  
 +    // Only the browser may attach a native drop ticket. It carries no path.
 +    Optional<String> const& drop_ticket() const { return m_drop_ticket; }
 +    bool is_dropped_directory() const { return m_is_dropped_directory; }
-+    void set_drop_ticket(String ticket, bool directory)
++    bool has_file_snapshot() const { return m_has_file_snapshot; }
++    void set_drop_ticket(String ticket, bool directory, bool has_file_snapshot = true)
 +    {
 +        m_drop_ticket = move(ticket);
 +        m_is_dropped_directory = directory;
++        m_has_file_snapshot = has_file_snapshot && !directory;
 +    }
 +
  private:
@@ -5993,6 +6009,7 @@ index b826560086ea979068fc6f7fdb990762349db70d..5a96d312c7be128a65a089160aa9a103
      Variant<IPC::File, ByteBuffer> m_file_or_contents;
 +    Optional<String> m_drop_ticket;
 +    bool m_is_dropped_directory { false };
++    bool m_has_file_snapshot { true };
  };
  
  }

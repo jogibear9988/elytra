@@ -84,33 +84,39 @@ Vector<Web::HTML::SelectedFile> FilePicker::capture_drop(
         auto const& handle = granted.value();
         ArmedScopeGuard release = [&] { m_grants.release(document, handle.token); };
         ByteBuffer contents;
+        bool has_snapshot = false;
         if (!directory) {
             auto before = m_grants.file_version(document, handle.token);
             if (before.is_error())
                 continue;
-            auto copied = [&]() -> ErrorOr<ByteBuffer> {
-                ByteBuffer data;
-                auto limit = min(available, max_file_bytes);
-                while (data.size() <= limit) {
-                    auto block = TRY(m_grants.read(document, handle.token, data.size(),
-                        min(FileAccessGrants::max_read_size, limit - data.size() + 1)));
-                    if (block.is_empty())
-                        return data;
-                    TRY(data.try_append(block.bytes()));
-                }
+            auto limit = min(available, max_file_bytes);
+            if (before.value().size <= limit) {
+                auto copied = [&]() -> ErrorOr<ByteBuffer> {
+                    ByteBuffer data;
+                    while (data.size() <= limit) {
+                        auto block = TRY(m_grants.read(document, handle.token, data.size(),
+                            min(FileAccessGrants::max_read_size, limit - data.size() + 1)));
+                        if (block.is_empty())
+                            return data;
+                        TRY(data.try_append(block.bytes()));
+                    }
 
-                return Error::from_errno(E2BIG);
-            }();
-            auto after = m_grants.file_version(document, handle.token);
-            if (copied.is_error() || after.is_error()
-                || before.value().fingerprint != after.value().fingerprint)
-                continue;
-            contents = copied.release_value();
-            available -= contents.size();
+                    return Error::from_errno(E2BIG);
+                }();
+                auto after = m_grants.file_version(document, handle.token);
+                if (copied.is_error() || after.is_error()
+                    || before.value().fingerprint != after.value().fingerprint)
+                    continue;
+                contents = copied.release_value();
+                available -= contents.size();
+                has_snapshot = true;
+            }
         }
 
+        // A large regular file still has a read capability. Only its eager
+        // legacy snapshot is omitted from the event payload.
         Web::HTML::SelectedFile file { Utf16String::from_utf8(handle.name), move(contents) };
-        file.set_drop_ticket(handle.token, directory);
+        file.set_drop_ticket(handle.token, directory, has_snapshot);
         files.append(move(file));
         m_drop_grants.append(granted.release_value());
         release.disarm();

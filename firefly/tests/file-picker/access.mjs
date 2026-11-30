@@ -921,7 +921,15 @@ try {
     document.addEventListener('drop', async (event) => {
       event.preventDefault();
       try {
-        const [fileItem, directoryItem] = event.dataTransfer.items;
+        const [fileItem, directoryItem, largeItem] = event.dataTransfer.items;
+        let pendingLarge;
+        if (new URL(location.href).searchParams.has('check-large-drop')) {
+          check(largeItem?.kind === 'file' && largeItem.getAsFile() === null,
+            'large drop advertises a file handle without an eager File snapshot');
+          check(event.dataTransfer.files.length === 1,
+            'legacy files contain the small file but no placeholder for the large one');
+          pendingLarge = largeItem.getAsFileSystemHandle();
+        }
         const snapshot = fileItem.getAsFile();
         check(directoryItem.getAsFile() === null, 'a directory is represented by a handle');
         const [file, directory, anotherFile] = await Promise.all([
@@ -931,6 +939,14 @@ try {
         ]);
         check(event.isTrusted, 'native drop is trusted');
         check(await hovered === null, 'hover cannot mint handles');
+        if (pendingLarge) {
+          const large = await pendingLarge;
+          check(large instanceof FileSystemFileHandle && large.name === 'large-drop.bin',
+            'large native drop gives the selected file handle');
+          const file = await large.getFile();
+          check(file.size === 17 * 1024 * 1024 + 4 && await file.slice(-4).text() === 'tail',
+            'large dropped file loads its full contents on demand');
+        }
         check(file instanceof FileSystemFileHandle && file.name === 'selected.txt', 'dropped file handle');
         check(directory instanceof FileSystemDirectoryHandle, 'dropped directory handle');
         check(await file.isSameEntry(anotherFile), 'independent handle redemption');
@@ -1324,8 +1340,9 @@ try {
     const privateMove = process.env.ELYTRA_TEST_PRIVATE_MOVE ? '&check-private-move' : '';
     const nativeMove = process.env.ELYTRA_TEST_NATIVE_MOVE ? '&check-native-move' : '';
     const nativeRemoval = process.env.ELYTRA_TEST_NATIVE_REMOVAL ? '&check-native-removal' : '';
+    const largeDrop = process.env.ELYTRA_TEST_LARGE_DROP ? '&check-large-drop' : '';
     await window.loadURL(
-      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}`
+      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}${largeDrop}`
     );
     let title;
     for (let i = 0; i < 1000; i++) {

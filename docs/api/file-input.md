@@ -218,9 +218,12 @@ Firefly grants read access to the active secure top-level document for
 local files and directories dropped on its native view. The browser retains
 the paths and sends only item descriptions during hover. A drop can grant
 up to 16 entries, with up to 4 MiB per file and 16 MiB total for the
-accompanying file snapshots. Files that exceed those byte limits and
-entries that cannot be opened safely are skipped. A later drop retires unused
-tickets. Handles already returned remain usable until the document closes.
+accompanying file snapshots. On the refresh candidate, larger files still
+supply a read handle through `getAsFileSystemHandle()`. Call `getFile()` on
+that handle to read the file. The legacy `getAsFile()` returns `null` for
+a handle-only item, and `DataTransfer.files` omits it. Entries that cannot
+be opened safely are skipped. A later drop retires unused tickets.
+Handles already returned remain usable until the document closes.
 
 ### Origin-private storage
 
@@ -340,8 +343,9 @@ gates.
 
 The refresh adds staged `siloed` and `exclusive` writable streams and
 the `FileSystemHandle.move()` overloads. The native macOS provider tests
-cover close order, locking, and moves. Browser runtime acceptance for
-this candidate is pending.
+cover close order, locking, and moves. The linked macOS renderer at
+Ladybird `f5ebd838d` passed the picker, write, move, remove and worker
+checks. Browser acceptance for the newer `676a261e5` pin is pending.
 
 With `keepExistingData: true`, the candidate prepares the staged copy in
 one-MiB steps and resolves `createWritable()` after the copy completes.

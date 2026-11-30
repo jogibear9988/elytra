@@ -161,8 +161,12 @@ private:
     static void send_native_drop(Ladybird::WebContentView& view)
     {
         QMimeData mime;
-        mime.setUrls({ QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE")),
-            QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY")) });
+        QList<QUrl> urls { QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE")),
+            QUrl::fromLocalFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY")) };
+        auto large_file = qEnvironmentVariable("ELYTRA_TEST_LARGE_DROP");
+        if (!large_file.isEmpty())
+            urls.append(QUrl::fromLocalFile(large_file));
+        mime.setUrls(urls);
         QPoint position(90, 40);
         QDragEnterEvent enter(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
         QDragMoveEvent move(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);

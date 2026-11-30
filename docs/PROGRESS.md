@@ -19581,6 +19581,23 @@ isolation. That executable predates the file-backed snapshot
 transport. The latest fixture's snapshot streaming checks still
 require the linked `676a261e5` candidate.
 
+## Retain handles for large native drops
+
+A drop that exceeds the eager file byte budget now carries a read
+ticket for the selected file. The page can redeem it synchronously
+during the trusted drop event and load the bytes through the usual
+asynchronous `getFile()` path. Large handle-only items return null
+from `getAsFile()` and are omitted from `DataTransfer.files`.
+A real empty file still has its ordinary legacy File snapshot.
+
+The native macOS probe verified a 17 MiB drop, a real empty file,
+foreign-document refusal and reads from the end of the redeemed file.
+It round-tripped both item forms through the patched IPC codec in
+fewer than 512 wire bytes. The affected C++ sources, Rust Release
+bindings and strict ordered patch application passed at
+`676a261e5`. Browser acceptance includes the native drop and
+whole-file readback. The linked renderer run remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

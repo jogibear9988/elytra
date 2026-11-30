@@ -1033,7 +1033,7 @@ void Bridge::Impl::initialize_file_access()
                         Web::HTML::SelectedFile item { Utf16String::from_utf8(StringView(
                                                            name.constData(), name.size())),
                             ByteBuffer {} };
-                        item.set_drop_ticket({}, info.isDir());
+                        item.set_drop_ticket({}, info.isDir(), false);
                         descriptions.append(move(item));
                     }
                 }
