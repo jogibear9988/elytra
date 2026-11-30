@@ -18629,6 +18629,18 @@ units compiled with candidate headers and the current generated CSS
 and RTC headers. Release configuration passed chooser ownership.
 The browser chooser still needs linked acceptance on the candidate.
 
+## Retain the embedded Hub's executable path and event loop
+
+The candidate Hub keeps its updated standalone startup and host
+notifications. In an embedded process, the adapter still supplies
+Firefly's helper directory and event loop at the existing seams.
+
+The generated startup source compiled with candidate headers and
+current Hub IPC definitions. The Hub lifecycle test passed exact
+reversal, drift refusal and repeat generation. Release configuration
+passes the Hub lifecycle and connection checks and reaches the
+separate Hub frontend source fingerprint.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
