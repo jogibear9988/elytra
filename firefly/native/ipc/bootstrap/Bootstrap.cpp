@@ -219,15 +219,16 @@ void accept_file_access_request(
 {
     auto receiver = file_access_request_receiver.get();
     if (receiver && ns && local && request)
-        receiver->callback(stub, { page, ns, local, request, move(metadata), move(bytes) });
+        receiver->callback(stub, { page, ns, local, request, move(metadata), move(bytes), {} });
 }
 
-void accept_file_access_reply(
-    IPC::Stub& stub, u64 page, u64 ns, u64 local, u64 request, JsonValue metadata, ByteBuffer bytes)
+void accept_file_access_reply(IPC::Stub& stub, u64 page, u64 ns, u64 local, u64 request,
+    JsonValue metadata, ByteBuffer bytes, Optional<IPC::File> file)
 {
     auto receiver = file_access_reply_receiver.get();
     if (receiver && ns && local && request)
-        receiver->callback(stub, { page, ns, local, request, move(metadata), move(bytes) });
+        receiver->callback(
+            stub, { page, ns, local, request, move(metadata), move(bytes), move(file) });
 }
 
 }

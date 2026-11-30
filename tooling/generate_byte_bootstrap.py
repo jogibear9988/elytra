@@ -66,11 +66,11 @@ PERMISSION_BODY = """    virtual void firefly_permission_policy(u64 epoch, bool 
     }"""
 
 
-FILE_METHOD = "\n    [NotRouted] firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes) =|\n"
-FILE_DECLARATION = "    virtual void firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes) = 0;"
-FILE_BODY = """    virtual void firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes)
+FILE_METHOD = "\n    [NotRouted] firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes, Optional<IPC::File> file) =|\n"
+FILE_DECLARATION = "    virtual void firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes, Optional<IPC::File> file) = 0;"
+FILE_BODY = """    virtual void firefly_file_access_reply(u64 page, u64 document_ns, u64 document_local, u64 request, JsonValue metadata, ByteBuffer bytes, Optional<IPC::File> file)
     {
-        Firefly::Bytes::accept_file_access_reply(*this, page, document_ns, document_local, request, move(metadata), move(bytes));
+        Firefly::Bytes::accept_file_access_reply(*this, page, document_ns, document_local, request, move(metadata), move(bytes), move(file));
     }"""
 
 

@@ -16,14 +16,14 @@
 
 namespace Firefly::HelperFileAccess {
 namespace {
-    using Web::FileSystemAccess::Completion;
+    using Web::FileSystemAccess::ResourceCompletion;
 
     struct Pending {
         Web::PageId page;
         Web::HTML::CrossProcessId document_id;
         GC::Weak<Web::DOM::Document> document;
         WeakPtr<WebContent::ConnectionFromClient> connection;
-        Completion complete;
+        ResourceCompletion complete;
     };
 
     NeverDestroyed<HashMap<u64, Pending>> pending;
@@ -54,21 +54,21 @@ namespace {
 
         for (auto id : retired) {
             if (auto item = pending->take(id); item.has_value())
-                item->complete(failure("AbortError"sv), {});
+                item->complete(failure("AbortError"sv), {}, {});
         }
     }
 
-    void send(
-        Web::DOM::Document& document, JsonObject metadata, ReadonlyBytes bytes, Completion complete)
+    void send(Web::DOM::Document& document, JsonObject metadata, ReadonlyBytes bytes,
+        ResourceCompletion complete)
     {
         if (!document.is_fully_active() || !document.navigable()) {
-            complete(failure("InvalidStateError"sv), {});
+            complete(failure("InvalidStateError"sv), {}, {});
             return;
         }
 
         auto* page = as_if<WebContent::PageClient>(document.page().client());
         if (!page || !page->file_access_connection().is_open()) {
-            complete(failure("NotSupportedError"sv), {});
+            complete(failure("NotSupportedError"sv), {}, {});
             return;
         }
 
@@ -78,13 +78,13 @@ namespace {
             sweep();
         if ((!fire_and_forget && pending->size() >= 128)
             || next_request == NumericLimits<u64>::max()) {
-            complete(failure("QuotaExceededError"sv), {});
+            complete(failure("QuotaExceededError"sv), {}, {});
             return;
         }
 
         auto buffer = ByteBuffer::copy(bytes);
         if (buffer.is_error()) {
-            complete(failure("QuotaExceededError"sv), {});
+            complete(failure("QuotaExceededError"sv), {}, {});
             return;
         }
 
@@ -102,7 +102,7 @@ namespace {
                 id.namespace_id, id.local_id, request, move(metadata), buffer.release_value()));
         if (posted.is_error()) {
             if (auto item = pending->take(request); item.has_value())
-                item->complete(failure("AbortError"sv), {});
+                item->complete(failure("AbortError"sv), {}, {});
         }
     }
 
@@ -118,11 +118,11 @@ namespace {
 
         auto entry = pending->take(message.request).release_value();
         if (!active(entry) || !message.metadata.is_object()) {
-            entry.complete(failure("AbortError"sv), {});
+            entry.complete(failure("AbortError"sv), {}, {});
             return;
         }
 
-        entry.complete(move(message.metadata.as_object()), move(message.bytes));
+        entry.complete(move(message.metadata.as_object()), move(message.bytes), move(message.file));
     }
 }
 }

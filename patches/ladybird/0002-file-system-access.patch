@@ -1,3 +1,108 @@
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
+index 8021356067f2745a61f78edaca03e76a7f8ada42..d8fe5828c40ec58a0cc2f3b16e7b5fc66c96da5d 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
+@@ -26,6 +26,8 @@ use crate::streams::readable_stream::ReadableStream;
+ unsafe extern "C" {
+     fn web_blob_bytes_destroy(owner: *mut c_void);
+     fn web_blob_get_stream(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
++    fn web_blob_get_mapped_stream(realm: *mut c_void, owner: *const c_void) -> *mut c_void;
++    fn web_blob_slice_mapped_bytes(owner: *const c_void, offset: usize, count: usize, result: *mut ForeignBytesAbi) -> bool;
+     fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+     fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+     fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+@@ -464,6 +466,16 @@ impl Blob {
+         // c. S.type = relativeContentType.
+         let relative_start = usize::try_from(relative_start).expect("relativeStart is not negative");
+         let span = usize::try_from(span).expect("span is not negative");
++        let mut mapped = ForeignBytesAbi {
++            owner: core::ptr::null_mut(),
++            data: core::ptr::null(),
++            length: 0,
++        };
++        // SAFETY: The owner, if present, stays live through the call and LibWeb writes to mapped only on success.
++        if unsafe { web_blob_slice_mapped_bytes(self.foreign_bytes_owner(), relative_start, span, &mut mapped) } {
++            // SAFETY: LibWeb returns ownership of the new view of the same backing.
++            return unsafe { Blob::with_foreign_bytes(mapped, relative_content_type) };
++        }
+         Blob::new(
+             bytes[relative_start..relative_start + span].to_vec(),
+             relative_content_type,
+@@ -472,9 +484,16 @@ impl Blob {
+ 
+     // https://w3c.github.io/FileAPI/#dom-blob-stream
+     pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new ReadableStream.
++        let realm = cx.realm().as_ptr().cast();
++        // SAFETY: The realm and foreign owner are live for the call. LibWeb retains the mapped
++        // backing for its stream, or copies the bytes for an ordinary Blob.
+         unsafe {
+-            let stream = web_blob_get_stream(cx.realm().as_ptr().cast(), ak::Span::new(&self.raw_bytes()));
++            let mapped = web_blob_get_mapped_stream(realm, self.foreign_bytes_owner());
++            let stream = if mapped.is_null() {
++                web_blob_get_stream(realm, ak::Span::new(&self.raw_bytes()))
++            } else {
++                mapped
++            };
+             Ok(cell_from_abi(stream))
+         }
+     }
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs
+index 5b0e00d5c0ecea9884ec6f4ed3c0104cad322e0e..a1aa3b5db5c335b4142983878d6771d734fb1e7a 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs
+@@ -13,7 +13,7 @@ use core::ffi::c_void;
+ use ak::Utf16String;
+ use libjs_rust::api::Vm;
+ 
+-use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi};
++use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi, type_from_options};
+ use super::file::{File, FilePropertyBag};
+ use super::file_list::FileList;
+ use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
+@@ -132,6 +132,23 @@ pub extern "C" fn web_file_create(
+     cell_into_abi(allocate(vm, |_| file))
+ }
+ 
++/// A browser snapshot backed by immutable storage owned by C++.
++///
++/// # Safety
++/// The caller hands over a live backing store that no other code destroys.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn web_file_create_from_snapshot(
++    vm: &Vm,
++    bytes: ForeignBytesAbi,
++    file_name: Utf16String,
++    r#type: Utf16String,
++    last_modified: i64,
++) -> *mut c_void {
++    // SAFETY: The caller hands over the immutable bytes and their owner.
++    let blob = unsafe { Blob::with_foreign_bytes(bytes, type_from_options(&r#type)) };
++    cell_into_abi(allocate(vm, |_| File::from_snapshot(blob, file_name, last_modified)))
++}
++
+ /// The name of the File, a raw AK::Utf16String that the call lends for as long as the File lives.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn web_file_name(cell: &InterfaceCell) -> usize {
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
+index 7c35e1c5b9cb44980de77eea2aa111b17db4e2c8..a17379e0182b2f2a3432b40d388cdf2eb0fa4256 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
+@@ -97,6 +97,14 @@ impl File {
+         }
+     }
+ 
++    pub(crate) fn from_snapshot(blob: Blob, name: Utf16String, last_modified: i64) -> Self {
++        Self {
++            blob,
++            name,
++            last_modified,
++        }
++    }
++
+     pub(crate) fn name_string(&self) -> &Utf16String {
+         &self.name
+     }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
 index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a2d82ea96 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
@@ -2831,6 +2936,141 @@ index 1de8b6320d53f41b69058a51019066362fe4306f..15ad8dc8ce2b6de99724f7cb3edd93a6
      FileSystem/Locks.cpp
      Gamepad/EventNames.cpp
      Gamepad/GamepadRegistry.cpp
+diff --git a/Libraries/LibWeb/FileAPI/Blob.cpp b/Libraries/LibWeb/FileAPI/Blob.cpp
+index 21de963c63d020a67b8993d66b0a3869c2573764..2eeebd1949333762fb4ecf4671cdf80b379f6c1f 100644
+--- a/Libraries/LibWeb/FileAPI/Blob.cpp
++++ b/Libraries/LibWeb/FileAPI/Blob.cpp
+@@ -18,6 +18,7 @@
+ #include <LibWeb/Bindings/Wrappable.h>
+ #include <LibWeb/Bindings/WrapperWorld.h>
+ #include <LibWeb/FileAPI/Blob.h>
++#include <LibWeb/FileAPI/File.h>
+ #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+ #include <LibWeb/HTML/StructuredSerialize.h>
+ #include <LibWeb/Streams/ReadableStream.h>
+@@ -52,6 +53,7 @@ extern "C" {
+ 
+ // Defined in Bindings/Rust/src/file_api/exports.rs.
+ void* web_blob_create(JSVM*, BlobBytesABI bytes, FlatPtr type);
++void* web_file_create_from_snapshot(JSVM*, BlobBytesABI bytes, FlatPtr file_name, FlatPtr type, i64 last_modified);
+ u8 const* web_blob_byte_sequence(void* blob, size_t* out_length);
+ BlobBytes* web_blob_foreign_bytes_owner(void* blob);
+ void web_blob_set_foreign_bytes(void* blob, BlobBytesABI bytes);
+@@ -62,6 +64,8 @@ bool web_blob_is_file(void* blob);
+ // Called by Bindings/Rust/src/file_api/blob.rs.
+ void web_blob_bytes_destroy(BlobBytes*);
+ void* web_blob_get_stream(void* realm, ReadonlyBytes);
++void* web_blob_get_mapped_stream(void* realm, BlobBytes const*);
++bool web_blob_slice_mapped_bytes(BlobBytes const*, size_t offset, size_t count, BlobBytesABI*);
+ WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes);
+ WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes);
+ WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes);
+@@ -77,6 +81,13 @@ GC::Ref<Blob> Blob::create(Core::AnonymousBuffer bytes, Utf16String type)
+     return GC::Ref { *static_cast<Blob*>(web_blob_create(JS::HostABI::vm_to_abi(JS::VM::the()), hand_over(move(bytes)), move(type).into_raw())) };
+ }
+ 
++GC::Ref<File> File::create_from_snapshot(Core::ImmutableBytes bytes, Utf16String file_name, Utf16String type, i64 last_modified)
++{
++    auto* file = web_file_create_from_snapshot(JS::HostABI::vm_to_abi(JS::VM::the()), hand_over(move(bytes)),
++        move(file_name).into_raw(), move(type).into_raw(), last_modified);
++    return GC::Ref { *static_cast<File*>(file) };
++}
++
+ Utf16String Blob::type() const
+ {
+     return Utf16String::from_raw(web_blob_type(const_cast<Blob*>(this)));
+@@ -178,8 +189,78 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
+     return stream;
+ }
+ 
++class MappedBlobStream final : public GC::Cell {
++    GC_CELL(MappedBlobStream, GC::Cell);
++    GC_DECLARE_ALLOCATOR(MappedBlobStream);
++
++public:
++    explicit MappedBlobStream(Core::ImmutableBytes bytes)
++        : remaining(move(bytes))
++    {
++    }
++
++    Core::ImmutableBytes remaining;
++};
++
++GC_DEFINE_ALLOCATOR(MappedBlobStream);
++
++void* web_blob_get_mapped_stream(void* context, BlobBytes const* owner)
++{
++    if (!owner)
++        return nullptr;
++    auto const* bytes = owner->bytes.get_pointer<Core::ImmutableBytes>();
++    if (!bytes || !bytes->is_file_backed())
++        return nullptr;
++
++    auto& realm = *static_cast<JS::Realm*>(context);
++    auto stream = Streams::ReadableStream::create(realm);
++    auto source = realm.heap().allocate<MappedBlobStream>(*bytes);
++    auto pull = GC::create_function<GC::Ref<WebIDL::Promise>()>(realm.heap(), GC::captures(GC::Ref { realm }, stream, source),
++        [](auto& realm, auto& stream, auto& source) -> GC::Ref<WebIDL::Promise> {
++            auto& remaining = source->remaining;
++            size_t count = min(remaining.size(), size_t { 256 * 1024 });
++            if (auto view = stream->current_byob_request_view_byte_length(); view.has_value())
++                count = min(count, static_cast<size_t>(*view));
++
++            if (count) {
++                auto result = stream->pull_from_bytes(remaining.bytes().trim(count));
++                if (result.is_exception()) {
++                    remaining = {};
++                    return WebIDL::create_rejected_promise_from_exception(*realm, result.release_error());
++                }
++                remaining = remaining.slice(count, remaining.size() - count);
++            }
++
++            if (remaining.is_empty()) {
++                remaining = {};
++                stream->close();
++            }
++            return WebIDL::create_resolved_promise(*realm, JS::js_undefined());
++        });
++    auto cancel = GC::create_function<GC::Ref<WebIDL::Promise>(JS::Value)>(realm.heap(), GC::captures(GC::Ref { realm }, source),
++        [](auto& realm, auto& source, JS::Value) {
++            source->remaining = {};
++            return WebIDL::create_resolved_promise(*realm, JS::js_undefined());
++        });
++    stream->set_up_with_byte_reading_support(realm, pull, cancel);
++    return stream.ptr();
++}
++
++bool web_blob_slice_mapped_bytes(BlobBytes const* owner, size_t offset, size_t count, BlobBytesABI* result)
++{
++    if (!owner)
++        return false;
++    auto const* bytes = owner->bytes.get_pointer<Core::ImmutableBytes>();
++    if (!bytes || !bytes->is_file_backed() || offset > bytes->size() || count > bytes->size() - offset)
++        return false;
++    *result = hand_over(bytes->slice(offset, count));
++    return true;
++}
++
+ GC::Ref<Streams::ReadableStream> Blob::get_stream(JS::Realm& realm) const
+ {
++    if (auto* stream = web_blob_get_mapped_stream(&realm, web_blob_foreign_bytes_owner(const_cast<Blob*>(this))))
++        return *static_cast<Streams::ReadableStream*>(stream);
+     return FileAPI::get_stream(realm, raw_bytes());
+ }
+ 
+diff --git a/Libraries/LibWeb/FileAPI/File.h b/Libraries/LibWeb/FileAPI/File.h
+index 551dfa5b993c0b3456d45202768fb0979f9fe6f8..1ed019fae293c2f10c2ad3541e9298e11aa021d7 100644
+--- a/Libraries/LibWeb/FileAPI/File.h
++++ b/Libraries/LibWeb/FileAPI/File.h
+@@ -22,6 +22,8 @@ public:
+     // with the type and, if it has a value, the last modified date.
+     static GC::Ref<File> create(ReadonlyBytes, Utf16String file_name, Utf16String type, Optional<i64> last_modified = {});
+ 
++    static GC::Ref<File> create_from_snapshot(Core::ImmutableBytes, Utf16String file_name, Utf16String type, i64 last_modified);
++
+     // https://w3c.github.io/FileAPI/#dfn-name
+     Utf16String name() const;
+     // https://w3c.github.io/FileAPI/#dfn-lastModified
 diff --git a/Libraries/LibWeb/FileSystem/FileSystemDirectoryHandle.idl b/Libraries/LibWeb/FileSystem/FileSystemDirectoryHandle.idl
 index 033d4eada6ed0fa8b967c9a52fb617abb06c1fc0..c36e256b340706b48422a3bc6986d985dddfc837 100644
 --- a/Libraries/LibWeb/FileSystem/FileSystemDirectoryHandle.idl
@@ -3445,16 +3685,18 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..0a31f7826601d84744bffc74c1049cd3aefc7976
+index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8141fbc82
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,756 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
 +
 +#include <AK/JsonArray.h>
 +#include <LibCore/EventLoop.h>
++#include <LibCore/EventLoop.h>
++#include <LibCore/ImmutableBytes.h>
 +#include <LibGC/Heap.h>
 +#include <LibGC/Root.h>
 +#include <LibGC/RootVector.h>
@@ -3840,76 +4082,99 @@ index 0000000000000000000000000000000000000000..0a31f7826601d84744bffc74c1049cd3
 +}
 +
 +struct FileSnapshot {
-+    ByteBuffer contents;
-+    Optional<String> revision;
++    u64 size;
++    i64 last_modified;
 +    Utf16String type;
-+    i64 last_modified { 0 };
-+    size_t maximum_size;
 +};
 +
-+static void read_file(GC::Root<FileSystemFileHandle> handle, HTML::EnvironmentSettingsObject& environment, String token,
-+    GC::Root<WebIDL::Promise> promise, FileSnapshot snapshot)
++static void finish_file_snapshot(GC::Root<FileSystemFileHandle> handle, GC::Root<WebIDL::Promise> promise,
++    FileSnapshot snapshot, Optional<IPC::File> file)
 +{
-+    constexpr size_t chunk_size = 256 * 1024;
-+    JsonObject options;
-+    options.set("operation"sv, "read"sv);
-+    options.set("token"sv, token);
-+    options.set("offset"sv, static_cast<u64>(snapshot.contents.size()));
-+    options.set("count"sv, static_cast<u64>(chunk_size));
-+    request(environment, move(options),
-+        [handle = move(handle), &environment, token = move(token), promise = move(promise),
-+            snapshot = move(snapshot)](JsonObject result, ByteBuffer bytes) mutable {
-+            if (reject_if_failed(*promise, result))
-+                return;
-+            auto revision = result.get_string("revision"sv);
-+            auto modified = result.get_i64("lastModified"sv);
-+            if (!revision.has_value() || !modified.has_value()
-+                || (snapshot.revision.has_value() && *snapshot.revision != *revision)) {
-+                reject(*promise, "NotReadableError"sv);
-+                return;
-+            }
++    if (!file.has_value() || file->fd() < 0 || !AK::is_within_range<size_t>(snapshot.size)) {
++        reject(*promise, "NotReadableError"sv);
++        return;
++    }
 +
-+            if (!snapshot.revision.has_value()) {
-+                snapshot.revision = *revision;
-+                snapshot.last_modified = *modified;
-+                if (auto type = result.get_string("type"sv); type.has_value())
-+                    snapshot.type = Utf16String::from_utf8(*type);
-+            }
++    Core::ImmutableBytes bytes;
++    if (snapshot.size) {
++        auto mapping = Core::ImmutableBytes::map_from_fd_range_and_close(
++            file->take_fd(), "file access snapshot"sv, 0, static_cast<size_t>(snapshot.size));
++        if (mapping.is_error()) {
++            reject(*promise, "NotReadableError"sv);
++            return;
++        }
++        bytes = mapping.release_value();
++    }
 +
-+            if (bytes.size() > chunk_size
-+                || snapshot.contents.size() + bytes.size() > snapshot.maximum_size
-+                || snapshot.contents.try_append(bytes.bytes()).is_error()) {
-+                reject(*promise, "QuotaExceededError"sv);
-+                return;
-+            }
++    auto& realm = WebIDL::promise_realm(*promise);
++    HTML::TemporaryExecutionContext context(realm);
++    auto created = FileAPI::File::create_from_snapshot(move(bytes), handle->name(),
++        move(snapshot.type), snapshot.last_modified);
++    WebIDL::resolve_promise(
++        *promise, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, created));
++}
 +
-+            if (bytes.size() == chunk_size) {
-+                read_file(move(handle), environment, move(token), move(promise), move(snapshot));
-+                return;
-+            }
-+
-+            auto& realm = WebIDL::promise_realm(*promise);
-+            HTML::TemporaryExecutionContext context(realm);
-+            auto file = FileAPI::File::create(snapshot.contents.bytes(), handle->name(),
-+                move(snapshot.type), snapshot.last_modified);
-+            WebIDL::resolve_promise(
-+                *promise, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, file));
-+        });
++static void prepare_file_snapshot(GC::Root<FileSystemFileHandle> handle, GC::Root<HTML::EnvironmentSettingsObject> environment,
++    GC::Root<WebIDL::Promise> promise, FileSnapshot snapshot, String token)
++{
++    // Dedicated workers receive the reply synchronously. Yield between copy steps.
++    Core::deferred_invoke([handle = move(handle), environment = move(environment), promise = move(promise),
++                             snapshot = move(snapshot), token = move(token)]() mutable {
++        auto& settings = *environment;
++        JsonObject options;
++        options.set("operation"sv, "prepareSnapshot"sv);
++        options.set("token"sv, token);
++        request_with_file(settings, move(options),
++            [handle = move(handle), environment = move(environment), promise = move(promise),
++                snapshot = move(snapshot), token = move(token)](JsonObject result, ByteBuffer, Optional<IPC::File> file) mutable {
++                if (reject_if_failed(*promise, result)) {
++                    JsonObject cancel;
++                    cancel.set("operation"sv, "closeSnapshot"sv);
++                    cancel.set("token"sv, token);
++                    request(*environment, move(cancel), [](JsonObject, ByteBuffer) { });
++                    return;
++                }
++                if (!file.has_value() && result.get_string("snapshot"sv) == token) {
++                    prepare_file_snapshot(move(handle), move(environment), move(promise), move(snapshot), move(token));
++                    return;
++                }
++                finish_file_snapshot(move(handle), move(promise), move(snapshot), move(file));
++            });
++    });
 +}
 +
 +WebIDL::ExceptionOr<void> FileSystemFileHandle::get_file(GC::Ref<WebIDL::Promise> promise)
 +{
-+    with_native_token([self = GC::Root { *this }, promise = GC::Root { promise }](ErrorOr<String> token, JsonObject error) {
++    with_native_token([self = GC::Root { *this }, promise = GC::Root { promise }](ErrorOr<String> token, JsonObject error) mutable {
 +        if (token.is_error()) {
 +            (void)reject_if_failed(*promise, error);
 +            return;
 +        }
-+        // Origin-private files are already bounded by the browser's 64 MiB quota.
-+        constexpr size_t maximum_private_snapshot = 64 * 1024 * 1024;
-+        constexpr size_t maximum_native_snapshot = 16 * 1024 * 1024;
-+        FileSnapshot snapshot {};
-+        snapshot.maximum_size = self->is_origin_private() ? maximum_private_snapshot : maximum_native_snapshot;
-+        read_file(self, self->environment(), token.release_value(), promise, move(snapshot));
++        auto& environment = self->environment();
++        JsonObject options;
++        options.set("operation"sv, "beginSnapshot"sv);
++        options.set("token"sv, token.release_value());
++        request_with_file(environment, move(options),
++            [self = move(self), environment = GC::Root { environment }, promise = move(promise)](
++                JsonObject result, ByteBuffer, Optional<IPC::File> file) mutable {
++                if (reject_if_failed(*promise, result))
++                    return;
++
++                auto size = result.get_u64("size"sv);
++                auto modified = result.get_i64("lastModified"sv);
++                if (!size.has_value() || !modified.has_value()) {
++                    reject(*promise, "NotReadableError"sv);
++                    return;
++                }
++                FileSnapshot snapshot { *size, *modified, {} };
++                if (auto type = result.get_string("type"sv); type.has_value())
++                    snapshot.type = Utf16String::from_utf8(*type);
++                if (auto pending = result.get_string("snapshot"sv); !file.has_value() && pending.has_value()) {
++                    prepare_file_snapshot(move(self), move(environment), move(promise), move(snapshot), pending.release_value());
++                    return;
++                }
++                finish_file_snapshot(move(self), move(promise), move(snapshot), move(file));
++            });
 +    });
 +    return {};
 +}
@@ -4428,10 +4693,10 @@ index 0000000000000000000000000000000000000000..7209186e8b3351a91340c0ca9c0ff1b2
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Provider.cpp b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b56e8d21d9b241f9133a73b3a69756a24a57904
+index 0000000000000000000000000000000000000000..428836f7ec31dd3dc3f275648700a196f5bf109e
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,117 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4459,22 +4724,30 @@ index 0000000000000000000000000000000000000000..3b56e8d21d9b241f9133a73b3a69756a
 +    return static_cast<bool>(s_provider);
 +}
 +
-+void request(DOM::Document& document, JsonObject options, Completion complete, ReadonlyBytes bytes)
++static void request_with_file(DOM::Document& document, JsonObject options, ResourceCompletion complete, ReadonlyBytes bytes)
 +{
 +    if (!s_provider) {
 +        JsonObject result;
 +        result.set("error"sv, "NotSupportedError"sv);
-+        complete(move(result), {});
++        complete(move(result), {}, {});
 +        return;
 +    }
 +
 +    auto& realm = document.relevant_settings_object().realm();
 +    s_provider(document, move(options), bytes,
-+        [realm = GC::Root { realm }, complete = move(complete)](JsonObject result, ByteBuffer data) {
++        [realm = GC::Root { realm }, complete = move(complete)](JsonObject result, ByteBuffer data, Optional<IPC::File> file) {
 +            // Native IPC delivery enters LibWeb from the event loop, outside any running script.
 +            HTML::TemporaryExecutionContext context(*realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-+            complete(move(result), move(data));
++            complete(move(result), move(data), move(file));
 +        });
++}
++
++void request(DOM::Document& document, JsonObject options, Completion complete, ReadonlyBytes bytes)
++{
++    request_with_file(document, move(options),
++        [complete = move(complete)](JsonObject result, ByteBuffer data, Optional<IPC::File>) {
++            complete(move(result), move(data));
++        }, bytes);
 +}
 +
 +Optional<PageClient::OriginPrivateFileAccessReply> request_from_worker(
@@ -4490,10 +4763,10 @@ index 0000000000000000000000000000000000000000..3b56e8d21d9b241f9133a73b3a69756a
 +    return worker->page()->client().request_origin_private_file_access(environment.id, move(options), data.release_value());
 +}
 +
-+void request(HTML::EnvironmentSettingsObject& environment, JsonObject options, Completion complete, ReadonlyBytes bytes)
++void request_with_file(HTML::EnvironmentSettingsObject& environment, JsonObject options, ResourceCompletion complete, ReadonlyBytes bytes)
 +{
 +    if (auto* window = HTML::window_from_global_object(environment.global_object())) {
-+        request(window->associated_document(), move(options), move(complete), bytes);
++        request_with_file(window->associated_document(), move(options), move(complete), bytes);
 +        return;
 +    }
 +
@@ -4501,11 +4774,19 @@ index 0000000000000000000000000000000000000000..3b56e8d21d9b241f9133a73b3a69756a
 +    if (!result.has_value() || !result->metadata.is_object()) {
 +        JsonObject error;
 +        error.set("error"sv, "NotSupportedError"sv);
-+        complete(move(error), {});
++        complete(move(error), {}, {});
 +        return;
 +    }
 +    HTML::TemporaryExecutionContext context(environment, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-+    complete(move(result->metadata.as_object()), move(result->bytes));
++    complete(move(result->metadata.as_object()), move(result->bytes), move(result->file));
++}
++
++void request(HTML::EnvironmentSettingsObject& environment, JsonObject options, Completion complete, ReadonlyBytes bytes)
++{
++    request_with_file(environment, move(options),
++        [complete = move(complete)](JsonObject result, ByteBuffer data, Optional<IPC::File>) {
++            complete(move(result), move(data));
++        }, bytes);
 +}
 +
 +void reject(WebIDL::Promise const& promise, StringView name)
@@ -4535,10 +4816,10 @@ index 0000000000000000000000000000000000000000..3b56e8d21d9b241f9133a73b3a69756a
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Provider.h b/Libraries/LibWeb/FileSystemAccess/Provider.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..15e187a2dcdc007d4f6955eaab330079a4a7331d
+index 0000000000000000000000000000000000000000..436b7af64bf283204c394275f2f87fe97ddfa0b5
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Provider.h
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,38 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4548,6 +4829,7 @@ index 0000000000000000000000000000000000000000..15e187a2dcdc007d4f6955eaab330079
 +#include <AK/ByteBuffer.h>
 +#include <AK/Function.h>
 +#include <AK/JsonObject.h>
++#include <LibIPC/File.h>
 +#include <LibWeb/Export.h>
 +#include <LibWeb/Forward.h>
 +#include <LibWeb/Page/Page.h>
@@ -4556,7 +4838,8 @@ index 0000000000000000000000000000000000000000..15e187a2dcdc007d4f6955eaab330079
 +namespace Web::FileSystemAccess {
 +
 +using Completion = Function<void(JsonObject, ByteBuffer)>;
-+using Provider = void (*)(DOM::Document&, JsonObject, ReadonlyBytes, Completion);
++using ResourceCompletion = Function<void(JsonObject, ByteBuffer, Optional<IPC::File>)>;
++using Provider = void (*)(DOM::Document&, JsonObject, ReadonlyBytes, ResourceCompletion);
 +
 +WEB_API void set_provider(Provider);
 +bool has_document_provider();
@@ -4564,6 +4847,8 @@ index 0000000000000000000000000000000000000000..15e187a2dcdc007d4f6955eaab330079
 +void request(DOM::Document&, JsonObject, Completion, ReadonlyBytes = {});
 +
 +void request(HTML::EnvironmentSettingsObject&, JsonObject, Completion, ReadonlyBytes = {});
++
++void request_with_file(HTML::EnvironmentSettingsObject&, JsonObject, ResourceCompletion, ReadonlyBytes = {});
 +
 +Optional<PageClient::OriginPrivateFileAccessReply> request_from_worker(
 +    HTML::EnvironmentSettingsObject&, JsonObject, ReadonlyBytes = {});
@@ -5458,16 +5743,25 @@ index 1b270dc2e237515640a46949b625d8c98c77cb1d..8fe7f10b0fc89586690d9f1c2f51caf2
  
      VERIFY_NOT_REACHED();
 diff --git a/Libraries/LibWeb/Page/Page.h b/Libraries/LibWeb/Page/Page.h
-index c3f19c76a3ae58fa089ec33c108de3d57fbbc50b..de7817305313a5325e2d9e1eca3b9e07ecd453c1 100644
+index c3f19c76a3ae58fa089ec33c108de3d57fbbc50b..a4a5a1596dfb186ecb98188f1eb9d76e13c14213 100644
 --- a/Libraries/LibWeb/Page/Page.h
 +++ b/Libraries/LibWeb/Page/Page.h
-@@ -1015,6 +1015,12 @@ public:
+@@ -18,6 +18,7 @@
+ #include <AK/Time.h>
+ #include <AK/Utf16String.h>
+ #include <AK/Variant.h>
++#include <LibIPC/File.h>
+ #include <LibAudio/Forward.h>
+ #include <LibCamera/Forward.h>
+ #include <LibCompositing/Types.h>
+@@ -1015,6 +1016,13 @@ public:
  
      virtual FileSystem::Response page_did_request_file_system_operation(HTML::EnvironmentSettingsObject const&, FileSystem::Request const&) { return FileSystem::Response::failure(FileSystem::Error::Failed); }
  
 +    struct OriginPrivateFileAccessReply {
 +        JsonValue metadata;
 +        ByteBuffer bytes;
++        Optional<IPC::File> file;
 +    };
 +    virtual Optional<OriginPrivateFileAccessReply> request_origin_private_file_access(HTML::EnvironmentId const&, JsonValue, ByteBuffer) { return {}; }
 +
@@ -5746,7 +6040,7 @@ index 6c3feb7962f73ca97c913c2d828e5589fe4b2e1e..3efeea49f2b925cf6243013b93da799a
      u64 bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
      Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 diff --git a/Libraries/LibWebView/WebWorkerClient.cpp b/Libraries/LibWebView/WebWorkerClient.cpp
-index 37345e888fed8389ce6ebee963698210d78f6de4..846229ba6783c00039a7a6eb2da6acf1fe7adcce 100644
+index 37345e888fed8389ce6ebee963698210d78f6de4..fbd557da6a88033c3820b36ecb3379abd914b0ae 100644
 --- a/Libraries/LibWebView/WebWorkerClient.cpp
 +++ b/Libraries/LibWebView/WebWorkerClient.cpp
 @@ -4,6 +4,8 @@
@@ -5781,7 +6075,7 @@ index 37345e888fed8389ce6ebee963698210d78f6de4..846229ba6783c00039a7a6eb2da6acf1
 +    unavailable.set("error"sv, m_file_access_retired ? "InvalidStateError"sv : "NotSupportedError"sv);
 +    if (!m_file_access_retired)
 +        unavailable.set("providerUnavailable"sv, true);
-+    return { move(unavailable), {} };
++    return { move(unavailable), {}, {} };
 +}
 +
 +
@@ -5875,7 +6169,7 @@ index a12cfe96630f0085d0c226b0a3deb3dd8aae4124..0329e8edda6071422537258429165d09
      static void set_is_headless(bool);
  
 diff --git a/Services/WebContent/WebWorkerClient.ipc b/Services/WebContent/WebWorkerClient.ipc
-index cdeea8ce37a5b5426384b5cda4faebd83584f196..658cae6daae9b7513198032d7abc0e5884d025f9 100644
+index cdeea8ce37a5b5426384b5cda4faebd83584f196..e56b31f629ba2b3614ac5356c38a0f52427e2d0d 100644
 --- a/Services/WebContent/WebWorkerClient.ipc
 +++ b/Services/WebContent/WebWorkerClient.ipc
 @@ -1,3 +1,5 @@
@@ -5888,10 +6182,10 @@ index cdeea8ce37a5b5426384b5cda4faebd83584f196..658cae6daae9b7513198032d7abc0e58
      did_release_image_decoder() =|
      did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message) =|
      register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) =|
-+    request_origin_private_file_access(Web::HTML::EnvironmentId environment_id, JsonValue metadata, ByteBuffer bytes) => (JsonValue metadata, ByteBuffer bytes)
++    request_origin_private_file_access(Web::HTML::EnvironmentId environment_id, JsonValue metadata, ByteBuffer bytes) => (JsonValue metadata, ByteBuffer bytes, Optional<IPC::File> file)
  }
 diff --git a/Services/WebContent/Worker/PageHost.cpp b/Services/WebContent/Worker/PageHost.cpp
-index 30ee5c88ac28aa0f2fda37e606c791889c6e6f0e..4537eec154b17ac46846d0d770fe7fb07d456024 100644
+index 30ee5c88ac28aa0f2fda37e606c791889c6e6f0e..92a1b5d071f7a5d9ad13d987ae1ae231dd838705 100644
 --- a/Services/WebContent/Worker/PageHost.cpp
 +++ b/Services/WebContent/Worker/PageHost.cpp
 @@ -148,6 +148,16 @@ Web::FileSystem::Response PageHost::page_did_request_file_system_operation(Web::
@@ -5905,7 +6199,7 @@ index 30ee5c88ac28aa0f2fda37e606c791889c6e6f0e..4537eec154b17ac46846d0d770fe7fb0
 +        environment, move(metadata), move(bytes));
 +    if (!response)
 +        return {};
-+    return OriginPrivateFileAccessReply { response->take_metadata(), response->take_bytes() };
++    return OriginPrivateFileAccessReply { response->take_metadata(), response->take_bytes(), response->take_file() };
 +}
 +
  URL::BlobURLEntry::Token PageHost::page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const& environment, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const& entry)

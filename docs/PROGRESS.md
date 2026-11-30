@@ -19459,6 +19459,27 @@ still need to carry the read descriptor into LibWeb as a file-backed
 `File`; JavaScript's native `getFile()` currently has a 16 MiB limit.
 Linux and Windows execution of the provider remains unverified.
 
+## Deliver file-backed snapshots through window and worker IPC
+
+The File System Access patch uses the provider snapshot for
+`FileSystemFileHandle.getFile()`. The window and worker transports can
+deliver the read-only descriptor in their exact document or worker
+reply. LibWeb wraps the mapped bytes as a normal `File`. Slices retain
+the same storage and byte streams pull at most 256 KiB per read.
+The new path accepts native originals larger than 16 MiB.
+
+The macOS native session probe verifies the provider at the candidate
+pin. The scoped C++ sources and generated endpoint implementations
+passed syntax checking, including the composed worker adapters.
+Rust Release checking passed with generated WebIDL bindings. The
+ordered patch stack applies cleanly and the endpoint generator
+preserves the upstream message IDs. The browser fixture checks a 17
+MiB file's metadata, retained bytes after replacement and removal,
+a sliced stream, and a BYOB read. The linked browser gate and native
+Linux and Windows acceptance remain pending.
+
+See [file-backed snapshots](architecture/0210-file-access-snapshots.md).
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

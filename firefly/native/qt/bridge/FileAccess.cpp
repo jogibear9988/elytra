@@ -150,12 +150,12 @@ namespace {
         Document document;
         u64 request;
 
-        void send(JsonObject metadata, ByteBuffer bytes = {}) const
+        void send(JsonObject metadata, ByteBuffer bytes = {}, Optional<IPC::File> file = {}) const
         {
             if (page->is_open())
                 page->client().async_firefly_file_access_reply(page->id().value(),
                     document.namespace_id, document.local_id, request, move(metadata),
-                    bytes.bytes());
+                    bytes.bytes(), move(file));
         }
 
         void fail(StringView name) const
@@ -611,11 +611,13 @@ namespace {
         static constexpr Document document { 1, 1 };
         mutable JsonObject metadata;
         mutable ByteBuffer data;
+        mutable Optional<IPC::File> descriptor;
 
-        void send(JsonObject value, ByteBuffer bytes = {}) const
+        void send(JsonObject value, ByteBuffer bytes = {}, Optional<IPC::File> file = {}) const
         {
             metadata = move(value);
             data = move(bytes);
+            descriptor = move(file);
         }
 
         void fail(StringView error) const
@@ -630,7 +632,7 @@ namespace {
 
         Messages::WebWorkerClient::RequestOriginPrivateFileAccessResponse take()
         {
-            return { move(metadata), move(data) };
+            return { move(metadata), move(data), move(descriptor) };
         }
     };
 
@@ -642,6 +644,71 @@ namespace {
         return QFileInfo(QString::fromUtf8(path.characters(), path.length()))
             .canonicalFilePath()
             .toUtf8();
+    }
+
+    template <typename Responder>
+    bool dispatch_snapshot(Responder const& reply, FileAccessGrants& grants,
+        WebView::BrowsingSession& session, StringView operation, JsonObject const& options)
+    {
+        if (!operation.is_one_of("beginSnapshot"sv, "prepareSnapshot"sv, "closeSnapshot"sv))
+            return false;
+
+        auto token = options.get_string("token"sv);
+        if (!token.has_value() || token->byte_count() != 36) {
+            reply.fail("TypeError"sv);
+            return true;
+        }
+
+        if (operation == "closeSnapshot"sv) {
+            grants.close_snapshot(reply.document, *token);
+            reply.send({});
+            return true;
+        }
+
+        JsonObject metadata;
+        if (operation == "beginSnapshot"sv) {
+            auto profile = session_file_storage->profile_for(session, canonical_profile_path());
+            if (profile.is_error()) {
+                reply.fail(profile.error());
+                return true;
+            }
+
+            auto const& path = profile.value();
+            auto snapshot = grants.begin_snapshot(
+                reply.document, *token, StringView(path.constData(), path.size()));
+            if (snapshot.is_error()) {
+                reply.fail(snapshot.error());
+                return true;
+            }
+
+            token = move(snapshot.value().token);
+            metadata.set("size"sv, snapshot.value().version.size);
+            metadata.set("lastModified"sv, snapshot.value().version.last_modified);
+            auto mime = QMimeDatabase().mimeTypeForFile(
+                qt_string(snapshot.value().name), QMimeDatabase::MatchExtension);
+            if (mime.isValid() && !mime.isDefault()) {
+                auto type = mime.name().toUtf8();
+                metadata.set("type"sv, StringView(type.constData(), type.size()));
+            }
+        }
+
+        auto result = grants.prepare_snapshot(reply.document, *token);
+        if (result.is_error()) {
+            auto const& error = result.error();
+            if (error.is_errno() && error.code() == EAGAIN)
+                reply.fail("NotReadableError"sv);
+            else
+                reply.fail(error);
+            return true;
+        }
+
+        Optional<IPC::File> file;
+        if (result.value())
+            file = IPC::File::adopt_file(result.release_value().release_nonnull());
+        else
+            metadata.set("snapshot"sv, *token);
+        reply.send(move(metadata), {}, move(file));
+        return true;
     }
 
     ErrorOr<void> protect_profile(FileAccessGrants& grants, QByteArray const& canonical_profile)
@@ -916,6 +983,8 @@ namespace {
         }
 
         auto name = operation->bytes_as_string_view();
+        if (dispatch_snapshot(reply, *position->second.grants, *session, name, options))
+            return reply.take();
         if (name.starts_with("sync"sv))
             dispatch_sync_operation(reply, *position->second.grants, name, options, bytes.bytes());
         else
@@ -1198,6 +1267,10 @@ void Bridge::Impl::initialize_file_access()
                 reply.fail("InvalidStateError"sv);
             return;
         }
+
+        if (dispatch_snapshot(reply, picker.grants(), page->client().session(),
+                operation->bytes_as_string_view(), options))
+            return;
 
         if (!operation->bytes_as_string_view().is_one_of("open"sv, "directory"sv, "save"sv)) {
             dispatch_handle_operation(reply, state.file_picker->grants(),

@@ -5,6 +5,7 @@
 #include <AK/JsonValue.h>
 #include <AK/String.h>
 #include <AK/Utf16String.h>
+#include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
 
 namespace IPC {
@@ -94,6 +95,7 @@ struct FileAccessMessage {
     u64 request;
     JsonValue metadata;
     ByteBuffer bytes;
+    Optional<IPC::File> file;
 };
 
 using FileAccessReceiver = Function<void(IPC::Stub&, FileAccessMessage)>;
@@ -105,7 +107,7 @@ void set_file_access_reply_receiver(FileAccessReceiver);
 void accept_file_access_request(
     IPC::Stub&, u64 page, u64 ns, u64 local, u64 request, JsonValue, ByteBuffer);
 
-void accept_file_access_reply(
-    IPC::Stub&, u64 page, u64 ns, u64 local, u64 request, JsonValue, ByteBuffer);
+void accept_file_access_reply(IPC::Stub&, u64 page, u64 ns, u64 local, u64 request, JsonValue,
+    ByteBuffer, Optional<IPC::File>);
 
 }

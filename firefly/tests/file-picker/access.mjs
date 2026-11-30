@@ -617,6 +617,10 @@ try {
     await initial.write('original prefix');
     await initial.truncate(17 * 1024 * 1024);
     await initial.close();
+    const original = await large.getFile();
+    check(original instanceof File && original.size === 17 * 1024 * 1024
+      && original.name === 'prepare-large.txt' && original.type === 'text/plain',
+      'large file snapshot reports the captured metadata');
     const copied = await large.createWritable({ keepExistingData: true });
     await copied.seek('original prefix'.length);
     await copied.write(' retained');
@@ -625,6 +629,22 @@ try {
     check(await (await large.getFile()).text() === 'original prefix retained',
       'preparation preserves native originals larger than sixteen MiB');
     await selectedDirectory.removeEntry(large.name);
+    check(await original.slice(0, 'original prefix'.length).text() === 'original prefix'
+      && (await original.slice(-8).bytes()).every(byte => byte === 0),
+      'large file stays readable after the source is replaced and removed');
+    const view = original.slice(0, original.size - 1);
+    check(view.size === original.size - 1, 'a slice keeps the requested range');
+    const reader = view.stream().getReader();
+    const firstChunk = await reader.read();
+    check(!firstChunk.done && firstChunk.value.byteLength <= 256 * 1024
+      && new TextDecoder().decode(firstChunk.value.subarray(0, 'original prefix'.length)) === 'original prefix',
+      'file-backed stream reads a bounded chunk from the retained snapshot');
+    await reader.cancel();
+    const byob = original.stream().getReader({ mode: 'byob' });
+    const firstBytes = await byob.read(new Uint8Array('original prefix'.length));
+    check(!firstBytes.done && new TextDecoder().decode(firstBytes.value) === 'original prefix',
+      'file-backed stream supports BYOB requests');
+    await byob.cancel();
 
     const directory = await selectedDirectory.getDirectoryHandle('native-remove-directory', { create: true });
     const target = await directory.getFileHandle('remove.txt', { create: true });
