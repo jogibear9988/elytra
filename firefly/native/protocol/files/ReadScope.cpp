@@ -37,6 +37,8 @@ namespace {
         WeakPtr<WebView::NavigationLoader const> loader;
         WeakPtr<WebView::CanonicalDocument const> document;
         Optional<ByteString> opened_path;
+        Optional<Root> source_root;
+        bool constrained { false };
     };
 
     struct Grant {
@@ -89,6 +91,7 @@ namespace {
                 || covers({ move(protected_path), true }, directory))
                 return { move(path), false };
         }
+
         return { move(directory), true };
     }
 
@@ -100,7 +103,8 @@ namespace {
             if (entry.loader.ptr() == &loader)
                 return entry;
         }
-        pending->append({ loader.make_weak_ptr<WebView::NavigationLoader const>(), {}, {} });
+
+        pending->append({ loader.make_weak_ptr<WebView::NavigationLoader const>(), {}, {}, {} });
         return pending->last();
     }
 
@@ -108,7 +112,10 @@ namespace {
     {
         if (!entry.document || !entry.opened_path.has_value())
             return;
-        grants->append({ move(entry.document), root_for_file(entry.opened_path.release_value()) });
+        auto root = root_for_file(entry.opened_path.release_value());
+        if (entry.source_root.has_value() && !entry.source_root->directory)
+            root = *entry.source_root;
+        grants->append({ move(entry.document), move(root) });
     }
 
     bool page_covers(WebView::WebContentPage const& page, StringView path)
@@ -128,6 +135,7 @@ namespace {
             if (grant.worker.ptr() == &worker)
                 return &grant.root;
         }
+
         return nullptr;
     }
 
@@ -150,12 +158,14 @@ namespace {
                 && page->hosted_document_with_id(document->id()).ptr() == document.ptr())
                 return &grant.root;
         }
+
         for (auto const& grant : *worker_grants) {
             auto owner = grant.worker.strong_ref();
             if (owner && owner->inside_settings() == &outside_settings
                 && owner->session().ptr() == session.ptr())
                 return &grant.root;
         }
+
         return nullptr;
     }
 
@@ -226,6 +236,54 @@ void record_read([[maybe_unused]] WebView::NavigationLoader const& loader,
     entry.opened_path = move(canonical_path);
     publish_if_ready(entry);
 #endif
+}
+
+void constrain_navigation([[maybe_unused]] WebView::NavigationLoader const& loader,
+    [[maybe_unused]] WebView::WebContentClient const& worker,
+    [[maybe_unused]] Web::HTML::NavigationSourceSnapshot const& snapshot)
+{
+#ifndef AK_OS_WINDOWS
+    // A browser-initiated load can lack a source entirely. Renderer-originated
+    // file navigation requires a source client at IPC admission.
+    if (!snapshot.fetch_client.has_value())
+        return;
+
+    auto& entry = find_or_add(loader);
+    entry.constrained = true;
+    for (auto const& grant : *grants) {
+        auto document = grant.document.strong_ref();
+        if (!document)
+            continue;
+        auto page = document->host();
+        if (!page || !page->is_open() || &page->client().session() != &worker.session()
+            || page->hosted_document_with_id(document->id()).ptr() != document.ptr())
+            continue;
+
+        auto const& settings = document->relevant_global_object().relevant_settings_object();
+        if (settings.id() == snapshot.fetch_client->id) {
+            entry.source_root = grant.root;
+            break;
+        }
+    }
+#endif
+}
+
+Function<ErrorOr<IPC::File>(ByteString const&)> navigation_opener(
+    [[maybe_unused]] WebView::NavigationLoader const& loader)
+{
+#ifndef AK_OS_WINDOWS
+    for (auto const& entry : *pending) {
+        if (entry.loader.ptr() != &loader || !entry.constrained)
+            continue;
+
+        return [root = entry.source_root](ByteString const& path) -> ErrorOr<IPC::File> {
+            if (!root.has_value())
+                return Error::from_errno(EACCES);
+            return open_scoped(path, [&](auto candidate) { return covers(*root, candidate); });
+        };
+    }
+#endif
+    return WebView::open_local_file_for_renderer;
 }
 
 ErrorOr<IPC::File> open_for_page(

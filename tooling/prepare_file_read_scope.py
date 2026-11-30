@@ -24,6 +24,21 @@ OPEN = """    auto file = open_local_file_for_renderer(path);
 // NB: For a file input, Element Send Keys selects the files listed in its text."""
 PAGE = (
     (
+        '    if (navigation.url.scheme() == "file"sv && !may_navigate_to_a_local_file(requesting_client))',
+        '    if (navigation.url.scheme() == "file"sv && (!navigation.source_snapshot_params.fetch_client.has_value() || !may_navigate_to_a_local_file(requesting_client)))',
+    ),
+    (
+        '    if (start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client())) {',
+        '    if (start_request.has_value() && url.scheme() == "file"sv && (!start_request->source_snapshot_params.fetch_client.has_value() || !may_navigate_to_a_local_file(client()))) {',
+    ),
+    (
+        "    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes) };",
+        """    auto loader = NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes);
+    if (loader->request().history_entry.url.scheme() == "file"sv)
+        Firefly::LocalFiles::constrain_navigation(*loader, client(), loader->request().source_snapshot_params);
+    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { move(loader) };""",
+    ),
+    (
         OPEN,
         OPEN.replace(
             "open_local_file_for_renderer(path)",
@@ -34,6 +49,15 @@ PAGE = (
 )
 
 LOADER = (
+    (
+        """    Threading::ThreadPool::the().submit([weak_this = make_weak_ptr(), path = m_requested_url.file_path(), event_loop = Core::EventLoop::current_weak()] mutable {""",
+        """    auto firefly_open = Firefly::LocalFiles::navigation_opener(*this);
+    Threading::ThreadPool::the().submit([weak_this = make_weak_ptr(), path = m_requested_url.file_path(), event_loop = Core::EventLoop::current_weak(), firefly_open = move(firefly_open)] mutable {""",
+    ),
+    (
+        "TRY(open_local_file_for_renderer(path)).take_fd()",
+        "TRY(firefly_open(path)).take_fd()",
+    ),
     (
         "        auto read_local_file = [&] -> ErrorOr<LocalFile> {\n",
         "        Optional<ByteString> firefly_opened_path;\n"

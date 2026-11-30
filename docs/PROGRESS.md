@@ -18484,6 +18484,24 @@ missing and duplicate seam checks passed. The full origin hook gate
 still requires the synthetic file navigation port. Helper naming in
 packaging and launching the linked candidate still need verification.
 
+## Preserve file roots during ordinary renderer navigation
+
+The browser now requires an authenticated source environment for a
+renderer-requested file navigation. Before the ordinary navigation
+worker reads a file, the browser takes a copy of the source document's
+root from the same browsing session. The I/O thread checks the resolved
+path and the actual opened descriptor against that captured root. A load
+without a matching source grant fails. Browser-owned opens without a
+source still use the ordinary native opener.
+
+The composed navigation loader, IPC page, and owned file-scope source
+compiled against the candidate headers. A headless macOS probe exercised
+the candidate's actual file opener and verified a same-root open,
+refusal of a neighboring directory and its symlink alias, and matching
+against a file-only grant. Source reversal and pin checks passed.
+History reload provenance, inherited document roots, Windows root
+enforcement, and linked renderer acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
