@@ -19026,6 +19026,14 @@ extract and verify the registry recipe. The unrelated fixed-version
 case returns no overlay. Windows compilation still requires hosted
 validation.
 
+## Install only rustfmt for the hosted style checks
+
+A hosted docs-only run failed before formatting because rustup
+encountered a duplicate clippy binary during toolchain installation.
+The style job now installs only its pinned rustfmt in the runner's
+temporary directory and invokes the formatter directly. This keeps
+the workspace's Rust configuration for development and builds.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

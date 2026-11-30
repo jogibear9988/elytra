@@ -34,9 +34,15 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/runtime-js
           python3 -m venv build/code-style-venv
           build/code-style-venv/bin/pip install -r tooling/code-style/requirements.txt
-          rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
-          rustup default 1.98.0
-          rustup run 1.98.0 rustfmt --version
+      - name: Install the pinned Rust formatter outside the workspace override
+        working-directory: ${{ runner.temp }}
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal --component rustfmt
+          formatter=$(rustup which --toolchain 1.98.0 rustfmt)
+          formatter_bin=$(mktemp -d "$RUNNER_TEMP/elytra-formatters.XXXXXX")
+          ln -s "$formatter" "$formatter_bin/rustfmt"
+          "$formatter_bin/rustfmt" --version
+          printf '%s\n' "$formatter_bin" >> "$GITHUB_PATH"
       - name: Check maintained sources
         run: python3 tooling/code_style.py --check
       - name: Reproduce Mite and Firefly embedding adapters
