@@ -18520,6 +18520,32 @@ body, and a retired policy. The split Fetch transport still needs to
 supply these responses. Linked navigation acceptance, including history
 reloads of previously displayed intercepted pages, remains open.
 
+## Check synchronous OPFS write extent before the first IPC chunk
+
+The second Ladybird patch now sends the requested final extent with the
+first synchronous write chunk. The browser validates the extent, checks
+the origin-private bucket quota before modifying the file, and returns
+the actual native byte count. Later chunks check current quota again.
+If an I/O failure interrupts an otherwise admitted write, the worker
+can return the bytes already written and advances its cursor by that
+count. This follows the [File System Standard's synchronous write
+behavior](https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-write).
+
+The exact candidate patch stack applies. The patched WebIDL implementation
+compiled with candidate headers, and the IPC bridge and browser broker
+compiled with the accepted SDK. The headless macOS native session probe
+verified that a full write exceeding quota leaves the original file
+size intact, that an inconsistent extent is rejected, and that the
+native byte count is reported. The JavaScript fixture now covers both a
+rejected and a successful multi-chunk write. Its run against the latest
+engine and native Windows acceptance remain pending.
+
+Separately, the full macOS Release build on the accepted November 10
+Ladybird pin completed, and its native session and hidden browser
+File System Access fixtures passed with the large-OPFS changes at
+`3e0836df`. The newer November 30 candidate still needs the split
+Fetch adapter before it can run the updated browser fixture.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

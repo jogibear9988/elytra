@@ -104,6 +104,19 @@ int main(int argc, char** argv)
                 && MUST(Grants::private_usage(view(canonical), origin)) == 0,
             "private filesystem bytes count only in the owning storage jar");
 
+        auto sync = MUST(worker_grants.begin_sync(worker, copied.token, true, true));
+        constexpr u64 private_quota = 64 * 1024 * 1024;
+        auto oversized_write = worker_grants.sync_write(
+            worker, sync, private_quota - 2, "X"sv.bytes(), private_quota + 1);
+        require(oversized_write.is_error() && oversized_write.error().code() == ENOSPC
+                && MUST(worker_grants.sync_size(worker, sync)) == 13,
+            "the first sync write chunk checks the full operation before changing the file");
+        require(worker_grants.sync_write(worker, sync, 0, "XX"sv.bytes(), 1).is_error(),
+            "a declared write extent cannot be smaller than its first chunk");
+        require(MUST(worker_grants.sync_write(worker, sync, 0, "session"sv.bytes(), 13)) == 7,
+            "sync write returns the native byte count");
+        worker_grants.close_sync(worker, sync);
+
         constexpr u64 last_byte = 16 * 1024 * 1024;
         auto large
             = MUST(page_grants.child(page, root.token, "large.bin"sv, Grants::Kind::File, true));

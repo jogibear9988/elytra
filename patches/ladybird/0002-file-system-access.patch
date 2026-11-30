@@ -47,7 +47,7 @@ Elytra-source-patch-blob: ffb19d80e07e3f9f1bcf846623fd5c1d39c6eb35
  Libraries/LibWeb/FileSystemAccess/Pickers.cpp | 235 ++++++++
  .../LibWeb/FileSystemAccess/Provider.cpp      |  96 +++
  Libraries/LibWeb/FileSystemAccess/Provider.h  |  33 ++
- .../LibWeb/FileSystemAccess/SyncAccess.cpp    | 192 ++++++
+ .../LibWeb/FileSystemAccess/SyncAccess.cpp    | 209 ++++++
  .../LibWeb/FileSystemAccess/Writable.cpp      | 305 ++++++++++
  Libraries/LibWeb/HTML/DataTransferItem.idl    |   1 +
  Libraries/LibWeb/HTML/DragDataStore.cpp       |  60 +-
@@ -78,7 +78,7 @@ Elytra-source-patch-blob: ffb19d80e07e3f9f1bcf846623fd5c1d39c6eb35
  Services/WebContent/WebWorkerClient.ipc       |   3 +
  Services/WebContent/Worker/PageHost.cpp       |  10 +
  Services/WebContent/Worker/PageHost.h         |   1 +
- 63 files changed, 2845 insertions(+), 124 deletions(-)
+ 63 files changed, 2862 insertions(+), 124 deletions(-)
  create mode 100644 Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs
  create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h
  create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl
@@ -2743,10 +2743,10 @@ index 0000000000000000000000000000000000000000..229da3f2a0dddfcaccf505d68f90a106
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..045dad54f23af3f85f604980fe43983d552b61c1
+index 0000000000000000000000000000000000000000..36693e57192599a25a87d804e59c66c56f369ed5
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,209 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2890,10 +2890,27 @@ index 0000000000000000000000000000000000000000..045dad54f23af3f85f604980fe43983d
 +        metadata.set("count"sv, static_cast<u64>(count));
 +        if (writing) {
 +            auto data = buffer.buffer->copy_to_byte_buffer(buffer.byte_offset + processed, count);
-+            if (data.is_error())
++            if (data.is_error()) {
++                if (processed)
++                    break;
 +                return error("QuotaExceededError"sv);
-+            TRY(call("syncWrite"sv, move(metadata), data.value().bytes()));
-+            processed += count;
++            }
++
++            if (!processed)
++                metadata.set("writeEnd"sv, start + buffer.byte_length);
++            auto result = call("syncWrite"sv, move(metadata), data.value().bytes());
++            if (result.is_exception()) {
++                if (processed)
++                    break;
++                return result.release_error();
++            }
++
++            auto written = result.value().metadata.get_u64("written"sv);
++            if (!written.has_value() || *written > count)
++                return error("UnknownError"sv);
++            processed += *written;
++            if (*written < count)
++                break;
 +        } else {
 +            auto result = TRY(call("syncRead"sv, move(metadata)));
 +            auto size = result.bytes.size();

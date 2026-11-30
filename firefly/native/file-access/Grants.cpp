@@ -905,8 +905,8 @@ ErrorOr<ByteBuffer> FileAccessGrants::sync_read(
 #endif
 }
 
-ErrorOr<void> FileAccessGrants::sync_write(
-    Document owner, String const& token, u64 offset, ReadonlyBytes bytes)
+ErrorOr<size_t> FileAccessGrants::sync_write(
+    Document owner, String const& token, u64 offset, ReadonlyBytes bytes, Optional<u64> write_end)
 {
     auto handle = TRY(lookup_sync(owner, token, true));
 #ifdef AK_OS_WINDOWS
@@ -914,34 +914,38 @@ ErrorOr<void> FileAccessGrants::sync_write(
 #else
     using Offset = off_t;
 #endif
-    if (bytes.size() > max_read_size
-        || offset > static_cast<u64>(NumericLimits<Offset>::max()) - bytes.size())
+    constexpr auto maximum_offset = static_cast<u64>(NumericLimits<Offset>::max());
+    if (bytes.size() > max_read_size || offset > maximum_offset - bytes.size())
+        return Error::from_errno(EINVAL);
+    auto chunk_end = offset + bytes.size();
+    auto end = write_end.value_or(chunk_end);
+    if (end < chunk_end || end > maximum_offset)
         return Error::from_errno(EINVAL);
 
+    // Check the full JavaScript write before the first chunk modifies the file.
+    // Subsequent calls still check their own growth against the current bucket usage.
     auto length = TRY(sync_size(owner, token));
+    if (end > length)
+        TRY(handle->bucket->check_growth(end - length));
+
     if (bytes.is_empty()) {
         if (offset > length)
-            return sync_truncate(owner, token, offset);
-        return {};
+            TRY(sync_truncate(owner, token, offset));
+        return 0;
     }
 
-    if (offset + bytes.size() > length)
-        TRY(handle->bucket->check_growth(offset + bytes.size() - length));
 #ifdef AK_OS_WINDOWS
     TRY(handle->file->seek(static_cast<Offset>(offset), SeekMode::SetPosition));
-    return handle->file->write_until_depleted(bytes);
+    return handle->file->write_some(bytes);
 #else
-    for (size_t written = 0; written < bytes.size();) {
-        auto count = pwrite(handle->file->fd(), bytes.data() + written, bytes.size() - written,
-            static_cast<off_t>(offset + written));
-        if (count < 0 && errno == EINTR)
-            continue;
-        if (count <= 0)
-            return Error::from_errno(count < 0 ? errno : EIO);
-        written += static_cast<size_t>(count);
-    }
-
-    return {};
+    ssize_t written;
+    do {
+        written
+            = pwrite(handle->file->fd(), bytes.data(), bytes.size(), static_cast<Offset>(offset));
+    } while (written < 0 && errno == EINTR);
+    if (written < 0)
+        return Error::from_errno(errno);
+    return static_cast<size_t>(written);
 #endif
 }
 

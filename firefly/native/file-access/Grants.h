@@ -89,7 +89,8 @@ public:
 
     ErrorOr<ByteBuffer> sync_read(Document, String const&, u64 offset, size_t count);
 
-    ErrorOr<void> sync_write(Document, String const&, u64 offset, ReadonlyBytes);
+    ErrorOr<size_t> sync_write(
+        Document, String const&, u64 offset, ReadonlyBytes, Optional<u64> write_end = {});
 
     ErrorOr<void> sync_truncate(Document, String const&, u64 size);
 

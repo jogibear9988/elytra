@@ -701,14 +701,27 @@ namespace {
             return;
         }
 
-        auto mutate = [&]() -> ErrorOr<void> {
-            if (operation == "syncWrite"sv) {
-                auto offset = options.get_u64("offset"sv);
-                if (!offset.has_value())
-                    return Error::from_errno(EINVAL);
-                return grants.sync_write(reply.document, *token, *offset, bytes);
+        if (operation == "syncWrite"sv) {
+            auto offset = options.get_u64("offset"sv);
+            auto write_end = options.get_u64("writeEnd"sv);
+            if (!offset.has_value() || (options.has("writeEnd"sv) && !write_end.has_value())) {
+                reply.fail("TypeError"sv);
+                return;
             }
 
+            auto written = grants.sync_write(reply.document, *token, *offset, bytes, write_end);
+            if (written.is_error()) {
+                reply.fail(written.error());
+                return;
+            }
+
+            JsonObject result;
+            result.set("written"sv, static_cast<u64>(written.value()));
+            reply.send(move(result));
+            return;
+        }
+
+        auto mutate = [&]() -> ErrorOr<void> {
             if (operation == "syncTruncate"sv) {
                 auto size = options.get_u64("size"sv);
                 if (!size.has_value())
