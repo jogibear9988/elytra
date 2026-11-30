@@ -5,10 +5,11 @@
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/Intrinsics.h>
 #include <LibJS/Script.h>
+#include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/Window.h>
 
 [[gnu::noinline]] static ErrorOr<GC::Weak<JS::Object>> weak_detail(Firefly::IsolatedWorld& world)
@@ -23,7 +24,7 @@
 }
 
 struct ScalarProbe {
-    GC::Root<Web::DOM::CustomEvent> event;
+    GC::Root<Web::DOM::Event> event;
     GC::Weak<JS::Realm> writer;
 };
 
@@ -33,8 +34,8 @@ struct ScalarProbe {
     if (result.is_error())
         return Error::from_string_literal("Cannot create pre-registration event");
     auto value = result.release_value();
-    auto* event = Web::Bindings::impl_from<Web::DOM::CustomEvent>(&value.as_object());
-    if (!event)
+    auto* event = Web::Bindings::impl_from<Web::DOM::Event>(&value.as_object());
+    if (!event || !event->rust_event_owner(Web::Bindings::InterfaceName::CustomEvent))
         return Error::from_string_literal("Missing scalar event");
     return ScalarProbe { GC::Root { *event }, GC::Weak { *world.realm() } };
 }
@@ -77,8 +78,8 @@ ErrorOr<void> check_custom_event_values(JS::VM& vm, Web::DOM::Document& document
     if (created.is_error())
         return Error::from_string_literal("Cannot create source CustomEvent");
     auto created_value = created.release_value();
-    auto* native = Web::Bindings::impl_from<Web::DOM::CustomEvent>(&created_value.as_object());
-    if (!native)
+    auto* native = Web::Bindings::impl_from<Web::DOM::Event>(&created_value.as_object());
+    if (!native || !native->rust_event_owner(Web::Bindings::InterfaceName::CustomEvent))
         return Error::from_string_literal("Missing native CustomEvent");
     GC::Root event { *native };
     page.global_object().define_direct_property(
@@ -157,8 +158,8 @@ ErrorOr<void> check_custom_event_values(JS::VM& vm, Web::DOM::Document& document
     if (result.is_error())
         return Error::from_string_literal("Cannot get page CustomEvent");
     auto page_value = result.release_value();
-    auto* page_native = Web::Bindings::impl_from<Web::DOM::CustomEvent>(&page_value.as_object());
-    if (!page_native)
+    auto* page_native = Web::Bindings::impl_from<Web::DOM::Event>(&page_value.as_object());
+    if (!page_native || !page_native->rust_event_owner(Web::Bindings::InterfaceName::CustomEvent))
         return Error::from_string_literal("Missing page event implementation");
     target->realm()->global_object().define_direct_property("pageEvent"_utf16,
         Web::Bindings::event(*target->realm(), GC::Ref { *page_native }), JS::default_attributes);

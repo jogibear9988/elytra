@@ -18948,6 +18948,21 @@ The probe still checks that no submitted admission was cancelled
 and each logical request finished once. Its source compiled in the
 candidate Release graph. Execution awaits the linked probe.
 
+## Run the November 30 Release filesystem browser fixture
+
+The Cocoa view links Ladybird's native scrollbar preference source.
+The isolation fixtures now use the Rust-backed CustomEvent owner and
+the engine's current node adoption steps. The browser offset test
+checks WebIDL's safe-integer boundary. The native session fixture
+checks the separate signed offset limit.
+
+The macOS ARM64 Release renderer, native session probe, protocol
+probe, isolation probe and browser fixture all linked. The native
+session check, Fetch response/gate probe and hidden File System
+Access browser fixture passed. The separate isolation probe
+reported a listener or signal cleanup regression after logical
+detach. The full Mite suite passed 172 of 172 tests.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

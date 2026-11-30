@@ -192,11 +192,11 @@ ErrorOr<void> check_file_requests(JS::VM& vm, Web::DOM::Document& document)
     auto moved_ticket = tickets.last();
     GC::Root other_document { Web::DOM::Document::create(
         page, document.relevant_global_event_target()) };
-    MUST(other_document->adopt_node(GC::Ref<Web::DOM::Node> { *moved }));
+    other_document->adopt_node_steps(*moved);
     TRY(require(Requests::pending_count() == 0
         && !Requests::deliver(page, moved_ticket, metadata(), replay)));
     page.file_picker_closed({});
-    MUST(document.adopt_node(GC::Ref<Web::DOM::Node> { *moved }));
+    document.adopt_node_steps(*moved);
     // Pending bookkeeping must not keep a disconnected input alive.
     Requests::Ticket collected {};
     {

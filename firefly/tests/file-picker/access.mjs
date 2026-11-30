@@ -63,11 +63,12 @@ try {
   access.truncate(9);
   const nearLimit = new Uint8Array(4096).fill(255);
   check(
-    access.read(nearLimit, { at: 2 ** 63 - 1024 }) === 0 && nearLimit.every(value => value === 255),
+    access.read(nearLimit, { at: Number.MAX_SAFE_INTEGER }) === 0 &&
+      nearLimit.every(value => value === 255),
     'read at a valid offset beyond EOF leaves the buffer untouched'
   );
   let invalidOffset;
-  try { access.read(nearLimit, { at: 2 ** 63 }); }
+  try { access.read(nearLimit, { at: Number.MAX_SAFE_INTEGER + 1 }); }
   catch (error) { invalidOffset = error.name; }
   check(invalidOffset === 'TypeError', 'read rejects an unsupported starting offset');
   const eofRead = new Uint8Array([255]);

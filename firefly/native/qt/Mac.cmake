@@ -8,6 +8,7 @@ foreach(
     MacWindowFocus
     NativeTextEditingBindings
     PlatformColorsMac
+    ScrollbarPreferencesMac
     SystemAppearanceMac
     WebContentViewMac)
     target_sources(firefly-qt-view PRIVATE "${LADYBIRD_SOURCE_DIR}/UI/Qt/${source}.mm")
