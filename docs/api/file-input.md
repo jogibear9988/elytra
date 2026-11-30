@@ -326,6 +326,11 @@ gates.
 
 ### Remaining compatibility
 
+Writable streams are limited to one active writer per handle. A staged
+save can reject if another writer replaced the backing file first.
+Shared writable-stream locking from the [File System Standard] is
+still pending.
+
 The native file-grant provider, drag-and-drop handles, and shared-worker
 storage are verified on macOS. Linux and Windows runtime verification
 remain open.
@@ -340,5 +345,7 @@ select it for a window or view.
 
 The pinned Ladybird build cannot yet start a service worker, so
 service-worker storage remains unavailable. The compatibility surface is tracked against the
-[File System Standard](https://fs.spec.whatwg.org/) and the
+[File System Standard] and the
 [File System Access draft](https://wicg.github.io/file-system-access/).
+
+[File System Standard]: https://fs.spec.whatwg.org/#dom-filesystemfilehandle-createwritable

@@ -18801,6 +18801,16 @@ The renderer build launcher imports successfully and passes the
 pinned Python format check. A fresh Windows CI run must verify
 configuration, compilation and the native filesystem session probe.
 
+## Track shared writable-stream locking
+
+The File System Standard opens writable streams under shared locks.
+The current implementation accepts one staged writer per handle and
+rejects a save when its recorded target version has changed. Documented
+this behavior in the API reference. Shared writers need to retain
+coordination across file replacement and distinguish another authorized
+stream's commit from external file changes. Service-worker storage
+also remains unavailable in the current upstream engine.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
