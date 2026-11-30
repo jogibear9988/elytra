@@ -14,12 +14,6 @@ set(firefly_listener_source_count 0)
 set(firefly_filter_source_count 0)
 set(firefly_iterator_binding_count 0)
 set(firefly_walker_binding_count 0)
-set(firefly_custom_event_source_count 0)
-set(firefly_custom_binding_source_count 0)
-set(firefly_error_event_source_count 0)
-set(firefly_error_binding_source_count 0)
-set(firefly_message_event_source_count 0)
-set(firefly_message_binding_source_count 0)
 set(firefly_web_adapted_sources)
 foreach(source IN LISTS firefly_web_sources)
     if(source STREQUAL "WebIDL/AbstractOperations.cpp"
@@ -68,48 +62,6 @@ foreach(source IN LISTS firefly_web_sources)
             firefly_web_adapted_sources
             "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/traversal/TreeWalkerBindingAdapter.cpp"
         )
-    elseif(source STREQUAL "DOM/CustomEvent.cpp"
-           OR source STREQUAL "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/DOM/CustomEvent.cpp")
-        math(EXPR firefly_custom_event_source_count "${firefly_custom_event_source_count}+1")
-        list(
-            APPEND firefly_web_adapted_sources
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/CustomEventAdapter.cpp")
-    elseif(source STREQUAL "Bindings/CustomEvent.cpp"
-           OR source STREQUAL "${firefly_web_binary_dir}/Bindings/CustomEvent.cpp")
-        math(EXPR firefly_custom_binding_source_count "${firefly_custom_binding_source_count}+1")
-        list(
-            APPEND
-            firefly_web_adapted_sources
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/CustomEventBindingAdapter.cpp"
-        )
-    elseif(source STREQUAL "HTML/ErrorEvent.cpp"
-           OR source STREQUAL "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/ErrorEvent.cpp")
-        math(EXPR firefly_error_event_source_count "${firefly_error_event_source_count}+1")
-        list(APPEND firefly_web_adapted_sources
-             "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/ErrorEventAdapter.cpp")
-    elseif(source STREQUAL "Bindings/ErrorEvent.cpp"
-           OR source STREQUAL "${firefly_web_binary_dir}/Bindings/ErrorEvent.cpp")
-        math(EXPR firefly_error_binding_source_count "${firefly_error_binding_source_count}+1")
-        list(
-            APPEND
-            firefly_web_adapted_sources
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/ErrorEventBindingAdapter.cpp"
-        )
-    elseif(source STREQUAL "HTML/MessageEvent.cpp"
-           OR source STREQUAL "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/MessageEvent.cpp")
-        math(EXPR firefly_message_event_source_count "${firefly_message_event_source_count}+1")
-        list(
-            APPEND firefly_web_adapted_sources
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/MessageEventAdapter.cpp"
-        )
-    elseif(source STREQUAL "Bindings/MessageEvent.cpp"
-           OR source STREQUAL "${firefly_web_binary_dir}/Bindings/MessageEvent.cpp")
-        math(EXPR firefly_message_binding_source_count "${firefly_message_binding_source_count}+1")
-        list(
-            APPEND
-            firefly_web_adapted_sources
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/MessageEventBindingAdapter.cpp"
-        )
     elseif(IS_ABSOLUTE "${source}" OR source MATCHES "^\\$<")
         list(APPEND firefly_web_adapted_sources "${source}")
     elseif(EXISTS "${firefly_web_source_dir}/${source}")
@@ -125,16 +77,10 @@ if(NOT firefly_iterator_binding_count EQUAL 1
    OR NOT firefly_callback_source_count EQUAL 1
    OR NOT firefly_timer_source_count EQUAL 1
    OR NOT firefly_observer_source_count EQUAL 1
-   OR NOT firefly_listener_source_count EQUAL 1
-   OR NOT firefly_custom_event_source_count EQUAL 1
-   OR NOT firefly_custom_binding_source_count EQUAL 1
-   OR NOT firefly_error_event_source_count EQUAL 1
-   OR NOT firefly_error_binding_source_count EQUAL 1
-   OR NOT firefly_message_event_source_count EQUAL 1
-   OR NOT firefly_message_binding_source_count EQUAL 1)
+   OR NOT firefly_listener_source_count EQUAL 1)
     message(
         FATAL_ERROR
-            "Expected exactly one callback, timer, observer, listener, node filter and native/generated custom/error/message event translation unit; review upstream sources"
+            "Expected exactly one callback, timer, observer, listener, node filter translation unit; review upstream sources"
     )
 endif()
 # Owned adapters compile as LibWeb units, so they need our subsystem include root independently of
@@ -210,126 +156,28 @@ set_property(
     APPEND
     PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/firefly-adapters")
 
-foreach(kind IN ITEMS Native Binding)
-    if(kind STREQUAL "Native")
-        set(firefly_custom_original "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/DOM/CustomEvent.cpp")
-        set(firefly_custom_kind native)
-        set(firefly_custom_adapter CustomEventAdapter.cpp)
-    else()
-        set(firefly_custom_original "${firefly_web_binary_dir}/Bindings/CustomEvent.cpp")
-        set(firefly_custom_kind binding)
-        set(firefly_custom_adapter CustomEventBindingAdapter.cpp)
-    endif()
-    set(firefly_custom_output "${CMAKE_BINARY_DIR}/firefly-adapters/CustomEvent${kind}.inc")
-    add_custom_command(
-        OUTPUT "${firefly_custom_output}"
-        COMMAND
-            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/adapt_custom_event.py" --source
-            "${firefly_custom_original}" --output "${firefly_custom_output}" --kind
-            "${firefly_custom_kind}"
-        DEPENDS "${FIREFLY_SOURCE_DIR}/tooling/adapt_custom_event.py" "${firefly_custom_original}"
-        VERBATIM)
-    add_custom_target(firefly-custom-event-${kind} DEPENDS "${firefly_custom_output}")
-    add_dependencies(LibWeb firefly-custom-event-${kind})
-    set_property(
-        SOURCE
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/${firefly_custom_adapter}"
-            TARGET_DIRECTORY
-            LibWeb
-        APPEND
-        PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/firefly-adapters")
-endforeach()
-add_custom_target(
-    check-firefly-custom-event-hooks
-    COMMAND
-        "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_custom_event_adapter.py"
-        --native "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/DOM/CustomEvent.cpp" --binding
-        "${firefly_web_binary_dir}/Bindings/CustomEvent.cpp"
-    DEPENDS firefly-custom-event-Native firefly-custom-event-Binding
+# Upstream owns event storage and WebIDL bindings in Rust. Keep the shared C++ event cell
+# responsible for tracing the Firefly snapshot cache.
+include("${FIREFLY_SOURCE_DIR}/firefly/renderer/SourceAdapter.cmake")
+set(event_trace_source "Libraries/LibWeb/DOM/Event.cpp")
+set(event_trace_output "${CMAKE_BINARY_DIR}/firefly-adapters/Event.cpp")
+set(event_value_composer "${FIREFLY_SOURCE_DIR}/tooling/rust-events/compose.py")
+add_custom_command(
+    OUTPUT "${event_trace_output}"
+    COMMAND "${Python3_EXECUTABLE}" "${event_value_composer}" --trace-source
+            "${LADYBIRD_SOURCE_DIR}/${event_trace_source}" --output "${event_trace_output}"
+    DEPENDS "${event_value_composer}" "${LADYBIRD_SOURCE_DIR}/${event_trace_source}"
     VERBATIM)
-add_dependencies(LibWeb check-firefly-custom-event-hooks)
-
-foreach(kind IN ITEMS Native Binding)
-    if(kind STREQUAL "Native")
-        set(firefly_error_original "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/ErrorEvent.cpp")
-        set(firefly_error_kind native)
-        set(firefly_error_adapter ErrorEventAdapter.cpp)
-    else()
-        set(firefly_error_original "${firefly_web_binary_dir}/Bindings/ErrorEvent.cpp")
-        set(firefly_error_kind binding)
-        set(firefly_error_adapter ErrorEventBindingAdapter.cpp)
-    endif()
-    set(firefly_error_output "${CMAKE_BINARY_DIR}/firefly-adapters/ErrorEvent${kind}.inc")
-    add_custom_command(
-        OUTPUT "${firefly_error_output}"
-        COMMAND
-            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/adapt_error_event.py" --source
-            "${firefly_error_original}" --output "${firefly_error_output}" --kind
-            "${firefly_error_kind}"
-        DEPENDS "${FIREFLY_SOURCE_DIR}/tooling/adapt_error_event.py"
-                "${FIREFLY_SOURCE_DIR}/tooling/adapt_custom_event.py" "${firefly_error_original}"
-        VERBATIM)
-    add_custom_target(firefly-error-event-${kind} DEPENDS "${firefly_error_output}")
-    add_dependencies(LibWeb firefly-error-event-${kind})
-    set_property(
-        SOURCE
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/${firefly_error_adapter}"
-            TARGET_DIRECTORY
-            LibWeb
-        APPEND
-        PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/firefly-adapters")
-endforeach()
-add_custom_target(
-    check-firefly-error-event-hooks
-    COMMAND
-        "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_error_event_adapter.py"
-        --native "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/ErrorEvent.cpp" --binding
-        "${firefly_web_binary_dir}/Bindings/ErrorEvent.cpp"
-    DEPENDS firefly-error-event-Native firefly-error-event-Binding
-    VERBATIM)
-add_dependencies(LibWeb check-firefly-error-event-hooks)
-
-foreach(kind IN ITEMS Native Binding)
-    if(kind STREQUAL "Native")
-        set(firefly_message_original
-            "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/MessageEvent.cpp")
-        set(firefly_message_kind native)
-        set(firefly_message_adapter MessageEventAdapter.cpp)
-    else()
-        set(firefly_message_original "${firefly_web_binary_dir}/Bindings/MessageEvent.cpp")
-        set(firefly_message_kind binding)
-        set(firefly_message_adapter MessageEventBindingAdapter.cpp)
-    endif()
-    set(firefly_message_output "${CMAKE_BINARY_DIR}/firefly-adapters/MessageEvent${kind}.inc")
-    add_custom_command(
-        OUTPUT "${firefly_message_output}"
-        COMMAND
-            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/adapt_message_event.py" --source
-            "${firefly_message_original}" --output "${firefly_message_output}" --kind
-            "${firefly_message_kind}"
-        DEPENDS "${FIREFLY_SOURCE_DIR}/tooling/adapt_message_event.py"
-                "${FIREFLY_SOURCE_DIR}/tooling/adapt_custom_event.py" "${firefly_message_original}"
-        VERBATIM)
-    add_custom_target(firefly-message-event-${kind} DEPENDS "${firefly_message_output}")
-    add_dependencies(LibWeb firefly-message-event-${kind})
-    set_property(
-        SOURCE
-            "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/${firefly_message_adapter}"
-            TARGET_DIRECTORY
-            LibWeb
-        APPEND
-        PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/firefly-adapters")
-endforeach()
-
-add_custom_target(
-    check-firefly-message-event-hooks
-    COMMAND
-        "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_message_event_adapter.py"
-        --native "${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/MessageEvent.cpp" --binding
-        "${firefly_web_binary_dir}/Bindings/MessageEvent.cpp"
-    DEPENDS firefly-message-event-Native firefly-message-event-Binding
-    VERBATIM)
-add_dependencies(LibWeb check-firefly-message-event-hooks)
+add_custom_target(check-firefly-event-value-hooks DEPENDS "${event_trace_output}")
+add_dependencies(LibWeb check-firefly-event-value-hooks)
+firefly_replace_source(LibWeb "${event_trace_source}" "${event_trace_output}")
+set(event_value_bridge
+    "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge/callbacks/events/EventValueBridge.cpp")
+target_sources(LibWeb PRIVATE "${event_value_bridge}")
+set_property(
+    SOURCE "${event_value_bridge}" "${event_trace_output}" TARGET_DIRECTORY LibWeb
+    APPEND
+    PROPERTY INCLUDE_DIRECTORIES "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge")
 
 set(firefly_filter_entry "${CMAKE_BINARY_DIR}/firefly-adapters/NodeFilter.inc")
 add_custom_command(

@@ -70,6 +70,12 @@ set_property(
     APPEND
     PROPERTY
         CMAKE_CONFIGURE_DEPENDS
+        "${FIREFLY_AUTOPLAY_ROOT}/tooling/rust-events/compose.py"
+        "${FIREFLY_AUTOPLAY_ROOT}/firefly/renderer-bridge/callbacks/events/EventValueBridge.rs"
+        "${FIREFLY_AUTOPLAY_ROOT}/vendor/ladybird/Libraries/LibWeb/Bindings/Rust/src/dom/mod.rs"
+        "${FIREFLY_AUTOPLAY_ROOT}/vendor/ladybird/Libraries/LibWeb/Bindings/Rust/src/dom/custom_event.rs"
+        "${FIREFLY_AUTOPLAY_ROOT}/vendor/ladybird/Libraries/LibWeb/Bindings/Rust/src/html/error_event.rs"
+        "${FIREFLY_AUTOPLAY_ROOT}/vendor/ladybird/Libraries/LibWeb/Bindings/Rust/src/html/message_event.rs"
         "${FIREFLY_AUTOPLAY_ROOT}/tooling/rust-ports/observer.py"
         "${FIREFLY_AUTOPLAY_ROOT}/tooling/rust-permissions/notification.py"
         "${FIREFLY_AUTOPLAY_ROOT}/vendor/ladybird/Libraries/LibWeb/Bindings/Rust/src/notifications_api/mod.rs"

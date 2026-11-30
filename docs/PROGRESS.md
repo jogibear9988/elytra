@@ -18710,6 +18710,24 @@ overlay detach only after the Cocoa platform check, and still
 restores the complete original source byte for byte. Both Cocoa
 source tests passed on macOS without launching a window.
 
+## Keep event payload isolation in the Rust WebIDL implementations
+
+CustomEvent, ErrorEvent and MessageEvent keep their values in the
+upstream Rust event objects. The owned bridge records construction
+and reinitialization provenance and reads through Firefly's existing
+realm gate. Getters use the executing realm, including for borrowed
+getters. The shared C++ event cell traces cached copies for the three
+Rust-owned event types. The original upstream algorithms and generated
+bindings remain in use.
+
+The Rust crate type-checked with the candidate's generated WebIDL
+bindings. The two C++ units passed syntax checks with candidate
+headers. Source reversal, pin refusal, repeat generation and compiler
+routing checks passed. The resumed macOS Release build includes the
+headless isolation probe, the native File System Access session check
+and the browser picker and protocol probes. Linked execution of these
+probes remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

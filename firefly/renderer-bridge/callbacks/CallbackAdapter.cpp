@@ -10,7 +10,7 @@
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/DOM/CustomEvent.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>

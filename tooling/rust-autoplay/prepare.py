@@ -33,11 +33,24 @@ _permissions_spec = importlib.util.spec_from_file_location(
 )
 _permissions = importlib.util.module_from_spec(_permissions_spec)
 _permissions_spec.loader.exec_module(_permissions)
+_events_spec = importlib.util.spec_from_file_location(
+    "_firefly_event_values_composition", Path(__file__).parent.parent / "rust-events/compose.py"
+)
+_events = importlib.util.module_from_spec(_events_spec)
+_events_spec.loader.exec_module(_events)
 
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = Path(os.environ.get("FIREFLY_LADYBIRD_RUST_SOURCE", ROOT / "vendor/ladybird"))
 SOURCE = UPSTREAM / "Libraries/LibWeb/Bindings/Rust/src"
+EVENT_BRIDGE = ROOT / "firefly/renderer-bridge/callbacks/events/EventValueBridge.rs"
+DOM_MODULES = frozenset(
+    """
+    abort_controller abort_signal abstract_range attr character_data custom_event
+    document document_fragment document_type dom_token_list element event
+    event_target node processing_instruction range shadow_root text
+""".split()
+)
 PINS = {
     "lib.rs": "8e116fd348f75bf17778b67325db5d527dd1641e943169b03e115806dce33a80",
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
@@ -47,6 +60,8 @@ PINS = {
     "web_audio/audio_buffer_source_node.rs": "9cb7c08523364347bf19db2283a201875b9ed7492f67bd659ad6761b7e26df42",
     **_ports.PINS,
     **_permissions.PINS,
+    **_events.PINS,
+    "dom/mod.rs": _events.DOM_PIN,
 }
 ROOT_MODULES = frozenset(
     """
@@ -182,9 +197,11 @@ def prepare(output, driver, chain="", check=False):
         "audio.py",
         "../rust-ports/observer.py",
         "../rust-permissions/notification.py",
+        "../rust-events/compose.py",
     ):
         path = Path(__file__).parent / name
         inputs[str(path.resolve())] = digest(path.read_bytes())
+    inputs[str(EVENT_BRIDGE.resolve())] = digest(EVENT_BRIDGE.read_bytes())
     root = module_source(
         (SOURCE / "lib.rs").read_text(),
         SOURCE,
@@ -193,8 +210,19 @@ def prepare(output, driver, chain="", check=False):
             (SOURCE / "web_audio/mod.rs").resolve(): output / "web_audio.rs",
             (SOURCE / "notifications_api/mod.rs").resolve(): output / "notifications_api.rs",
             (SOURCE / "html/mod.rs").resolve(): output / "html.rs",
+            (SOURCE / "dom/mod.rs").resolve(): output / "dom.rs",
             (SOURCE / "ffi_test_stubs.rs").resolve(): output / "ffi_test_stubs.rs",
         },
+    )
+    root += (
+        f"\n#[cfg(not(test))]\n#[path = {literal(EVENT_BRIDGE.resolve())}]\n"
+        "mod firefly_event_values;\n"
+    )
+    dom = module_source(
+        (SOURCE / "dom/mod.rs").read_text(),
+        SOURCE / "dom",
+        DOM_MODULES,
+        {(SOURCE / "dom/custom_event.rs").resolve(): output / "custom_event.rs"},
     )
     audio = module_source(
         (SOURCE / "web_audio/mod.rs").read_text(),
@@ -206,7 +234,11 @@ def prepare(output, driver, chain="", check=False):
         (SOURCE / "html/mod.rs").read_text(),
         SOURCE / "html",
         HTML_MODULES,
-        {(SOURCE / "html/message_port.rs").resolve(): output / "message_port.rs"},
+        {
+            (SOURCE / "html/message_port.rs").resolve(): output / "message_port.rs",
+            (SOURCE / "html/error_event.rs").resolve(): output / "error_event.rs",
+            (SOURCE / "html/message_event.rs").resolve(): output / "message_event.rs",
+        },
     )
     notifications = module_source(
         (SOURCE / "notifications_api/mod.rs").read_text(),
@@ -215,6 +247,13 @@ def prepare(output, driver, chain="", check=False):
         {(SOURCE / "notifications_api/notification.rs").resolve(): output / "notification.rs"},
     )
     planned = {
+        "dom.rs": dom.encode(),
+        **{
+            Path(name).name: _events.checked(
+                (SOURCE / name).read_text(), pin, _events.RUST_EDITS[name]
+            ).encode()
+            for name, pin in _events.PINS.items()
+        },
         "notifications_api.rs": notifications.encode(),
         "notification.rs": _permissions.compose(
             (SOURCE / "notifications_api/notification.rs").read_text()

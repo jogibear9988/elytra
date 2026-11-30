@@ -106,7 +106,17 @@ def main():
             "oscillator_node",
         ):
             assert str(SOURCE / "web_audio" / (untouched + ".rs")).replace("\\", "/") in audio
-        assert root.count("#[path = ") == len(ROOT_MODULES)
+        assert root.count("#[path = ") == len(ROOT_MODULES) + 1
+        assert (
+            f"#[path = {composition.literal(composition.EVENT_BRIDGE)}]\nmod firefly_event_values;"
+            in root
+        )
+        for name in ("custom_event.rs", "error_event.rs", "message_event.rs"):
+            event = (directory / name).read_text()
+            assert "firefly_event_values::changed(&object.event, Some(cx.realm()))" in event
+            assert "firefly_event_values::read(&self.event" in event
+        assert "cx.vm().current_realm()" in (directory / "custom_event.rs").read_text()
+        assert "cx.vm().current_realm()" in (directory / "message_event.rs").read_text()
         assert audio.count("#[path = ") == len(AUDIO_MODULES)
         # Independently reconstruct the footer from every generated source.
         root_body, marker = (
@@ -116,6 +126,10 @@ def main():
             "lib.rs",
             "web_audio.rs",
             "html.rs",
+            "dom.rs",
+            "custom_event.rs",
+            "error_event.rs",
+            "message_event.rs",
             "message_port.rs",
             "ffi_test_stubs.rs",
             "notifications_api.rs",
