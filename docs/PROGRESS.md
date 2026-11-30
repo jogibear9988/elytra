@@ -18025,6 +18025,24 @@ past EOF with zero-length and nonempty buffers and verifies append order.
 The patch carries no ABI change. Fresh full renderer builds and native
 Windows and Linux acceptance remain pending.
 
+## Retire staged writes when an unused stream is collected
+
+Dropping the last reference to a writable stream now releases its browser
+writer token when LibJS collects it. The finalizer schedules an abort on
+the event loop and uses a weak reference to the originating environment.
+Explicit close and abort consume the token, so collection after either
+operation sends no duplicate request. Collection never publishes data.
+
+The pinned patch stack reapplied cleanly. The changed renderer and fixture
+sources compiled with the macOS ARM64 Release flags, and the candidate
+library and probe linked against unchanged Release objects. The hidden
+production browser fixture uses the engine's GC hook only in the test
+executable. It verified that temporary quota usage drops, the old file
+contents survive, and the same file can open another writer. Existing
+picker, explicit close and abort, worker, and partition cases also passed.
+Fresh full builds and native Linux and Windows runtime acceptance remain
+pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

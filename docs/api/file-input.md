@@ -127,8 +127,11 @@ If the destination has changed since the writer opened, closing rejects
 with `InvalidStateError` and discards the staged changes. Read the current
 file before starting a new writer.
 If a write fails, the stream releases its staged file so the same handle
-can open another writer. A positioned write past the end fills the gap
-with zero bytes, including when the supplied data is empty.
+can open another writer. A stream that becomes unreachable discards its
+staged changes when garbage collected. Use `abort()` to discard them and
+release the writer without waiting for garbage collection. A positioned
+write past the end fills the gap with zero bytes, including when the
+supplied data is empty.
 The named Desktop, Documents, Downloads, Music, Pictures, and Videos start
 locations are available through `startIn`. A handle from the current document
 can also provide the initial location. Each view remembers selections by

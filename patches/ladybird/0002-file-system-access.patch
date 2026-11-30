@@ -2618,14 +2618,15 @@ index 00000000000..aad95967fcd
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 00000000000..fe2026d8f29
+index 00000000000..1c53da4cb3f
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,305 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
 +
++#include <LibCore/EventLoop.h>
 +#include <LibGC/Function.h>
 +#include <LibGC/Heap.h>
 +#include <LibGC/Root.h>
@@ -2659,6 +2660,7 @@ index 00000000000..fe2026d8f29
 +public:
 +    WriteSession(HTML::EnvironmentSettingsObject& environment, FileSystemFileHandle& handle, String token)
 +        : m_environment(environment)
++        , m_weak_environment(environment)
 +        , m_handle(handle)
 +        , m_token(move(token))
 +    {
@@ -2668,6 +2670,22 @@ index 00000000000..fe2026d8f29
 +    GC::Ref<WebIDL::Promise> finish(JS::Realm&, bool commit);
 +
 +private:
++    virtual void finalize() override
++    {
++        if (!m_token.is_empty() && Core::EventLoop::is_running()) {
++            Core::deferred_invoke([environment = move(m_weak_environment), token = move(m_token)] {
++                if (auto live = environment.ptr()) {
++                    JsonObject options;
++                    options.set("operation"sv, "abortWriter"sv);
++                    options.set("token"sv, token);
++                    request(*live, move(options), [](JsonObject, ByteBuffer) { });
++                }
++            });
++        }
++
++        Base::finalize();
++    }
++
 +    virtual void visit_edges(GC::Cell::Visitor& visitor) override
 +    {
 +        Base::visit_edges(visitor);
@@ -2677,10 +2695,10 @@ index 00000000000..fe2026d8f29
 +
 +    JS::ThrowCompletionOr<JS::Value> write_chunk(JS::VM&);
 +    void discard(JS::Realm&);
-+    void send(JsonObject, GC::Ref<WebIDL::Promise>, ReadonlyBytes = {});
 +    void write_bytes(GC::Root<WebIDL::Promise>, ByteBuffer, size_t written);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
++    GC::Weak<HTML::EnvironmentSettingsObject> m_weak_environment;
 +    GC::Ref<FileSystemFileHandle> m_handle;
 +    String m_token;
 +    u64 m_position { 0 };
@@ -2688,24 +2706,22 @@ index 00000000000..fe2026d8f29
 +
 +GC_DEFINE_ALLOCATOR(WriteSession);
 +
-+void WriteSession::send(JsonObject options, GC::Ref<WebIDL::Promise> promise, ReadonlyBytes bytes)
-+{
-+    options.set("token"sv, m_token);
-+    request(
-+        *m_environment, move(options),
-+        [promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
-+            if (!reject_if_failed(*promise, result))
-+                WebIDL::resolve_promise(*promise);
-+        },
-+        bytes);
-+}
-+
 +GC::Ref<WebIDL::Promise> WriteSession::finish(JS::Realm& realm, bool commit)
 +{
 +    auto promise = WebIDL::create_promise(realm);
++    if (m_token.is_empty()) {
++        WebIDL::resolve_promise(*promise);
++        return promise;
++    }
++
 +    JsonObject options;
 +    options.set("operation"sv, commit ? "closeWriter"sv : "abortWriter"sv);
-+    send(move(options), promise);
++    options.set("token"sv, exchange(m_token, {}));
++    request(*m_environment, move(options),
++        [promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            if (!reject_if_failed(*promise, result))
++                WebIDL::resolve_promise(*promise);
++        });
 +    return promise;
 +}
 +

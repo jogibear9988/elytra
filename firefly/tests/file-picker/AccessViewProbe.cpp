@@ -1,5 +1,6 @@
 /** Route trusted input and hidden Qt choices through the full production Firefly application. */
 #include "native/qt/hub/Frontend.h"
+#include <LibWebView/Application.h>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
@@ -94,6 +95,9 @@ private:
                 continue;
 
             m_last_title = move(title);
+            // Later test windows use the engine's deterministic, test-only GC hook.
+            WebView::Application::web_content_options().expose_internals_object
+                = WebView::ExposeInternalsObject::Yes;
             QPointF position(90, 40);
             auto global = view->mapToGlobal(position.toPoint());
             QMouseEvent press(QEvent::MouseButtonPress, position, global, Qt::LeftButton,

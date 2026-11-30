@@ -638,6 +638,29 @@ try {
     const stream = await file.createWritable();
     await stream.write('alpha');
     await stream.close();
+    const before = (await navigator.storage.estimate()).usage;
+    async function abandonWrite() {
+      const abandoned = await file.createWritable();
+      await abandoned.write('discard this staged write');
+      if ((await navigator.storage.estimate()).usage <= before) throw Error('missing staged bytes');
+    }
+    await abandonWrite();
+    await internals.gcAsync();
+    let reopened;
+    for (let attempt = 0; attempt < 20; ++attempt) {
+      try { reopened = await file.createWritable(); }
+      catch (error) {
+        if (error.name !== 'InvalidStateError') throw error;
+        await new Promise(resolve => setTimeout(resolve, 10));
+        continue;
+      }
+      break;
+    }
+    if (!reopened) throw Error('an unreachable writable stream left its file locked');
+    await reopened.abort();
+    if ((await navigator.storage.estimate()).usage !== before || await (await file.getFile()).text() !== 'alpha') {
+      throw Error('abandoning a writable stream failed to discard the staged bytes');
+    }
     localStorage.setItem('partitionFixture', 'alpha');
     document.cookie = 'partitionFixture=alpha; Path=/';
     channel.postMessage('alpha');
