@@ -6,15 +6,15 @@ import hashlib
 import textwrap
 from pathlib import Path
 
-# Reviewed f9acbe91: upstream removed legacy report migration. Keep its
-# profile-local storage and retirement policy outside the embedded session.
+# Preserve upstream report names and retention, including cleanup for
+# reports written before helper executables were renamed.
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "native/crash/Reporter.h"\n'
 SESSION_PREFIX = '#include "native/session/Selection.h"\n'
 # Keep site sidecars, retention and the owned-file/atomic-write paths intact.
 FILES = {
     "CrashReportStore.cpp": (
-        "8fbcf4541fc08fcb153b3980fa49f6e9dfc4a057d6638eeeb871f3e9b6ea39d3",
+        "324a536f3fc1c4819441b58d96719fd1caab5b9166ffe5ee304ce7688f88550c",
         [
             (
                 '    return LexicalPath::join(Core::StandardPaths::user_data_directory(), "Ladybird"sv, "CrashReports"sv).string();',
@@ -23,7 +23,7 @@ FILES = {
         ],
     ),
     "CrashReport.cpp": (
-        "6a419a0ec8f9c894fd201404b69430a25902a077403cfc1bd02a528b03a56320",
+        "6e6bb297690765213f6c57d9259d98655363a902e68746ffa6f955839878bbc3",
         [
             (
                 "    append_system_description(builder);\n    return builder.to_byte_string();",
@@ -38,7 +38,7 @@ FILES = {
 }
 
 APPLICATION_SOURCE = "Libraries/LibWebView/Application.cpp"
-APPLICATION_DIGEST = "64fd7359a9b48ba637a4051b8306e9ee7223584c327e50cddd437fe6f1cbf4c1"
+APPLICATION_DIGEST = "3442b3eb64aaa71549200a4b0a682f3e467fe9c91929a5f93cf04a64f8b59902"
 SESSION_FACTORY = """    if (auto session = the().m_private_session.strong_ref())
         return *session;
 """

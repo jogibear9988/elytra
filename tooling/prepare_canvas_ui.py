@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Libraries/LibWebView/ViewImplementation.cpp"
-DIGEST = "6f5f73c650f82acbfdda9049185646cf2c429083a6fba8943c83b0bd4dd7c78b"
+DIGEST = "507b282e0a9857604637ff9540ca5c6d8fad92a7ca4c75ba21dc272b63e626df"
 PREFIX = '#include "native/canvas/UI.h"\n'
 NEEDLE = "Gfx::Color ViewImplementation::preferred_canvas_background_color() const\n{\n"
 REPLACEMENT = (

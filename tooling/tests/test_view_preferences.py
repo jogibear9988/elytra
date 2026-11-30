@@ -22,9 +22,13 @@ def main():
     # The upstream host-settings implementation remains intact for unowned views.
     original_zoom = original.split(preferences.NEEDLE, 1)[1].split("\n}\n", 1)[0]
     assert preferences.REPLACEMENT + original_zoom + "\n}\n" in adapted
-    assert adapted.removeprefix(preferences.PREFIX).replace(
+    without_preferences = adapted.removeprefix(preferences.PREFIX).replace(
         preferences.REPLACEMENT, preferences.NEEDLE
-    ) == canvas.adapt(original)
+    )
+    for seam, replacement in preferences.SESSION_SEAMS:
+        assert without_preferences.count(replacement) == 1
+        without_preferences = without_preferences.replace(replacement, seam)
+    assert without_preferences == canvas.adapt(original)
     for invalid in (
         original.replace(preferences.NEEDLE, ""),
         original + preferences.NEEDLE,

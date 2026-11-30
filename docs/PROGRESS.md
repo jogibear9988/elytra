@@ -18236,6 +18236,24 @@ and reversal checks passed. The worker Fetch transport still needs a
 port to the split upstream Fetch engine. Full integration, linking and
 runtime verification of this candidate remain pending.
 
+## Port view preferences and crash source adapters to November 30
+
+The view composition retains canvas background, per-view zoom and named
+sessions. Upstream tab recovery still routes through the child-process
+launcher, where the owned adapter resolves the session from the view that
+owns the navigable. The revised source test checks each session seam before
+checking the standalone canvas composition.
+
+The browser application and crash adapters preserve upstream's new helper
+names, removal of legacy file-root metadata, and private report filename
+and retention rules. The owned adapters still select embedder profile
+and crash metadata at their existing entry points. Source fingerprint
+and reversal checks passed. The composed ViewImplementation, Application,
+CrashReport and CrashReportStore units passed macOS ARM64 syntax checks
+with candidate-generated IPC and build-information headers. Live crash
+recovery, site isolation and the complete candidate renderer still need
+runtime acceptance.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
