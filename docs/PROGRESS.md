@@ -19511,6 +19511,30 @@ canvas/file provenance, permission and navigation IPC composition
 checks passed, including their source-drift controls. Native build
 and renderer execution on this exact revision remain pending.
 
+## Keep zero-filled snapshot ranges sparse
+
+On POSIX, the native File System Access provider skips writing
+fully zero-filled copy chunks and sets the final backing file size
+before passing the read descriptor to the renderer. The snapshot
+has the original logical size, including a trailing hole. Source
+revision checks, descriptor ownership and Windows copying are
+unchanged.
+
+The macOS ARM64 native session probe passed with the updated provider
+and an existing Release dependency graph. Its 19 MiB fixture checks
+the logical size, interior data, the trailing zero range and allocated
+blocks on sparse-capable storage. The same fixture failed the allocation
+check with the previous provider. Full renderer and Linux execution of
+this change remain pending.
+
+For the Ladybird `676a261e5` refresh, macOS Release configuration and
+hosted source-style checks passed. The local renderer build and hosted
+Linux and Windows renderer jobs are in flight. The separate Windows
+AppContainer job again saw zero WFP callbacks and zero enumeration
+results with the capability-drop audit mask enabled, then restored the
+mask. The required kernel receipt for the timed-out connection is
+still missing.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

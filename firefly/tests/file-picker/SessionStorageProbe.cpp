@@ -2,6 +2,9 @@
 #include "native/file-access/Grants.h"
 #include "native/qt/bridge/SessionFileStorage.h"
 #include <LibCore/ImmutableBytes.h>
+#ifndef AK_OS_WINDOWS
+#include <LibCore/System.h>
+#endif
 #include <LibWebView/StorageJar.h>
 #include <QCoreApplication>
 #include <QDir>
@@ -411,9 +414,18 @@ int main(int argc, char** argv)
         auto copy_file = MUST(page_grants.child(
             page, move_destination.token, "prepare-large.txt"sv, Grants::Kind::File, true));
         constexpr u64 tail_offset = 17 * 1024 * 1024;
+        constexpr u64 copy_size = tail_offset + 2 * 1024 * 1024 + 4;
         auto initial_writer = MUST(page_grants.begin_write(page, copy_file.token, false));
         MUST(page_grants.write(page, initial_writer, tail_offset, "tail"sv.bytes()));
+        MUST(page_grants.truncate(page, initial_writer, copy_size));
         MUST(page_grants.finish_write(page, initial_writer, true));
+#ifndef AK_OS_WINDOWS
+        auto source_path
+            = fixture_directory.filePath("native-destination/prepare-large.txt").toUtf8();
+        constexpr u64 half_logical_blocks = copy_size / 512 / 2;
+        auto initial_blocks = MUST(Core::System::stat(view(source_path))).st_blocks;
+        bool sparse_source = static_cast<u64>(initial_blocks) < half_logical_blocks;
+#endif
 
         auto preparation = MUST(
             page_grants.start_write(page, copy_file.token, true, Grants::WriterLock::Siloed));
@@ -428,7 +440,7 @@ int main(int argc, char** argv)
         size_t steps = 1;
         while (!MUST(page_grants.prepare_write(page, preparation)))
             ++steps;
-        require(steps == 17, "each preparation step copies at most one MiB");
+        require(steps == 19, "each preparation step copies at most one MiB");
         MUST(page_grants.write(page, preparation, 0, "head"sv.bytes()));
         MUST(page_grants.finish_write(page, preparation, true));
         auto copied_head = MUST(page_grants.read(page, copy_file.token, 0, 4));
@@ -439,7 +451,7 @@ int main(int argc, char** argv)
         auto copy_snapshot
             = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
         require(copy_snapshot.name == "prepare-large.txt"sv
-                && copy_snapshot.version.size == tail_offset + 4
+                && copy_snapshot.version.size == copy_size
                 && page_grants.prepare_snapshot(worker, copy_snapshot.token).is_error(),
             "a snapshot exposes metadata and its token belongs to the requesting document");
         OwnPtr<Core::File> snapshot_file;
@@ -448,8 +460,16 @@ int main(int argc, char** argv)
             snapshot_file = MUST(page_grants.prepare_snapshot(page, copy_snapshot.token));
             ++snapshot_steps;
         } while (!snapshot_file);
-        require(snapshot_steps == 18 && snapshot_file->write_some("x"sv.bytes()).is_error(),
+        require(snapshot_steps == 20 && snapshot_file->write_some("x"sv.bytes()).is_error(),
             "a large snapshot completes in bounded steps and returns a read-only descriptor");
+#ifndef AK_OS_WINDOWS
+        auto snapshot_stat = MUST(Core::System::fstat(snapshot_file->fd()));
+        require(static_cast<u64>(snapshot_stat.st_size) == copy_size,
+            "a trailing zero range extends the snapshot to its full logical size");
+        if (sparse_source)
+            require(static_cast<u64>(snapshot_stat.st_blocks) < half_logical_blocks,
+                "large zero-filled ranges do not allocate snapshot blocks");
+#endif
         auto immutable_snapshot = MUST(Core::ImmutableBytes::map_from_fd_range_and_close(
             snapshot_file->leak_fd(), "file access snapshot fixture"sv, 0,
             static_cast<size_t>(copy_snapshot.version.size)));
@@ -486,7 +506,8 @@ int main(int argc, char** argv)
             "a source replacement retires the incomplete snapshot");
         require(immutable_snapshot.is_file_backed()
                 && immutable_snapshot.bytes().slice(0, 4) == "head"sv.bytes()
-                && immutable_snapshot.bytes().slice(tail_offset) == "tail"sv.bytes(),
+                && immutable_snapshot.bytes().slice(tail_offset, 4) == "tail"sv.bytes()
+                && immutable_snapshot.bytes().slice(copy_size - 4, 4) == "\0\0\0\0"sv.bytes(),
             "a completed file-backed snapshot survives a replacement at the selected path");
         MUST(page_grants.remove(page, move_destination.token, "prepare-large.txt"sv, false));
         page_grants.release(page, copy_file.token);

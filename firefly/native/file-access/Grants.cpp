@@ -21,6 +21,7 @@
 #include <LibCrypto/Hash/Hash.h>
 #else
 #include <AK/Time.h>
+#include <algorithm>
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -2758,12 +2759,29 @@ ErrorOr<OwnPtr<Core::File>> FileAccessGrants::prepare_snapshot(Document owner, S
             || TRY(file_version(owner, snapshot.file_token)).fingerprint
                 != snapshot.version.fingerprint)
             return Error::from_errno(EAGAIN);
-        TRY(snapshot.writer->write_until_depleted(bytes.bytes()));
+        bool zero_range = false;
+#ifndef AK_OS_WINDOWS
+        // The temporary file starts empty. Seeking over a zero-filled range
+        // preserves its contents without allocating those blocks.
+        auto data = bytes.bytes();
+        zero_range = std::all_of(data.begin(), data.end(), [](u8 byte) { return byte == 0; });
+#endif
+        if (zero_range)
+            TRY(snapshot.writer->seek(
+                static_cast<i64>(snapshot.copied + count), SeekMode::SetPosition));
+        else
+            TRY(snapshot.writer->write_until_depleted(bytes.bytes()));
         snapshot.copied += count;
     }
 
-    if (snapshot.copied == snapshot.version.size)
+    if (snapshot.copied == snapshot.version.size) {
+#ifndef AK_OS_WINDOWS
+        // A trailing hole must extend the logical size before the reader maps it.
+        TRY(snapshot.writer->truncate(static_cast<size_t>(snapshot.version.size)));
+#endif
         return move(snapshot.reader);
+    }
+
     retire.disarm();
     return OwnPtr<Core::File> {};
 }
