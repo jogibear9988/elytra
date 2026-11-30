@@ -2,10 +2,11 @@
 #pragma once
 #include <AK/Function.h>
 #include <AK/JsonObject.h>
+#include <LibFetch/Fetch/Fetching/PendingResponse.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibGC/Function.h>
+#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Fetching/PendingResponse.h>
-#include <LibWeb/Fetch/Infrastructure/FetchParams.h>
 #include <functional>
 
 namespace Web::DOM {

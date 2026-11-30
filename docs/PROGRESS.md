@@ -18439,6 +18439,19 @@ excluded text from the wildcard image filter, and checked the all-types
 wildcard and pattern limits. The exact candidate patch stack applies.
 The end-to-end dialog assertions await the candidate renderer build.
 
+## Recheck session policy after WebSocket HSTS lookup
+
+The November 30 engine can defer its WebSocket handshake while looking
+up HSTS state. The Firefly adapter checks the session's webRequest policy
+at entry and again immediately before the native connection. Active
+request or response interception still rejects WebSockets, whose handshake
+upstream sends directly to RequestServer.
+
+The composed WebSocket source compiled with candidate headers. The
+source pin, exact reversal, and missing and duplicate hooks passed.
+The full renderer still needs the HTTP and custom-protocol split Fetch
+transport and linked tests for the policy change during HSTS lookup.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
