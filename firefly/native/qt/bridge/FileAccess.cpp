@@ -415,6 +415,15 @@ namespace {
             return;
         }
 
+        if (operation == "removePrivateEntry"sv) {
+            auto result = grants.remove_private_entry(
+                reply.document, *token, options.get_bool("recursive"sv).value_or(false));
+            if (result.is_error())
+                permission.set("error"sv, file_access_error(result.error()));
+            reply.send(move(permission));
+            return;
+        }
+
         if (operation == "remove"sv) {
             auto name = options.get_string("name"sv);
             if (!name.has_value()) {

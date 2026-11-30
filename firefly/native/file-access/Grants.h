@@ -105,6 +105,8 @@ public:
 
     ErrorOr<void> remove(Document, String const& directory, StringView name, bool recursive);
 
+    ErrorOr<void> remove_private_entry(Document, String const& token, bool recursive);
+
     ErrorOr<bool> is_same_entry(Document, String const&, String const&) const;
 
     ErrorOr<Optional<Vector<String>>> resolve(
@@ -183,6 +185,9 @@ private:
     ErrorOr<Entry const*> lookup(Document, String const& token, Kind) const;
 
     String new_token() const;
+
+    ErrorOr<void> remove_child(
+        Core::File const& directory, StringView name, bool recursive, bool private_entry) const;
 
     ErrorOr<void> check_public_directory(int fd) const;
 

@@ -19075,6 +19075,21 @@ the root, while the navigation fixture verifies IndexedDB handles
 within the renderer's lifetime. Remembered picker decisions remain
 in the browsing profile.
 
+## Remove an origin-private entry by its handle
+
+The browser provider accepts a direct removal request for a private file
+or child directory. It checks the owning document and reopens the entry
+and parent through the authenticated bucket. It uses the same bounded
+and lock-aware removal path as `removeEntry()`. The macOS headless
+session probe verified that a foreign document and an active read lock
+prevent removal, then confirmed that the owning document can unlink
+the file after closing the lock.
+
+The refreshed LibWeb draft routes `FileSystemHandle.remove()` to this
+request. Removing the bucket root or a native picker entry directly
+remains unsupported. The isolated renderer integration build was
+started before this operation was added and still needs a browser run.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

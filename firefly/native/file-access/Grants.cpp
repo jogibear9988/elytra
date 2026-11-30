@@ -1126,40 +1126,58 @@ ErrorOr<void> FileAccessGrants::remove(
     Document owner, String const& token, StringView name, bool recursive)
 {
     auto directory = TRY(lookup(owner, token, Kind::Directory));
-#ifdef AK_OS_WINDOWS
     if (!directory->writable)
         return Error::from_errno(EACCES);
-    if (directory->private_bucket) {
-        auto current = TRY(directory->private_bucket->open_locator(
-            directory->private_path->span(), Kind::Directory));
-        return WindowsFileAccess::remove_entry(*current, name, recursive, {}, true);
-    }
+    if (!directory->private_bucket)
+        return remove_child(*directory->descriptor, name, recursive, false);
 
+    auto current = TRY(
+        directory->private_bucket->open_locator(directory->private_path->span(), Kind::Directory));
+    return remove_child(*current, name, recursive, true);
+}
+
+ErrorOr<void> FileAccessGrants::remove_private_entry(
+    Document owner, String const& token, bool recursive)
+{
+    auto entry = TRY(lookup(owner, token));
+    if (!entry->private_bucket || !entry->private_path.has_value()
+        || entry->private_path->is_empty())
+        return Error::from_errno(ENOTSUP);
+    if (!entry->writable)
+        return Error::from_errno(EACCES);
+
+    auto components = entry->private_path->span();
+    // Check that the locator still identifies an entry of the handle's kind.
+    (void)TRY(entry->private_bucket->open_locator(components, entry->kind));
+    auto parent = TRY(entry->private_bucket->open_locator(
+        components.slice(0, components.size() - 1), Kind::Directory));
+    return remove_child(*parent, components.last().bytes_as_string_view(), recursive, true);
+}
+
+ErrorOr<void> FileAccessGrants::remove_child(
+    Core::File const& directory, StringView name, bool recursive, bool private_entry) const
+{
+#ifdef AK_OS_WINDOWS
+    auto protected_area = private_entry ? StringView {} : m_private_area.bytes_as_string_view();
     return WindowsFileAccess::remove_entry(
-        *directory->descriptor, name, recursive, m_private_area.bytes_as_string_view());
+        directory, name, recursive, protected_area, private_entry);
 #else
     if (!is_entry_name(name) || !Utf8View { name }.validate())
         return Error::from_errno(EINVAL);
-    if (!directory->writable)
-        return Error::from_errno(EACCES);
 
-    OwnPtr<Core::File> current;
-    if (directory->private_bucket)
-        current = TRY(directory->private_bucket->open_locator(
-            directory->private_path->span(), Kind::Directory));
-    auto fd = current ? current->fd() : directory->descriptor->fd();
+    auto fd = directory.fd();
     auto volume = TRY(Core::System::fstat(fd)).st_dev;
     auto basename = ByteString { name };
     size_t remaining_entries = 4096;
     Function<ErrorOr<void>(int)> can_enter = [&](int directory_fd) -> ErrorOr<void> {
-        if (directory->private_bucket)
+        if (private_entry)
             return {};
         return check_public_directory(directory_fd);
     };
 
     TRY(can_enter(fd));
     return remove_entry(fd, basename.characters(), recursive, volume, 64, remaining_entries,
-        can_enter, directory->private_bucket != nullptr);
+        can_enter, private_entry);
 #endif
 }
 

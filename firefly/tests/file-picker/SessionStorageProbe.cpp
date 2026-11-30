@@ -146,7 +146,15 @@ int main(int argc, char** argv)
         auto oversized_copy = page_grants.begin_write(page, large.token, true);
         require(oversized_copy.is_error() && oversized_copy.error().code() == ENOSPC,
             "private copies still count both the original and staged file against quota");
-        MUST(page_grants.remove(page, root.token, "large.bin"sv, false));
+        auto held = MUST(page_grants.begin_sync(page, large.token, false, false));
+        require(page_grants.remove_private_entry(page, large.token, false).is_error(),
+            "private handle removal respects a live read lock");
+        page_grants.close_sync(page, held);
+        require(page_grants.remove_private_entry(worker, large.token, false).is_error(),
+            "private handle removal rejects another document's token");
+        MUST(page_grants.remove_private_entry(page, large.token, false));
+        require(page_grants.child(page, root.token, "large.bin"sv, Grants::Kind::File).is_error(),
+            "private handle removal unlinks the entry from its parent");
 
         auto native_path = QDir(profile.path()).filePath("selected.txt");
         QFile native_file(native_path);
