@@ -9,6 +9,21 @@ from pathlib import Path
 # Exact address/scope seams, not copies of the event-handler algorithms.
 STORAGE_EDITS = (
     (
+        "    set_embedder_flags(embedder_flags() | RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE);",
+        "    set_embedder_flags(embedder_flags() | RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE);\n"
+        "    // Firefly's listener ownership gate also observes targets with no native steps.\n"
+        "    set_event_target_core_flag(RustFFI::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS);",
+        1,
+    ),
+    (
+        "EventTarget::EventTarget(RustMadePrefix)\n"
+        "    : GCAllocatedWrappable(EmbedderTypeIdIsWritten {})\n{\n}",
+        "EventTarget::EventTarget(RustMadePrefix)\n"
+        "    : GCAllocatedWrappable(EmbedderTypeIdIsWritten {})\n{\n"
+        "    set_event_target_core_flag(RustFFI::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS);\n}",
+        1,
+    ),
+    (
         "    event_listener_list_changed();",
         "    event_listener_list_changed();\n"
         "    // This Rust callback observes a mutable listener after adding or removing it.\n"

@@ -249,9 +249,17 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
         if (guard.owned_listener_count() != listeners_before
             || guard.owned_listener_signal_count() != signals_before
             || guard.canceled_listener_count() != listener_canceled_before + (mode >= 4 ? 3 : 2)
-            || guard.canceled_listener_signal_count() != signal_canceled_before + 1)
+            || guard.canceled_listener_signal_count() != signal_canceled_before + 1) {
+            warnln("Listener detach mode {}: live listeners {} -> {}, live signals {} -> {}, "
+                   "cancelled listeners {} -> {}, cancelled signals {} -> {}",
+                mode, listeners_before, guard.owned_listener_count(), signals_before,
+                guard.owned_listener_signal_count(), listener_canceled_before,
+                guard.canceled_listener_count(), signal_canceled_before,
+                guard.canceled_listener_signal_count());
             return Error::from_string_literal(
                 "Listener/signal created after logical detach escaped cleanup");
+        }
+
         if (guard.owned_handler_map_count() != maps_before
             || guard.canceled_handler_map_count() != maps_canceled_before + 1)
             return Error::from_string_literal(
@@ -635,8 +643,9 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
             document.addEventListener('firefly-resources',listenerFunction,{signal,capture:true});
             signal;
         )JS"sv);
+        // The Rust binding discards duplicates before attaching an abort step.
         if (setup.is_error() || guard.owned_listener_count() != before + 2
-            || guard.owned_listener_signal_count() != signals_before + 3)
+            || guard.owned_listener_signal_count() != signals_before + 2)
             return Error::from_string_literal(
                 "Duplicate/capture listener or signal ownership incorrect");
         auto signal_value = setup.release_value();
@@ -648,15 +657,13 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
         auto explicit_remove = owned->evaluate(
             u"document.removeEventListener('firefly-resources',listenerFunction);true"sv);
         if (explicit_remove.is_error() || guard.owned_listener_count() != before + 1
-            || guard.owned_listener_signal_count() != signals_before + 2)
+            || guard.owned_listener_signal_count() != signals_before + 1)
             return Error::from_string_literal(
                 "Explicit listener remove did not release exact abort algorithm");
         auto abort = owned->evaluate(u"controller.abort();true"sv);
         if (abort.is_error() || guard.owned_listener_count() != before
-            || guard.owned_listener_signal_count() != signals_before + 1)
+            || guard.owned_listener_signal_count() != signals_before)
             return Error::from_string_literal("Abort listener removal failed or changed iteration");
-        // The duplicate native closure belongs to an entry not inserted in the
-        // target list. It is still accounted for until world detach.
         auto once = owned->evaluate(
             u"document.addEventListener('firefly-once',()=>{},{once:true});true"sv);
         if (once.is_error() || guard.owned_listener_count() != before + 1)
@@ -685,7 +692,7 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
         if (guard.owned_listener_count() != before
             || guard.owned_listener_signal_count() != signals_before
             || guard.canceled_listener_count() != canceled_before + 1
-            || guard.canceled_listener_signal_count() != signal_canceled_before + 2
+            || guard.canceled_listener_signal_count() != signal_canceled_before + 1
             || !snapshot[0]->removed() || Firefly::Callbacks::has_listener(document, *snapshot[0]))
             return Error::from_string_literal("Listener/signal physical cleanup did not finish");
         snapshot.clear();

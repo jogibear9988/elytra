@@ -18963,6 +18963,20 @@ Access browser fixture passed. The separate isolation probe
 reported a listener or signal cleanup regression after logical
 detach. The full Mite suite passed 172 of 172 tests.
 
+## Observe ordinary listeners after the Rust dispatch migration
+
+The upstream Rust dispatcher skips the C++ listener-change callback
+for targets without native listener steps. Firefly now enables that
+callback when creating both C++ and Rust-backed EventTargets so the
+isolated-world registry sees additions and removals. The isolation
+fixture also reflects upstream's early duplicate rejection, which
+avoids attaching an extra abort step.
+
+The macOS ARM64 Release headless isolation probe passed, including
+listener, signal, handler, event value and promise revocation. The
+hidden File System Access browser fixture and native storage and
+Fetch probes passed earlier in this candidate's Release build.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
