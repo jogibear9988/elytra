@@ -33,13 +33,13 @@ WEB_API void leave();
 
 WEB_API void retire();
 
-WEB_API GC::Ref<Pending> before(JS::Realm&, Params const&, GC::Ref<WebRequestGate::Before>);
+WEB_API NonnullRefPtr<Pending> before(Params const&, WebRequestGate::Before);
 
-WEB_API bool headers(Params const&, NonnullRefPtr<Response>, GC::Ref<WebRequestGate::Head>);
+WEB_API bool headers(Params const&, NonnullRefPtr<Response>, WebRequestGate::Head);
 
 WEB_API void cancel(Params const&);
 
 WEB_API void finish(Params const&);
 
-WEB_API GC::Ref<Pending> dispatch(Params const&);
+WEB_API NonnullRefPtr<Pending> dispatch(Params const&);
 }

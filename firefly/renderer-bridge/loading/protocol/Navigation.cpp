@@ -2,8 +2,8 @@
 #include "Navigation.h"
 #include "native/protocol/FilePolicy.h"
 #include "native/protocol/OriginPolicy.h"
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Firefly::ProtocolFetch {
@@ -68,9 +68,9 @@ bool Navigation::admit(Web::Fetch::Infrastructure::FetchParams const& params)
     if (!traversable || *traversable != m_navigable->id()
         || request.replaces_client_id() != m_source->relevant_settings_object().id
         || !request.current_url().equals(m_url, URL::ExcludeFragment::Yes)
-        || !reserved.creation_url.equals(m_url, URL::ExcludeFragment::Yes)
-        || !reserved.top_level_creation_url.has_value()
-        || !reserved.top_level_creation_url->equals(m_url, URL::ExcludeFragment::Yes))
+        || !reserved.environment.creation_url.equals(m_url, URL::ExcludeFragment::Yes)
+        || !reserved.environment.top_level_creation_url.has_value()
+        || !reserved.environment.top_level_creation_url->equals(m_url, URL::ExcludeFragment::Yes))
         return false;
     m_used = true;
     return true;

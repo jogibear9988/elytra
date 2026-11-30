@@ -1,10 +1,10 @@
 /** Install the genuine owner-agent Fetch engine for standalone native probes. */
 #pragma once
 
+#include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibWeb/Fetch/Engine/FetchExecutor.h>
-#include <LibWeb/Fetch/Fetching/FetchEngine.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 
 namespace Firefly::Tests {

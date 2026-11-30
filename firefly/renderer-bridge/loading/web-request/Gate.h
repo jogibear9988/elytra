@@ -4,8 +4,6 @@
 #include <AK/JsonObject.h>
 #include <LibFetch/Fetch/Fetching/PendingResponse.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
-#include <LibGC/Function.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <functional>
 
@@ -26,8 +24,8 @@ using Completion = Function<void(Optional<JsonObject>)>;
 using Submit = Function<ErrorOr<u32>(Stage, Web::DOM::Document&, JsonObject, Completion)>;
 using Cancel = Function<void(u32)>;
 using Finish = Function<void(u32)>;
-using Before = GC::Function<GC::Ref<Web::Fetch::Fetching::PendingResponse>()>;
-using Head = GC::Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response>)>;
+using Before = Function<NonnullRefPtr<Web::Fetch::Fetching::PendingResponse>()>;
+using Head = Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response>)>;
 WEB_API void install(Submit, Cancel, Finish);
 
 WEB_API void shutdown();
@@ -48,11 +46,11 @@ WEB_API void cancel_worker(u64 token, u32 logical);
 WEB_API Optional<JsonObject> describe(Web::Fetch::Infrastructure::FetchParams const&,
     RefPtr<Web::Fetch::Infrastructure::Response> response = {});
 
-WEB_API GC::Ref<Web::Fetch::Fetching::PendingResponse> before(
-    JS::Realm&, Web::Fetch::Infrastructure::FetchParams const&, GC::Ref<Before>);
+WEB_API NonnullRefPtr<Web::Fetch::Fetching::PendingResponse> before(
+    Web::Fetch::Infrastructure::FetchParams const&, Before);
 
 WEB_API bool headers(Web::Fetch::Infrastructure::FetchParams const&,
-    NonnullRefPtr<Web::Fetch::Infrastructure::Response>, GC::Ref<Head>);
+    NonnullRefPtr<Web::Fetch::Infrastructure::Response>, Head);
 
 WEB_API void cancel(Web::Fetch::Infrastructure::FetchParams const&);
 

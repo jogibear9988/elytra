@@ -5,9 +5,9 @@
 #include "native/protocol/Diagnostics.h"
 #include "native/protocol/FilePolicy.h"
 #include "native/protocol/OriginPolicy.h"
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/CORS.h>
 
 namespace Firefly::ProtocolFetch {
 struct Registration::Provider : RefCounted<Provider> {
@@ -74,10 +74,11 @@ bool allows_request(Web::Fetch::Infrastructure::FetchParams const& params)
     if (params.is_canceled() || !client || !origin || (!file && target.is_opaque())
         || client->global_kind != Client::GlobalKind::Window
         || client->is_window_of_a_top_level_navigable != Client::IsWindowOfATopLevelNavigable::Yes
-        || (!file && !Protocols::is_standard_scheme(client->creation_url.scheme()))
+        || (!file && !Protocols::is_standard_scheme(client->environment.creation_url.scheme()))
         || !origin->is_same_origin(client->origin)
-        || (!file && !client->creation_url.origin().is_same_origin(*origin))
-        || (file && (client->creation_url.scheme() != "file"sv || !origin->is_file_origin()))
+        || (!file && !client->environment.creation_url.origin().is_same_origin(*origin))
+        || (file
+            && (client->environment.creation_url.scheme() != "file"sv || !origin->is_file_origin()))
         || request->is_navigation_request() || request->mode() == Request::Mode::WebSocket
         || !request->method().is_one_of("GET"sv, "HEAD"sv)
         || request->header_list()->contains("Range"sv))
@@ -130,7 +131,7 @@ bool allows_navigation_request(Web::Fetch::Infrastructure::FetchParams const& pa
         && environment->target_browsing_context == Reserved::TargetBrowsingContext::TopLevel;
 }
 
-GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch_file_interception(
+RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch_file_interception(
     Web::Fetch::Infrastructure::FetchParams const& params)
 {
     using Request = Web::Fetch::Infrastructure::Request;
@@ -144,7 +145,7 @@ GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch_file_interception(
     return dispatch(params);
 }
 
-GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch(
+RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch(
     Web::Fetch::Infrastructure::FetchParams const& params)
 {
     using Pending = Web::Fetch::Fetching::PendingResponse;
@@ -185,9 +186,9 @@ GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch(
     }
 
     auto response = result.release_value();
-    GC::Root pending { response->pending() };
+    auto pending = response->pending();
     if (!provider->active)
         response->stop();
-    return *pending;
+    return pending;
 }
 }

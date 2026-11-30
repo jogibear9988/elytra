@@ -16,6 +16,8 @@
 #include <AK/WeakPtr.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Engine/InlineFetchExecutor.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/Runtime/TypedArray.h>
@@ -25,17 +27,15 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Engine/EngineCommand.h>
-#include <LibWeb/Fetch/Engine/FetchExecutor.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
-#include <LibWeb/Fetch/Fetching/FetchEngine.h>
 #include <LibWeb/Fetch/Fetching/FetchEventSink.h>
+#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
+#include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 
@@ -89,13 +89,35 @@ struct State : RefCounted<State> {
     size_t credit_returns { 0 };
 };
 
+// Inject the file transport at the point where the engine has admitted its fetch.
+// Keep the genuine engine records, deferred callbacks, and controller stop commands.
+class ProbeEngine final : public Engine::EngineCommandSink {
+public:
+    Engine::FetchEngineRecords records { make<Engine::FetchEngineRecords::Agent>() };
+
+private:
+    void attach_to_executor(Engine::FetchExecutor& executor) override
+    {
+        records.attach_to_executor(executor);
+    }
+
+    void handle_command(Engine::EngineCommand command) override
+    {
+        command.visit([&](Engine::Command::Abort const& abort) { records.stop(abort.fetch_id); },
+            [&](Engine::Command::Stop const& stop) { records.stop(stop.fetch_id); },
+            [&](Engine::Command::Terminate const& terminate) { records.stop(terminate.fetch_id); },
+            [](auto const&) { VERIFY_NOT_REACHED(); });
+    }
+};
+
 struct Fetch {
     GC::Root<Infra::FetchController> controller { Infra::FetchController::create(
         Web::HTML::surrounding_agent().fetch_controller_registry) };
     NonnullRefPtr<Infra::FetchParams> params;
     NonnullRefPtr<State> state { adopt_ref(*new State) };
     RefPtr<Receiver> receiver;
-    GC::Root<Web::Fetch::Fetching::PendingResponse> pending;
+    RefPtr<Web::Fetch::Fetching::PendingResponse> pending;
+    RefPtr<Engine::FetchExecutor> executor;
 
     explicit Fetch(bool head = false, u64 maximum_length = Protocols::file_size_limit,
         Web::DOM::Document* document = nullptr)
@@ -121,10 +143,9 @@ struct Fetch {
             maximum_length));
         pending = receiver->pending();
         state->receiver = receiver->make_weak_ptr();
-        receiver->when_loaded(GC::create_function(GC::Heap::the(), GC::captures(shared),
-            [](auto& shared, NonnullRefPtr<Infra::Response> response) {
-                shared->response = move(response);
-            }));
+        receiver->when_loaded([shared](NonnullRefPtr<Infra::Response> response) {
+            shared->response = move(response);
+        });
     }
 
     static NonnullRefPtr<Infra::FetchParams> make_params(
@@ -144,37 +165,28 @@ struct Fetch {
 
         auto algorithms = Infra::FetchAlgorithms::create(
             Infra::FetchAlgorithms::Input { Engine::BodyIntent::DeliverStreamToConsumerAgent });
-        return Infra::FetchParams::create(controller, request, algorithms,
-            Infra::FetchTimingInfo::create(), Web::current_loader_config());
+        return controller.create_fetch_params(
+            request, algorithms, Infra::FetchTimingInfo::create(), Web::current_loader_config());
     }
 
     void start_engine_record()
     {
-        // Use the same agent/executor/registry path as main_fetch. The real SDK
-        // engine creates the record; this probe never constructs one or writes
-        // an invented transport slot into FetchParams.
         auto& agent = Web::HTML::surrounding_agent();
         VERIFY(agent.fetch_executor);
-        auto steps = GC::create_function<void(NonnullRefPtr<Engine::FetchEngineRecord>)>(
-            GC::Heap::the(), GC::captures(params, controller),
-            [](auto& params, auto& controller, NonnullRefPtr<Engine::FetchEngineRecord> record) {
-                (void)controller;
-                params->set_engine_record(move(record));
-            });
-        auto id = agent.fetch_controller_registry.defer_main_fetch_steps(steps);
-        controller->set_started_fetch(id, *agent.fetch_executor);
-        auto input = params->start_fetch_input(
-            id, make<Web::Fetch::Fetching::FetchEventSink>(*controller));
-        agent.fetch_executor->post(Engine::Command::StartFetch { move(input) });
-        auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(3), [] { });
-        timeout->start();
-        Web::HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(),
-            GC::captures(params, timeout->make_weak_ptr<Core::Timer>()),
-            [](auto& params, auto& timeout) {
-                return params->engine_record() || !timeout || !timeout->is_active();
-            }));
-        timeout->stop();
-        VERIFY(params->engine_record());
+        auto engine = make<ProbeEngine>();
+        auto& records = engine->records;
+        executor = Engine::InlineFetchExecutor::create(
+            { .event_loop = Core::EventLoop::current_weak(),
+                .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+                .preflight_cache = agent.fetch_executor->preflight_cache() },
+            move(engine));
+
+        auto id = Engine::FetchEngineRecords::next_fetch_id();
+        agent.fetch_controller_registry.root_fetch(id, *controller);
+        controller->set_started_fetch(id, *executor);
+        auto record = records.start(id, make<Web::Fetch::Fetching::FetchEventSink>(*controller),
+            agent.network_activity_observers);
+        params->set_engine_record(record.release_nonnull());
     }
 
     ErrorOr<void> send(Kind kind, u64 offset, ReadonlyBytes bytes = {})
@@ -194,6 +206,8 @@ struct Fetch {
     {
         if (receiver)
             receiver->stop();
+        params->engine_record()->main_fetch_cannot_hand_over();
+        executor->shutdown();
     }
 };
 
@@ -233,7 +247,7 @@ GC::Ref<Infra::Body> body(JS::Realm& realm, Fetch& fetch)
     VERIFY(fetch.state->response && fetch.state->response->body().has_value());
     auto channel
         = fetch.state->response->body()->bytes().get<NonnullRefPtr<Engine::FetchByteChannel>>();
-    return Web::Fetch::Fetching::create_body_from_channel(realm, *fetch.controller, channel);
+    return Web::Fetch::Fetching::create_body_from_channel(realm, fetch.controller.ptr(), channel);
 }
 
 ErrorOr<void> retained_headers(JS::Realm& realm, Web::DOM::Document& document)

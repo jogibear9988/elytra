@@ -1,8 +1,9 @@
 # Native LibWeb protocol response adapter
 
 Response consumes the bounded native file frames and builds actual LibWeb pending
-responses/body channels. It owns the fetch controller/params until a terminal
-path, uses a weak transport proxy, and forwards native credit/cancel notifications.
+responses and body channels. It holds the engine's Fetch load until a
+terminal path, uses a weak transport proxy, and forwards native credit and
+cancellation notifications.
 Dispatch adds a native-only scoped provider slot to the owned scheme-fetch seam.
 It defaults to empty; product/diagnostic helpers install no provider. Only registered
 standard schemes, same-origin top-level Window requests and GET/HEAD are admitted;
@@ -11,9 +12,10 @@ native handler and one-shot intent; it stays denied for existing document provid
 Upstream fetch policy still runs.
 No JavaScript registration capability or public protocol handler is installed here.
 
-The class compiles inside LibWeb because upstream PendingResponse is intentionally
-not exported. The header declares an owned native API; this is not a new Electron
-module. LibWeb links only firefly-protocol-file-codec, not the file/request owner.
+The adapter runs on the owning LibWeb agent, where it can check the
+native controller and document. LibFetch owns the pending response and
+body channel. The adapter links the file codec, and the browser process
+owns native file requests.
 
 ```sh
 cmake --build build/renderer --target check-firefly-protocol-fetch --parallel 3

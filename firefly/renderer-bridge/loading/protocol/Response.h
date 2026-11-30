@@ -4,10 +4,11 @@
 #include <AK/Function.h>
 #include <AK/ThreadID.h>
 #include <AK/Weakable.h>
-#include <LibGC/Root.h>
-#include <LibWeb/Fetch/Engine/FetchBodyDeliveryGate.h>
-#include <LibWeb/Fetch/Fetching/PendingResponse.h>
-#include <LibWeb/Fetch/Infrastructure/FetchParams.h>
+#include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
+#include <LibFetch/Fetch/Engine/FetchEngineRecord.h>
+#include <LibFetch/Fetch/Fetching/PendingResponse.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibWeb/Export.h>
 
 namespace Firefly::ProtocolFetch {
 class WEB_API Response final : public RefCounted<Response>, public Weakable<Response> {
@@ -25,8 +26,8 @@ public:
 
     ~Response();
 
-    // Obtain/root this before receiving any frames. Terminal paths release our VM roots.
-    GC::Ref<Web::Fetch::Fetching::PendingResponse> pending() const;
+    // Retain the pending response before receiving frames. Terminal paths release our reference.
+    NonnullRefPtr<Web::Fetch::Fetching::PendingResponse> pending() const;
 
     void when_loaded(Web::Fetch::Fetching::PendingResponse::Callback);
 
@@ -67,14 +68,15 @@ private:
 
     void fail();
 
-    void release_vm_state();
+    void release_fetch_state();
 
     void resume(u64);
 
     void pause();
 
-    GC::Root<Web::Fetch::Fetching::PendingResponse> m_pending;
+    RefPtr<Web::Fetch::Fetching::PendingResponse> m_pending;
     RefPtr<Web::Fetch::Infrastructure::FetchParams const> m_params;
+    RefPtr<Web::Fetch::Engine::FetchLoad> m_load;
     NonnullRefPtr<Web::Fetch::Engine::FetchBodyDeliveryGate> m_gate;
     RefPtr<Web::Fetch::Engine::FetchByteChannel> m_channel;
     WeakPtr<Web::Fetch::Infrastructure::Response> m_response;

@@ -13,13 +13,13 @@
 #include <AK/Time.h>
 #include <AK/Utf8View.h>
 #include <LibCore/EventLoop.h>
-#include <LibGC/Function.h>
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -53,9 +53,9 @@ namespace {
         Stage stage;
         RefPtr<Params const> params;
         GC::Root<Web::DOM::Document> document;
-        GC::Root<Pending> pending;
-        GC::Root<Before> before;
-        GC::Root<Head> head;
+        RefPtr<Pending> pending;
+        Before before;
+        Head head;
         RefPtr<Response> response;
         JsonObject original_headers;
         MonotonicTime deadline { MonotonicTime::now() + AK::Duration::from_seconds(30) };
@@ -87,7 +87,7 @@ namespace {
         bool pumping {};
         bool draining {};
         bool sweeping {};
-        std::vector<Controller*> cancelling;
+        Vector<Web::Fetch::Infrastructure::FetchControllerToken> cancelling;
     };
 
     State& state()
@@ -137,7 +137,7 @@ namespace {
         }
 
         for (auto const& logical : state().logical)
-            if (logical.controller.ptr() == params.controller())
+            if (logical.controller && logical.controller->token() == params.controller_token())
                 return logical.document.ptr();
         return nullptr;
     }
@@ -276,25 +276,22 @@ namespace {
             if (job->pending)
                 job->pending->resolve(error);
             else if (job->head)
-                job->head->function()(move(error));
+                job->head(move(error));
             return;
         }
 
         if (job->before) {
-            auto next = job->before->function()();
-            auto pending = job->pending;
-            next->when_loaded(GC::create_function(GC::Heap::the(), GC::captures(pending),
-                [](auto& pending, NonnullRefPtr<Response> response) {
-                    pending->resolve(move(response));
-                }));
+            auto next = job->before();
+            next->when_loaded([pending = job->pending.release_nonnull()](
+                                  auto response) { pending->resolve(move(response)); });
         } else if (job->head)
-            job->head->function()(job->response.release_nonnull());
+            job->head(job->response.release_nonnull());
     }
 
     Optional<u32> logical_id(Params const& params, Web::DOM::Document& document)
     {
         for (auto const& record : state().logical)
-            if (record.controller.ptr() == params.controller())
+            if (record.controller && record.controller->token() == params.controller_token())
                 return record.id;
         sweep();
         if (state().logical.size() >= WebRequest::logical_request_limit
@@ -306,7 +303,9 @@ namespace {
         }
 
         auto id = ++state().next_logical;
-        state().logical.push_back({ id, GC::Weak { *params.controller() }, GC::Weak { document } });
+        state().logical.push_back(
+            { id, GC::Weak { *Web::Fetch::Fetching::fetch_controller_of(params) },
+                GC::Weak { document } });
         WebRequest::logical_retention_diagnostic(
             WebRequest::LogicalLimitStage::Gate, state().logical.size());
         return id;
@@ -592,20 +591,21 @@ void shutdown()
     state().draining = false;
 }
 
-GC::Ref<Pending> before(JS::Realm& realm, Params const& params, GC::Ref<Before> continuation)
+NonnullRefPtr<Pending> before(Params const& params, Before continuation)
 {
     auto selected = policy();
     if (!selected.before && !selected.headers)
-        return continuation->function()();
+        return continuation();
     if (!state().owner.is_current_thread())
-        return WorkersFetch::before(realm, params, continuation);
+        return WorkersFetch::before(params, move(continuation));
     auto doc = source(params);
     if (!doc && params.request()->is_navigation_request()) {
         auto const* id = params.request()
                              ->traversable_for_user_prompts()
                              .get_pointer<Web::HTML::CrossProcessId>();
         if (id) {
-            auto& page = Web::Bindings::principal_host_defined_page(realm);
+            auto& page = Web::Bindings::principal_host_defined_page(
+                Web::Fetch::Fetching::fetch_controller_of(params)->realm());
             auto local = as_if<Web::HTML::LocalNavigable>(page.navigable_with_id(*id).ptr());
             if (local && local->is_top_level_traversable() && local->active_document()
                 && params.request()->replaces_client_id()
@@ -633,13 +633,13 @@ GC::Ref<Pending> before(JS::Realm& realm, Params const& params, GC::Ref<Before> 
         return Pending::create(
             params, Response::network_error("webRequest logical request budget exceeded"_string));
     if (!selected.before)
-        return continuation->function()();
+        return continuation();
     auto job = std::make_shared<Job>();
     job->epoch = selected.epoch;
     job->stage = Stage::Before;
     job->params = params;
     job->document = doc;
-    job->before = continuation;
+    job->before = move(continuation);
     job->pending = Pending::create(params);
     auto pending = job->pending;
     if (!submit(job)) {
@@ -647,15 +647,15 @@ GC::Ref<Pending> before(JS::Realm& realm, Params const& params, GC::Ref<Before> 
         settle(job, {});
     }
 
-    return *pending;
+    return pending.release_nonnull();
 }
 
-bool headers(Params const& params, NonnullRefPtr<Response> response, GC::Ref<Head> continuation)
+bool headers(Params const& params, NonnullRefPtr<Response> response, Head continuation)
 {
     if (!policy().headers || response->is_network_error())
         return false;
     if (!state().owner.is_current_thread())
-        return WorkersFetch::headers(params, move(response), continuation);
+        return WorkersFetch::headers(params, move(response), move(continuation));
 
     auto doc = source(params);
     auto job = std::make_shared<Job>();
@@ -664,7 +664,7 @@ bool headers(Params const& params, NonnullRefPtr<Response> response, GC::Ref<Hea
     job->params = params;
     job->document = doc;
     job->response = move(response);
-    job->head = continuation;
+    job->head = move(continuation);
     if (!doc || !doc->is_fully_active() || !submit(job)) {
         state().jobs.push_back(job);
         settle(job, {});
@@ -739,7 +739,7 @@ void finish(Params const& params)
     }
 
     for (auto it = state().logical.begin(); it != state().logical.end();) {
-        if (it->controller.ptr() == params.controller()) {
+        if (it->controller && it->controller->token() == params.controller_token()) {
             auto id = it->id;
             it = state().logical.erase(it);
             if (state().finish)
@@ -756,15 +756,14 @@ void cancel(Params const& params)
         return;
     }
 
-    auto* controller = params.controller().ptr();
-    if (std::find(state().cancelling.begin(), state().cancelling.end(), controller)
-        != state().cancelling.end())
+    auto token = params.controller_token();
+    if (state().cancelling.contains_slow(token))
         return;
-    state().cancelling.push_back(controller);
-    ScopeGuard done([] { state().cancelling.pop_back(); });
+    state().cancelling.append(token);
+    ScopeGuard done([] { state().cancelling.take_last(); });
     auto jobs = state().jobs;
     for (auto& job : jobs)
-        if (job->params && job->params->controller().ptr() == controller) {
+        if (job->params && job->params->controller_token() == token) {
             if (state().cancel && job->request)
                 state().cancel(job->request);
             settle(job, {});

@@ -18546,6 +18546,24 @@ File System Access fixtures passed with the large-OPFS changes at
 `3e0836df`. The newer November 30 candidate still needs the split
 Fetch adapter before it can run the updated browser fixture.
 
+## Port native Fetch continuations and response lifetime to LibFetch
+
+The protocol transport and request policy queues now use the split
+engine's reference-counted pending responses and native callbacks.
+The owning LibWeb agent resolves controllers by their upstream tokens.
+The worker queue retains the token for its logical request and keeps GC
+objects on their agent. A custom-protocol response holds an engine load
+until completion or cancellation, updates readable body sizes before
+signalling the agent, and releases the load on every terminal path.
+
+The six protocol, worker, and request-policy translation units compiled
+against the November 30 candidate headers. The response, dispatch,
+channel, and navigation probe sources also compiled. The isolated
+response probe now uses real LibFetch records, an inline executor, and
+native stop commands. Running the probes requires the linked candidate.
+The configure gate remains in place until the engine and agent
+composition invokes these callbacks for real requests.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

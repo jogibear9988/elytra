@@ -9,12 +9,11 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/StringBuilder.h>
 #include <AK/Utf8View.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibGC/Root.h>
-#include <LibGC/Weak.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <atomic>
 #include <map>
@@ -28,9 +27,9 @@ namespace {
         u32 key {}, epoch {};
         Stage stage {};
         RefPtr<Params const> params;
-        GC::Root<Pending> pending;
-        GC::Root<WebRequestGate::Before> before;
-        GC::Root<WebRequestGate::Head> head;
+        RefPtr<Pending> pending;
+        WebRequestGate::Before before;
+        WebRequestGate::Head head;
         RefPtr<Response> response;
         RefPtr<ProtocolFetch::Response> protocol;
         JsonObject original_headers;
@@ -39,7 +38,7 @@ namespace {
 
     struct Logical {
         u32 key;
-        GC::Weak<Web::Fetch::Infrastructure::FetchController> controller;
+        Web::Fetch::Infrastructure::FetchControllerToken controller;
     };
 
     struct State {
@@ -82,12 +81,12 @@ namespace {
         if (!worker_state() || !worker_state()->scope || worker_state()->scope->revoked())
             return {};
         for (auto const& item : worker_state()->logical)
-            if (item.controller.ptr() == params.controller())
+            if (item.controller == params.controller_token())
                 return item.key;
         if (worker_state()->logical.size() >= 8192 || worker_state()->next == 2147483647)
             return {};
         auto id = ++worker_state()->next;
-        worker_state()->logical.append({ id, GC::Weak { *params.controller() } });
+        worker_state()->logical.append({ id, params.controller_token() });
         return id;
     }
 
@@ -121,7 +120,7 @@ namespace {
         if (job.pending && !job.pending->is_resolved())
             job.pending->resolve(error);
         else if (job.head)
-            job.head->function()(move(error));
+            job.head(move(error));
     }
 
     bool apply(Job& job, Optional<JsonObject> const& decision)
@@ -186,16 +185,13 @@ namespace {
         retained_jobs.fetch_sub(1);
         worker_state()->jobs.erase(found);
         if (job.before) {
-            auto pending = job.pending;
-            job.before->function()()->when_loaded(GC::create_function(GC::Heap::the(),
-                GC::captures(pending), [](auto& pending, NonnullRefPtr<Response> response) {
-                    pending->resolve(move(response));
-                }));
+            job.before()->when_loaded([pending = job.pending.release_nonnull()](
+                                          auto response) { pending->resolve(move(response)); });
         } else
-            job.head->function()(job.response.release_nonnull());
+            job.head(job.response.release_nonnull());
     }
 
-    bool queue_policy(Job job)
+    bool queue_policy(Job& job)
     {
         auto key = logical_key(*job.params);
         auto data = WebRequestGate::describe(*job.params, job.response);
@@ -277,15 +273,14 @@ void leave()
     worker_state() = nullptr;
 }
 
-GC::Ref<Pending> before(
-    JS::Realm&, Params const& params, GC::Ref<WebRequestGate::Before> continuation)
+NonnullRefPtr<Pending> before(Params const& params, WebRequestGate::Before continuation)
 {
     // Chromium selects the Blob loader separately for a dedicated worker's main
     // script. Preserve SDK Blob-store/origin/MIME checks; no network policy is bypassed.
     if (params.request()->current_url().scheme() == "blob"sv
         && params.request()->destination()
             == Web::Fetch::Infrastructure::Request::Destination::Worker)
-        return continuation->function()();
+        return continuation();
     auto pending = Pending::create(params);
     if (!worker_state() || !worker_state()->scope || worker_state()->scope->revoked()) {
         pending->resolve(Response::network_error("No admitted worker fetch scope"_string));
@@ -298,29 +293,28 @@ GC::Ref<Pending> before(
     }
 
     if (!WebRequestGate::policy().before)
-        return continuation->function()();
+        return continuation();
     Job job;
     job.params = params;
     job.pending = pending;
-    job.before = continuation;
+    job.before = move(continuation);
     job.stage = Stage::Before;
-    if (!queue_policy(move(job)))
+    if (!queue_policy(job))
         pending->resolve(Response::network_error("Worker policy queue exhausted"_string));
     return pending;
 }
 
-bool headers(
-    Params const& params, NonnullRefPtr<Response> response, GC::Ref<WebRequestGate::Head> head)
+bool headers(Params const& params, NonnullRefPtr<Response> response, WebRequestGate::Head head)
 {
     Job job;
     job.params = params;
     job.response = response;
-    job.head = head;
+    job.head = move(head);
     job.stage = Stage::Headers;
-    if (!queue_policy(move(job))) {
+    if (!queue_policy(job)) {
         response->release_request_transfer_lease();
         params.stop_body_transport();
-        head->function()(Response::network_error("Worker header policy queue exhausted"_string));
+        job.head(Response::network_error("Worker header policy queue exhausted"_string));
     }
 
     return true;
@@ -331,7 +325,7 @@ void finish(Params const& params)
     if (!worker_state())
         return;
     for (size_t i = 0; i < worker_state()->logical.size(); ++i)
-        if (worker_state()->logical[i].controller.ptr() == params.controller()) {
+        if (worker_state()->logical[i].controller == params.controller_token()) {
             auto key = worker_state()->logical[i].key;
             auto scope = worker_state()->scope;
             worker_state()->logical.remove(i);
@@ -348,14 +342,14 @@ void cancel(Params const& params)
         return;
     Vector<u32> ids;
     for (auto const& [id, job] : worker_state()->jobs)
-        if (job.params->controller() == params.controller())
+        if (job.params->controller_token() == params.controller_token())
             ids.append(id);
     for (auto id : ids)
         reject(id);
     finish(params);
 }
 
-GC::Ref<Pending> dispatch(Params const& params)
+NonnullRefPtr<Pending> dispatch(Params const& params)
 {
     auto pending = Pending::create(params);
     auto key = logical_key(params);
@@ -488,11 +482,8 @@ GC::Ref<Pending> dispatch(Params const& params)
                 }
 
                 job.protocol = response.release_value();
-                auto pending = job.pending;
-                job.protocol->when_loaded(GC::create_function(GC::Heap::the(),
-                    GC::captures(pending), [](auto& pending, NonnullRefPtr<Response> response) {
-                        pending->resolve(move(response));
-                    }));
+                job.protocol->when_loaded(
+                    [pending = job.pending](auto response) { pending->resolve(move(response)); });
             })) {
             auto found = owner_relays().find(route);
             if (found != owner_relays().end()) {

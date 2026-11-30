@@ -29,7 +29,7 @@ public:
 private:
     struct Provider;
     static thread_local NeverDestroyed<RefPtr<Provider>> s_current;
-    friend GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch(
+    friend RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch(
         Web::Fetch::Infrastructure::FetchParams const&);
 
     explicit Registration(NonnullRefPtr<Provider>);
@@ -40,11 +40,11 @@ private:
 // Programmatic CORS file requests otherwise fail before scheme_fetch. This native
 // interception consumes only authenticated file-owned requests and never grants
 // the upstream filesystem fallback a new destination or origin privilege.
-WEB_API GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch_file_interception(
+WEB_API RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch_file_interception(
     Web::Fetch::Infrastructure::FetchParams const&);
 
 // The owned scheme-fetch seam calls this after upstream cancellation checks.
 // Null preserves the upstream path. A provider denial returns a network error.
-GC::Ptr<Web::Fetch::Fetching::PendingResponse> dispatch(
+RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch(
     Web::Fetch::Infrastructure::FetchParams const&);
 }

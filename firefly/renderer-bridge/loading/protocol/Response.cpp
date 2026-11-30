@@ -6,13 +6,14 @@
 #include "native/protocol/files/FilePacket.h"
 #include "native/protocol/files/ResponseHead.h"
 #include <AK/WeakPtr.h>
-#include <LibGC/Function.h>
+#include <LibFetch/Fetch/Engine/EngineEvent.h>
+#include <LibFetch/Fetch/Fetching/Checks.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibWeb/Fetch/Engine/EngineEvent.h>
-#include <LibWeb/Fetch/Fetching/Checks.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/MIME.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
+#include <LibWeb/Fetch/Infrastructure/FetchController.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Firefly::ProtocolFetch {
@@ -54,7 +55,8 @@ ErrorOr<NonnullRefPtr<Response>> Response::create(Infrastructure::FetchParams co
     u64 epoch, u32 request, Callbacks callbacks, u64 maximum_length)
 {
     if (!epoch || !request || !callbacks.credit || !callbacks.cancel || params.is_canceled()
-        || !params.engine_record() || params.controller()->task_destination().has<Empty>()
+        || !params.engine_record()
+        || Web::Fetch::Fetching::fetch_controller_of(params)->task_destination().has<Empty>()
         || maximum_length > Protocols::file_size_limit)
         return Error::from_string_literal("Invalid or cancelled protocol fetch admission");
     auto callback_owner
@@ -64,7 +66,8 @@ ErrorOr<NonnullRefPtr<Response>> Response::create(Infrastructure::FetchParams co
     response->m_transport = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) Transport(*response)));
     // The agent's fetch executor creates this record before invoking the
     // protocol scheme hook. The record borrows the transport weakly, while the
-    // response owns its proxy and releases params/VM roots on every terminal path.
+    // response owns its proxy and releases Fetch references on every terminal path.
+    response->m_load = params.engine_record()->start_load();
     params.set_body_transport(*response->m_transport);
     return response;
 }
@@ -87,7 +90,7 @@ Response::~Response()
     fail();
 }
 
-GC::Ref<Web::Fetch::Fetching::PendingResponse> Response::pending() const
+NonnullRefPtr<Web::Fetch::Fetching::PendingResponse> Response::pending() const
 {
     VERIFY(m_pending);
     return *m_pending;
@@ -99,12 +102,14 @@ void Response::when_loaded(Web::Fetch::Fetching::PendingResponse::Callback callb
     m_pending->when_loaded(move(callback));
 }
 
-void Response::release_vm_state()
+void Response::release_fetch_state()
 {
     m_pending = nullptr;
     m_params = nullptr;
     m_response = nullptr;
     m_transport = nullptr;
+    if (auto load = exchange(m_load, nullptr))
+        load->end();
 }
 
 void Response::fail()
@@ -118,13 +123,17 @@ void Response::fail()
     m_gate->detach_transport();
     if (m_channel)
         (void)m_channel->error({ MUST(ByteBuffer::copy("Protocol resource failed"sv.bytes())) });
-    if (m_pending && !m_pending->is_resolved())
+    if (m_pending && !m_pending->is_resolved()) {
+        if (m_load)
+            m_load->did_give_response();
         m_pending->resolve(m_params->is_canceled()
                 ? Infrastructure::Response::appropriate_network_error(*m_params)
                 : Infrastructure::Response::network_error(
                       "Protocol resource request failed"_string));
+    }
+
     auto callbacks = exchange(m_callbacks, nullptr);
-    release_vm_state();
+    release_fetch_state();
     if (callbacks) {
         if (m_complete_received && callbacks->callbacks.completed)
             callbacks->callbacks.completed();
@@ -207,9 +216,10 @@ void Response::finish_head(NonnullRefPtr<Infrastructure::Response> response)
     }
 
     m_head_ready = true;
+    m_load->did_give_response();
     m_pending->resolve(response);
     // Resolving the head can reenter transport/cancellation. The owner remains
-    // protected, but its VM roots may already have been released.
+    // protected, but its Fetch references may already have been released.
     if (m_finished)
         return;
     if (m_complete_received) {
@@ -271,20 +281,20 @@ ErrorOr<void> Response::receive(ReadonlyBytes wire)
         response->url_list().append(m_params->request()->current_url());
         for (auto const& header : m_head->headers)
             response->header_list()->append(header);
-        auto weak = make_weak_ptr();
-        auto continuation = GC::create_function(GC::Heap::the(), GC::captures(weak),
-            [](auto& weak, NonnullRefPtr<Infrastructure::Response> accepted) {
-                auto owner = weak.strong_ref();
-                if (!owner || owner->m_finished)
-                    return;
-                if (accepted->is_network_error()) {
-                    owner->fail();
-                    return;
-                }
+        auto continuation
+            = [weak = make_weak_ptr()](NonnullRefPtr<Infrastructure::Response> accepted) {
+                  auto owner = weak.strong_ref();
+                  if (!owner || owner->m_finished)
+                      return;
+                  if (accepted->is_network_error()) {
+                      owner->fail();
+                      return;
+                  }
 
-                owner->finish_head(move(accepted));
-            });
-        if (!WebRequestGate::headers(*m_params, response, continuation))
+                  owner->finish_head(move(accepted));
+              };
+
+        if (!WebRequestGate::headers(*m_params, response, move(continuation)))
             finish_head(move(response));
 
         return {};
@@ -330,25 +340,23 @@ void Response::finish_complete()
     m_finished = true;
     m_gate->detach_transport();
     if (m_channel) {
-        // LibWeb assigns a delivery ID at body handover. As in the network
-        // pump, publish final sizes before closing the channel.
+        // Update the response before notifying the agent and closing the channel.
+        if (auto response = m_response.strong_ref())
+            response->set_body_sizes(m_received, m_received);
         if (auto delivery_id = m_channel->delivery_id(); delivery_id.has_value()) {
             auto* engine_record = m_params->engine_record();
             VERIFY(engine_record);
             engine_record->event_sink().handle_event(Engine::Event::EndOfBody {
                 .delivery_id = *delivery_id,
-                .final_sizes = { .encoded_body_size = m_received, .decoded_body_size = m_received },
                 .end_time = Web::HighResolutionTime::unsafe_shared_current_time(),
             });
-        } else if (auto response = m_response.strong_ref()) {
-            response->set_body_sizes(m_received, m_received);
         }
 
         (void)m_channel->close();
     }
 
     auto callbacks = exchange(m_callbacks, nullptr);
-    release_vm_state();
+    release_fetch_state();
     if (callbacks && callbacks->callbacks.completed)
         callbacks->callbacks.completed();
 }
