@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
     "CookieJar.cpp": (
-        "652761a988c31be4afc2a64e7e78dbc198cf89db8e21cbcf9f3581808879088a",
+        "25de3179901d40815f88ae0cf2adb23c07ae58a981743707f31fcab229c68246",
         (
             (
                 "        if (view.is_private() != m_is_private)",
@@ -17,7 +17,7 @@ SOURCES = {
         ),
     ),
     "NotificationManager.cpp": (
-        "feefa7231cb14725d3287b67e9a1ce9ecb496a6e1062f0a4a4378a3a98c88af7",
+        "af728982f21cda9d14de79b4cd2ef26b25e1ffc44883d8094e2f19634c7584d8",
         (
             (
                 "    // Same origin and same tag take the place",
@@ -39,7 +39,7 @@ SOURCES = {
         ),
     ),
     "WorkerAgentManager.cpp": (
-        "3a2aa0951357a6f243db01e4052f69b3db0ae25323f499c7a125d185b80fca0b",
+        "58eb107e737b02f9b9b90d5f51e3b6c61ceb1aa97b0844217dcb561969642ec9",
         (
             (
                 "    auto source_storage_key = obtain_a_storage_key_for_non_storage_purposes(source_settings);",

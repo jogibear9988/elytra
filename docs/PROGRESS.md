@@ -18168,6 +18168,22 @@ request adapters. Those adapters still need a port that preserves request
 admission and response ordering. The active production pin remains the
 preceding release until the candidate passes its compile and runtime gates.
 
+## Port titlebar CSS and session dispatch to the November 30 candidate
+
+The owned snapshot adapter uses upstream's retained Window for media
+queries. The Rust source composition routes the added CSS and DOM modules
+and preserves the upstream typed property-store ABI. Session dispatch
+continues to use the browser's session identity for cookies, notifications,
+and broadcast channels while retaining the candidate's changes to cookie
+expiry, notification activation, and worker startup.
+
+The Rust compiler driver selected the composed LibURL and LibWeb sources
+and both crates passed `cargo check`. The composed MediaList, CookieJar,
+NotificationManager and WorkerAgentManager translation units passed focused
+syntax checks with candidate-generated headers. Source fingerprint and
+reversal checks passed for both adapters. The complete renderer build and
+runtime gates still require the Fetch, permission and worker adapter ports.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

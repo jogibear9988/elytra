@@ -7,7 +7,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "vendor/ladybird/Libraries/LibWeb/CSS"
 PINS = {
-    "MediaList.cpp": "e129bdf8929a7d4acef0ead982733a4f608e06cb8580b626d7f26674495780d1",
+    "MediaList.cpp": "53c408a0b53cb749c484615c3628cd6d0edd5331a141f2284a9934d026e7125d",
     "RustMediaList.h": "cdac1ab997e587059621b598e69838d8ade31c917b06f233fabd8728e457b2de",
 }
 
@@ -43,9 +43,9 @@ def prepare(output):
                 "#include <renderer-helper/title-bar/Overlay.h>\n#include <LibWeb/CSS/MediaList.h>",
             ),
             (
-                "    for (size_t index = 0; index < m_values.size(); ++index)\n        m_values[index] = document.window()->query_media_feature(static_cast<MediaFeatureID>(index));",
+                "    for (size_t index = 0; index < m_values.size(); ++index)\n        m_values[index] = window->query_media_feature(static_cast<MediaFeatureID>(index));",
                 """    for (size_t index = 0; index < media_feature_count; ++index)
-        m_values[index] = document.window()->query_media_feature(static_cast<MediaFeatureID>(index));
+        m_values[index] = window->query_media_feature(static_cast<MediaFeatureID>(index));
 
     if (auto titlebar = Firefly::TitleBarOverlay::css_geometry(document); titlebar.has_value()) {
         for (auto length : *titlebar) {

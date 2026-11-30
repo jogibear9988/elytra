@@ -8,10 +8,10 @@ ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = Path(os.environ.get("FIREFLY_LADYBIRD_RUST_SOURCE", ROOT / "vendor/ladybird"))
 SOURCE = UPSTREAM / "Libraries/LibWeb/Rust/src"
 PINS = {
-    "lib.rs": "ad8a0fd5b5bd4a5896652ff302397e08ec07bf71850d7b7a7b491344a8f914a9",
-    "css/mod.rs": "91f0d31f1fec42804072e3206df3654348f53df9073832ba8e7cac8525cc674c",
-    "css/custom_properties.rs": "df7030ea1bb569889022f09d1d34cc368200d2954a008604186bfad7a176de80",
-    "css/parser/mod.rs": "0d7692324c7d61389613d058d86fe47c72a8738a23d25a92be42ccce4314bd06",
+    "lib.rs": "49050ab883f181825b019143d38946548c72cb68db31926fad46a8ad0bf2d33f",
+    "css/mod.rs": "fc867e15abae0f501894ec46022eb2cd358f400a85dbf20d0c09ac6f27dfe591",
+    "css/custom_properties.rs": "3ee538017a6283f2ecaa431f5d38c7a735adeef2c9651a008b2950cf96cd2004",
+    "css/parser/mod.rs": "76b62844d39e439abce5ad921b4632f213d5aeda7ea7dbc31b6a00bcf295c5c8",
     "css/parser/query_parser.rs": "39ea86deea73d10460e5c11edd6a37293677e80d9887e50697f807d645e89714",
 }
 MODULE = re.compile(r'^(?:#\[path = "([^"\n]+)"\]\n)?((?:pub(?:\([^)]*\))? )?mod (\w+);)$', re.M)
