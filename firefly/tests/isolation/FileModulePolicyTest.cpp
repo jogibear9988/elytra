@@ -3,7 +3,7 @@
 #include "loading/FileModules.h"
 #include <AK/ScopeGuard.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 
 ErrorOr<void> check_file_module_policy()
 {
@@ -18,11 +18,14 @@ ErrorOr<void> check_file_module_policy()
     auto client_origin = local.origin();
     auto client = ClientContext { .origin = client_origin,
         .site_for_cookies = client_origin,
-        .creation_url = local,
-        .top_level_creation_url = {},
-        .top_level_origin = {},
+        .environment = {
+            .creation_url = local,
+            .top_level_creation_url = {},
+            .top_level_origin = {},
+        },
         .global_kind = ClientContext::GlobalKind::Window,
         .navigable_id = {},
+        .top_level_traversable_id = {},
         .referrer_source = {},
         .content_blocker_source_url = local,
         .keepalive_quota_accountant = KeepaliveQuotaAccountant::create() };
@@ -66,11 +69,11 @@ ErrorOr<void> check_file_module_policy()
     if (Firefly::FileModules::allows(*request))
         return Error::from_string_literal("Worker client gained file module policy");
     client.global_kind = ClientContext::GlobalKind::Window;
-    client.creation_url = network;
+    client.environment.creation_url = network;
     snapshot();
     if (Firefly::FileModules::allows(*request))
         return Error::from_string_literal("Network-created client gained local modules");
-    client.creation_url = local;
+    client.environment.creation_url = local;
     client.origin = URL::Origin::create_opaque();
     snapshot();
     if (Firefly::FileModules::allows(*request))

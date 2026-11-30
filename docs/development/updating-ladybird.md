@@ -349,23 +349,24 @@ an internal native fixture alone does not accept that public path.
 
 ## File module seam
 
-Review tooling/prepare_file_module_hook.py and renderer-bridge/loading when changing
-Fetching.cpp. The guard checks the complete pinned fingerprint, the file-module
-condition and the scheme-fetch dispatch seam after upstream cancellation checks.
-It requires both seams exactly once and restores all original bytes after removing
-the owned additions; do not merely refresh the hash. Run check-firefly-protocol-fetch
-for actual JavaScript fetch/HEAD/abort and default-denial checks; verify the
-native provider remains absent in product helpers. Verify the native policy default
-is off outside the product helper, then run check-firefly-isolation and check-firefly.
-The latter runs actual external-module/MIME/CSP/file-security comparisons and the
-IPC fixtures with directly loaded ESM, without the earlier inline workaround.
+Review `tooling/prepare_file_module_hook.py` and the owned module predicate
+when changing LibFetch. The source check pins the complete engine translation
+unit. The predicate joins the same-origin response selection after upstream
+request policy and keeps scheme, destination, origin and client checks. The
+native policy defaults off outside the product helper. Run
+`check-firefly-isolation` and `check-firefly` for the native predicate and actual
+external modules, MIME, CSP, file security and IPC. Review the browser file-open
+authority separately, especially when upstream changes path or process grants.
 
 
 ## Custom-scheme CORS fetch seam
 
-The owned prepare_file_module_hook.py composition also recognizes opted-in native
-CORS schemes at main_fetch's scheme check, then dispatches the authorized file
-response at http_network_or_cache_fetch. It preserves upstream CORS checks,
+On the preceding engine pin, `tooling/prepare_fetch_transport.py` recognizes
+opted-in native CORS schemes at main_fetch's scheme check, then dispatches the
+authorized file response at http_network_or_cache_fetch. The November 30 engine
+splits LibWeb's agent from the Fetch transport. The transport composition still
+refuses that pin until the new dispatch and interception seams are wired. Preserve
+upstream CORS checks,
 response filtering and CSP. Review both exact seams and the whole-source fingerprint
 when updating Ladybird; retain reverse byte-preservation and ambiguous/missing-seam
 refusals. Never change vendor sources to make the seam fit. The owned Response
@@ -524,7 +525,7 @@ and actual device/backend acceptance remain separate requirements.
 
 ## Session request adapters
 
-Review Fetching.cpp compositions in prepare_file_module_hook.py, the private
+Review the transport composition in prepare_fetch_transport.py, the private
 FetchController cancellation composition in prepare_web_request_controller.py and
 WebSocket containment in prepare_web_request_websocket.py. Preserve exact pinned
 fingerprints, upstream byte reversal and missing/duplicate-seam rejection. The

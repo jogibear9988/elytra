@@ -160,7 +160,7 @@ that its fetched script is null. The original `webWorkerServiceImpl` creates an
 `application/javascript` Blob containing an `await import(...)` bootstrap; no
 Code-OSS worker omission or replacement is justified by this failure.
 
-The owned `prepare_file_module_hook.py` wraps Fetch's response selection with
+The owned transport composition wraps Fetch's response selection with
 `WebRequestGate::before`, including Blob fetches. Code-OSS installs a session
 `onBeforeRequest` listener. With that policy active, `Gate.cpp` rejects fetches
 from another agent thread before upstream Blob loading runs. This is the concrete

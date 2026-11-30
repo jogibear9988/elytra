@@ -3,9 +3,9 @@
  * Keep programmatic fetch, network origins, workers and non-script destinations
  * on their upstream paths. This supplies no new JS/native capability.
  */
-#include "loading/FileModules.h"
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
+#include "FileModules.h"
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <atomic>
 
 namespace Firefly::FileModules {
@@ -30,6 +30,6 @@ bool allows(Web::Fetch::Infrastructure::Request const& request)
     auto const& client = request.client_snapshot();
     return origin && origin->is_file_origin() && client
         && client->global_kind == Client::GlobalKind::Window
-        && client->creation_url.scheme() == "file"sv && client->origin.is_file_origin();
+        && client->environment.creation_url.scheme() == "file"sv && client->origin.is_file_origin();
 }
 }

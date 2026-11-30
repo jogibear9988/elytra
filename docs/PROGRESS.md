@@ -18271,6 +18271,24 @@ refusal without removal, and approval before actual removal. The existing
 picker, staged writer and storage partition checks passed in the same
 fixture. Linux and Windows runtime acceptance remain open.
 
+## Move local module admission to the November 30 Fetch engine
+
+The local module predicate is now owned by LibFetch and reads the upstream
+serialized client environment. It retains its disabled default, file origin,
+Window client, CORS mode and script destination requirements. The build
+replaces the exact LibFetch source with a reversible composition at the
+upstream file font admission branch. That keeps Fetch's normal request and
+scheme loading steps around the predicate.
+
+The source fingerprint, exact reversal and missing/duplicate seam checks
+passed. The composed LibFetch unit, native predicate, and existing policy
+test passed focused C++ compilation with the candidate headers. The
+protocol and request transport composition is separate and still rejects
+the split engine at configuration time. The candidate also changes upstream
+local file access from directory roots to process authority. Browser file
+open scope, linked runtime verification and the full renderer build remain
+part of the promotion gate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
