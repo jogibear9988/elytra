@@ -19566,6 +19566,21 @@ the framework signature, CLI revision, Launcher argument and cleanup
 checks without opening a window. End-to-end acceptance with the real
 Firefly bundle remains pending.
 
+## Run native file tests after the picker selects their directory
+
+The browser acceptance fixture now runs its optional native move,
+removal and large-file checks after the trusted picker sequence. The
+previous fixture tried to use the selected directory before the page
+requested it, so it stopped before testing those operations.
+
+The native session probe and the reordered browser fixture passed on
+the linked macOS ARM64 Ladybird `f5ebd838d` build. The browser run
+covers the window and dedicated-worker write and sync access paths,
+native pickers, permission changes, moves, removals and partition
+isolation. That executable predates the file-backed snapshot
+transport. The latest fixture's snapshot streaming checks still
+require the linked `676a261e5` candidate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -512,6 +512,146 @@ const operations = [
     await directory.removeEntry('directory-prompt-folder');
   },
 ];
+async function checkSelectedDirectory(directoryHandle, privateRoot) {
+  if (new URL(location.href).searchParams.has('check-native-removal')) {
+    const large = await directoryHandle.getFileHandle('prepare-large.txt', { create: true });
+    const initial = await large.createWritable();
+    await initial.write('original prefix');
+    const originalSize = 17 * 1024 * 1024;
+    await initial.write({ type: 'write', position: originalSize - 3, data: 'end' });
+    await initial.close();
+    const original = await large.getFile();
+    check(original instanceof File && original.size === originalSize
+      && original.name === 'prepare-large.txt' && original.type === 'text/plain',
+      'large file snapshot reports the captured metadata');
+    const copied = await large.createWritable({ keepExistingData: true });
+    await copied.seek('original prefix'.length);
+    await copied.write(' retained');
+    await copied.truncate('original prefix retained'.length);
+    await copied.close();
+    check(await (await large.getFile()).text() === 'original prefix retained',
+      'preparation preserves native originals larger than sixteen MiB');
+    await directoryHandle.removeEntry(large.name);
+    check(await original.slice(0, 'original prefix'.length).text() === 'original prefix'
+      && await original.slice(-3).text() === 'end',
+      'large file stays readable after the source is replaced and removed');
+    const view = original.slice(0, original.size - 1);
+    check(view.size === original.size - 1, 'a slice keeps the requested range');
+    const reader = view.stream().getReader();
+    const firstChunk = await reader.read();
+    check(!firstChunk.done && firstChunk.value.byteLength <= 256 * 1024
+      && new TextDecoder().decode(firstChunk.value.subarray(0, 'original prefix'.length)) === 'original prefix',
+      'file-backed stream reads a bounded chunk from the retained snapshot');
+    await reader.cancel();
+    const byob = original.stream().getReader({ mode: 'byob' });
+    const firstBytes = await byob.read(new Uint8Array('original prefix'.length));
+    check(!firstBytes.done && new TextDecoder().decode(firstBytes.value) === 'original prefix',
+      'file-backed stream supports BYOB requests');
+    await byob.cancel();
+
+    const mirror = await directoryHandle.getFileHandle('snapshot-copy.txt', { create: true });
+    const mirrorWriter = await mirror.createWritable();
+    await mirrorWriter.write({ type: 'write', position: 2, data: original });
+    await mirrorWriter.close();
+    const mirrorSnapshot = await mirror.getFile();
+    check(mirrorSnapshot.size === originalSize + 2
+      && (await mirrorSnapshot.slice(0, 2).bytes()).every(byte => byte === 0)
+      && await mirrorSnapshot.slice(2, 2 + 'original prefix'.length).text() === 'original prefix'
+      && await mirrorSnapshot.slice(-3).text() === 'end',
+      'a positioned Blob write retains both ends of a large file-backed snapshot');
+    await directoryHandle.removeEntry(mirror.name);
+
+    const directory = await directoryHandle.getDirectoryHandle('native-remove-directory', { create: true });
+    const target = await directory.getFileHandle('remove.txt', { create: true });
+    const alias = await directory.getFileHandle('remove.txt');
+    const neighbor = await directory.getFileHandle('neighbor.txt', { create: true });
+    const writer = await target.createWritable();
+    let locked;
+    try {
+      await target.remove();
+    } catch (error) {
+      locked = error.name === 'NoModificationAllowedError';
+    } finally {
+      await writer.abort();
+    }
+    check(locked, 'native removal respects an active writable stream');
+
+    await target.remove();
+    let aliasMissing;
+    try {
+      await alias.getFile();
+    } catch (error) {
+      aliasMissing = error.name === 'NotFoundError';
+    }
+    check(aliasMissing && (await neighbor.getFile()).name === 'neighbor.txt',
+      'direct removal retires aliases and preserves siblings');
+    await directory.remove({ recursive: true });
+    let directoryMissing;
+    try {
+      await directoryHandle.getDirectoryHandle(directory.name);
+    } catch (error) {
+      directoryMissing = error.name === 'NotFoundError';
+    }
+    check(directoryMissing, 'direct recursive removal unlinks a picked directory');
+
+    for (const root of [directoryHandle, privateRoot]) {
+      const tree = await root.getDirectoryHandle('named-remove-tree', { create: true });
+      const file = await tree.getFileHandle('locked.txt', { create: true });
+      await tree.getFileHandle('neighbor.txt', { create: true });
+      const staged = await file.createWritable();
+      try {
+        for (const remove of [
+          () => tree.removeEntry(file.name),
+          () => root.removeEntry(tree.name, { recursive: true }),
+        ]) {
+          let refused;
+          try {
+            await remove();
+          } catch (error) {
+            refused = error.name === 'NoModificationAllowedError';
+          }
+          check(refused, 'removeEntry honors active writer locks');
+        }
+        check((await tree.getFileHandle('neighbor.txt')).name === 'neighbor.txt',
+          'a refused recursive removeEntry preserves neighboring files');
+      } finally {
+        await staged.abort();
+      }
+      await tree.removeEntry(file.name);
+      let fileMissing;
+      try {
+        await file.getFile();
+      } catch (error) {
+        fileMissing = error.name === 'NotFoundError';
+      }
+      check(fileMissing, 'removeEntry invalidates the removed file handle');
+      await root.removeEntry(tree.name, { recursive: true });
+    }
+  }
+
+  if (new URL(location.href).searchParams.has('check-native-move')) {
+    const file = await directoryHandle.getFileHandle('native-move-source.txt', { create: true });
+    const destination = await directoryHandle.getDirectoryHandle('native-move-destination', { create: true });
+    const writer = await file.createWritable();
+    await writer.write('picked file contents');
+    await writer.close();
+    await file.move(destination);
+    check((await destination.resolve(file)).join('/') === 'native-move-source.txt', 'picked move updates location');
+    await file.move('native-renamed.txt');
+    const renamed = await destination.getFileHandle('native-renamed.txt');
+    check(file.name === renamed.name && await file.isSameEntry(renamed), 'picked move updates the live file handle');
+    check(await (await renamed.getFile()).text() === 'picked file contents', 'picked move preserves bytes');
+    const destinationParent = await directoryHandle.getDirectoryHandle('native-moved-directories', { create: true });
+    await destination.move(destinationParent, 'relocated');
+    check(destination.name === 'relocated', 'picked directory move updates the handle name');
+    const nested = await destination.getFileHandle('native-renamed.txt');
+    check(await (await nested.getFile()).text() === 'picked file contents', 'picked directory move preserves descendants');
+    check((await destinationParent.resolve(nested)).join('/') === 'relocated/native-renamed.txt',
+      'resolve uses the new directory location');
+    await directoryHandle.removeEntry(destinationParent.name, { recursive: true });
+  }
+}
+
 let step = 0;
 try {
   check(isSecureContext, 'secure fixture origin');
@@ -619,144 +759,6 @@ try {
     const remaining = [];
     for await (const name of privateRoot.keys()) remaining.push(name);
     check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
-  }
-
-  if (new URL(location.href).searchParams.has('check-native-removal')) {
-    const large = await selectedDirectory.getFileHandle('prepare-large.txt', { create: true });
-    const initial = await large.createWritable();
-    await initial.write('original prefix');
-    const originalSize = 17 * 1024 * 1024;
-    await initial.write({ type: 'write', position: originalSize - 3, data: 'end' });
-    await initial.close();
-    const original = await large.getFile();
-    check(original instanceof File && original.size === originalSize
-      && original.name === 'prepare-large.txt' && original.type === 'text/plain',
-      'large file snapshot reports the captured metadata');
-    const copied = await large.createWritable({ keepExistingData: true });
-    await copied.seek('original prefix'.length);
-    await copied.write(' retained');
-    await copied.truncate('original prefix retained'.length);
-    await copied.close();
-    check(await (await large.getFile()).text() === 'original prefix retained',
-      'preparation preserves native originals larger than sixteen MiB');
-    await selectedDirectory.removeEntry(large.name);
-    check(await original.slice(0, 'original prefix'.length).text() === 'original prefix'
-      && await original.slice(-3).text() === 'end',
-      'large file stays readable after the source is replaced and removed');
-    const view = original.slice(0, original.size - 1);
-    check(view.size === original.size - 1, 'a slice keeps the requested range');
-    const reader = view.stream().getReader();
-    const firstChunk = await reader.read();
-    check(!firstChunk.done && firstChunk.value.byteLength <= 256 * 1024
-      && new TextDecoder().decode(firstChunk.value.subarray(0, 'original prefix'.length)) === 'original prefix',
-      'file-backed stream reads a bounded chunk from the retained snapshot');
-    await reader.cancel();
-    const byob = original.stream().getReader({ mode: 'byob' });
-    const firstBytes = await byob.read(new Uint8Array('original prefix'.length));
-    check(!firstBytes.done && new TextDecoder().decode(firstBytes.value) === 'original prefix',
-      'file-backed stream supports BYOB requests');
-    await byob.cancel();
-
-    const mirror = await selectedDirectory.getFileHandle('snapshot-copy.txt', { create: true });
-    const mirrorWriter = await mirror.createWritable();
-    await mirrorWriter.write({ type: 'write', position: 2, data: original });
-    await mirrorWriter.close();
-    const mirrorSnapshot = await mirror.getFile();
-    check(mirrorSnapshot.size === originalSize + 2
-      && (await mirrorSnapshot.slice(0, 2).bytes()).every(byte => byte === 0)
-      && await mirrorSnapshot.slice(2, 2 + 'original prefix'.length).text() === 'original prefix'
-      && await mirrorSnapshot.slice(-3).text() === 'end',
-      'a positioned Blob write retains both ends of a large file-backed snapshot');
-    await selectedDirectory.removeEntry(mirror.name);
-
-    const directory = await selectedDirectory.getDirectoryHandle('native-remove-directory', { create: true });
-    const target = await directory.getFileHandle('remove.txt', { create: true });
-    const alias = await directory.getFileHandle('remove.txt');
-    const neighbor = await directory.getFileHandle('neighbor.txt', { create: true });
-    const writer = await target.createWritable();
-    let locked;
-    try {
-      await target.remove();
-    } catch (error) {
-      locked = error.name === 'NoModificationAllowedError';
-    } finally {
-      await writer.abort();
-    }
-    check(locked, 'native removal respects an active writable stream');
-
-    await target.remove();
-    let aliasMissing;
-    try {
-      await alias.getFile();
-    } catch (error) {
-      aliasMissing = error.name === 'NotFoundError';
-    }
-    check(aliasMissing && (await neighbor.getFile()).name === 'neighbor.txt',
-      'direct removal retires aliases and preserves siblings');
-    await directory.remove({ recursive: true });
-    let directoryMissing;
-    try {
-      await selectedDirectory.getDirectoryHandle(directory.name);
-    } catch (error) {
-      directoryMissing = error.name === 'NotFoundError';
-    }
-    check(directoryMissing, 'direct recursive removal unlinks a picked directory');
-
-    for (const root of [selectedDirectory, privateRoot]) {
-      const tree = await root.getDirectoryHandle('named-remove-tree', { create: true });
-      const file = await tree.getFileHandle('locked.txt', { create: true });
-      await tree.getFileHandle('neighbor.txt', { create: true });
-      const staged = await file.createWritable();
-      try {
-        for (const remove of [
-          () => tree.removeEntry(file.name),
-          () => root.removeEntry(tree.name, { recursive: true }),
-        ]) {
-          let refused;
-          try {
-            await remove();
-          } catch (error) {
-            refused = error.name === 'NoModificationAllowedError';
-          }
-          check(refused, 'removeEntry honors active writer locks');
-        }
-        check((await tree.getFileHandle('neighbor.txt')).name === 'neighbor.txt',
-          'a refused recursive removeEntry preserves neighboring files');
-      } finally {
-        await staged.abort();
-      }
-      await tree.removeEntry(file.name);
-      let fileMissing;
-      try {
-        await file.getFile();
-      } catch (error) {
-        fileMissing = error.name === 'NotFoundError';
-      }
-      check(fileMissing, 'removeEntry invalidates the removed file handle');
-      await root.removeEntry(tree.name, { recursive: true });
-    }
-  }
-
-  if (new URL(location.href).searchParams.has('check-native-move')) {
-    const file = await selectedDirectory.getFileHandle('native-move-source.txt', { create: true });
-    const destination = await selectedDirectory.getDirectoryHandle('native-move-destination', { create: true });
-    const writer = await file.createWritable();
-    await writer.write('picked file contents');
-    await writer.close();
-    await file.move(destination);
-    check((await destination.resolve(file)).join('/') === 'native-move-source.txt', 'picked move updates location');
-    await file.move('native-renamed.txt');
-    const renamed = await destination.getFileHandle('native-renamed.txt');
-    check(file.name === renamed.name && await file.isSameEntry(renamed), 'picked move updates the live file handle');
-    check(await (await renamed.getFile()).text() === 'picked file contents', 'picked move preserves bytes');
-    const destinationParent = await selectedDirectory.getDirectoryHandle('native-moved-directories', { create: true });
-    await destination.move(destinationParent, 'relocated');
-    check(destination.name === 'relocated', 'picked directory move updates the handle name');
-    const nested = await destination.getFileHandle('native-renamed.txt');
-    check(await (await nested.getFile()).text() === 'picked file contents', 'picked directory move preserves descendants');
-    check((await destinationParent.resolve(nested)).join('/') === 'relocated/native-renamed.txt',
-      'resolve uses the new directory location');
-    await selectedDirectory.removeEntry(destinationParent.name, { recursive: true });
   }
 
   if (new URL(location.href).searchParams.has('check-private-move')) {
@@ -951,7 +953,12 @@ try {
     button.disabled = true;
     try {
       await operations[step++]();
-      document.title = step === operations.length ? 'PASS_FILE_ACCESS_IPC' : 'PICKER_READY_' + step;
+      if (step === operations.length) {
+        await checkSelectedDirectory(selectedDirectory, privateRoot);
+        document.title = 'PASS_FILE_ACCESS_IPC';
+      } else {
+        document.title = 'PICKER_READY_' + step;
+      }
       button.disabled = false;
     } catch (error) {
       document.title = 'FAIL: ' + error.name + ': ' + error.message;
