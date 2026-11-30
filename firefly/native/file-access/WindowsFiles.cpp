@@ -1,5 +1,5 @@
 /** Native opens anchored to Windows directory handles. The renderer only sees saved grants. */
-#include "WindowsRead.h"
+#include "WindowsFiles.h"
 #include <AK/CharacterTypes.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Utf16String.h>
@@ -7,12 +7,15 @@
 #include <errno.h>
 
 #include <AK/Windows.h>
+#include <aclapi.h>
 
 namespace Firefly::WindowsFileAccess {
 namespace {
     using Kind = FileAccessGrants::Kind;
     constexpr DWORD share_access = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     constexpr DWORD metadata_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+
+    enum class Access { Read, Traverse, Write, Save, Stage };
 
     Error win32_error(DWORD error)
     {
@@ -26,6 +29,14 @@ namespace {
         case ERROR_ACCESS_DENIED:
         case ERROR_SHARING_VIOLATION:
             return Error::from_errno(EACCES);
+        case ERROR_WRITE_PROTECT:
+            return Error::from_errno(EROFS);
+        case ERROR_DISK_FULL:
+        case ERROR_HANDLE_DISK_FULL:
+            return Error::from_errno(ENOSPC);
+        case ERROR_NOT_SUPPORTED:
+        case ERROR_INVALID_FUNCTION:
+            return Error::from_errno(ENOTSUP);
         case ERROR_INVALID_NAME:
         case ERROR_FILENAME_EXCED_RANGE:
             return Error::from_errno(EINVAL);
@@ -51,15 +62,21 @@ namespace {
             return Error::from_errno(EACCES);
         case STATUS_OBJECT_NAME_INVALID:
             return Error::from_errno(EINVAL);
+        case STATUS_OBJECT_NAME_COLLISION:
+            return Error::from_errno(EEXIST);
+        case STATUS_MEDIA_WRITE_PROTECTED:
+            return Error::from_errno(EROFS);
+        case STATUS_DISK_FULL:
+            return Error::from_errno(ENOSPC);
         default:
             return Error::from_errno(EIO);
         }
     }
 
-    bool valid_name(StringView name)
+    bool valid_name(StringView name, bool stage = false)
     {
         if (name.is_empty() || name.length() > 1020 || name.ends_with(' ') || name.ends_with('.')
-            || name.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive)
+            || name.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive) != stage
             || !Utf8View { name }.validate())
             return false;
 
@@ -77,9 +94,19 @@ namespace {
             && bytes[2] == '/';
     }
 
-    ErrorOr<NonnullOwnPtr<Core::File>> adopt(HANDLE handle, Kind kind)
+    ErrorOr<NonnullOwnPtr<Core::File>> adopt(HANDLE handle, Kind kind,
+        Core::File::OpenMode mode = Core::File::OpenMode::Read, bool discard_on_failure = false)
     {
-        ArmedScopeGuard close = [&] { CloseHandle(handle); };
+        ArmedScopeGuard close = [&] {
+            if (discard_on_failure) {
+                FILE_DISPOSITION_INFO disposition { TRUE };
+                (void)SetFileInformationByHandle(
+                    handle, FileDispositionInfo, &disposition, sizeof(disposition));
+            }
+
+            CloseHandle(handle);
+        };
+
         if (GetFileType(handle) != FILE_TYPE_DISK)
             return Error::from_errno(EACCES);
 
@@ -93,15 +120,15 @@ namespace {
         if (directory != (kind == Kind::Directory))
             return Error::from_errno(directory ? EISDIR : ENOTDIR);
 
-        auto file = TRY(Core::File::adopt_fd(AK::to_fd(handle), Core::File::OpenMode::Read));
+        auto file = TRY(Core::File::adopt_fd(AK::to_fd(handle), mode));
         close.disarm();
         return file;
     }
 
     ErrorOr<NonnullOwnPtr<Core::File>> open_relative(
-        Core::File const& directory, StringView name, Kind kind, bool traversing)
+        Core::File const& directory, StringView name, Kind kind, Access type = Access::Read)
     {
-        if (!valid_name(name))
+        if (!valid_name(name, type == Access::Stage))
             return Error::from_errno(EINVAL);
         auto wide = TRY(to_wide_string(name));
         auto units = wide.size() - 1;
@@ -116,19 +143,34 @@ namespace {
         InitializeObjectAttributes(
             &attributes, &component, OBJ_CASE_INSENSITIVE, AK::to_handle(directory.fd()), nullptr);
         DWORD access = metadata_access;
+        bool writable = type == Access::Write || type == Access::Save || type == Access::Stage;
         if (kind == Kind::File)
             access |= FILE_READ_DATA;
         else
-            access |= traversing ? FILE_TRAVERSE : FILE_LIST_DIRECTORY | FILE_TRAVERSE;
+            access
+                |= type == Access::Traverse ? FILE_TRAVERSE : FILE_LIST_DIRECTORY | FILE_TRAVERSE;
+
+        if (writable)
+            access |= FILE_WRITE_DATA | READ_CONTROL;
+        if (type == Access::Stage)
+            access |= DELETE | WRITE_DAC;
+
+        auto disposition = FILE_OPEN;
+        if (type == Access::Save)
+            disposition = FILE_OPEN_IF;
+        else if (type == Access::Stage)
+            disposition = FILE_CREATE;
         auto options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
             | (kind == Kind::Directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE);
         HANDLE handle {};
         IO_STATUS_BLOCK io_status {};
         auto status = g_system.NtCreateFile(&handle, access, &attributes, &io_status, nullptr, 0,
-            share_access, FILE_OPEN, options, nullptr, 0);
+            share_access, disposition, options, nullptr, 0);
         if (status < 0)
             return status_error(status);
-        return adopt(handle, kind);
+        return adopt(handle, kind,
+            writable ? Core::File::OpenMode::ReadWrite : Core::File::OpenMode::Read,
+            type == Access::Stage);
     }
 
     ErrorOr<String> from_wide(wchar_t const* data, size_t length)
@@ -183,8 +225,8 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_absolute(StringView path, Kind kind)
     if (!at_root) {
         for (size_t i = 0; i < parts.size(); ++i) {
             auto traversing = i + 1 < parts.size();
-            current = TRY(
-                open_relative(*current, parts[i], traversing ? Kind::Directory : kind, traversing));
+            current = TRY(open_relative(*current, parts[i], traversing ? Kind::Directory : kind,
+                traversing ? Access::Traverse : Access::Read));
         }
     }
 
@@ -194,7 +236,149 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_absolute(StringView path, Kind kind)
 ErrorOr<NonnullOwnPtr<Core::File>> open_child(
     Core::File const& directory, StringView name, Kind kind)
 {
-    return open_relative(directory, name, kind, false);
+    return open_relative(directory, name, kind);
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> open_writable_child(
+    Core::File const& directory, StringView name, bool create)
+{
+    return open_relative(directory, name, Kind::File, create ? Access::Save : Access::Write);
+}
+
+static ErrorOr<void> check_replaceable_file(Core::File const& file)
+{
+    auto handle = AK::to_handle(file.fd());
+    FILE_BASIC_INFO info {};
+    if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &info, sizeof(info)))
+        return win32_error(GetLastError());
+    // Replacement must preserve encryption and named streams, including the
+    // Windows security zone marker. This provider stages only the default stream.
+    if (info.FileAttributes & FILE_ATTRIBUTE_ENCRYPTED)
+        return Error::from_errno(ENOTSUP);
+
+    alignas(FILE_STREAM_INFO) u8 storage[4096] {};
+    if (!GetFileInformationByHandleEx(handle, FileStreamInfo, storage, sizeof(storage))) {
+        auto error = GetLastError();
+        if (error == ERROR_HANDLE_EOF)
+            return {};
+        if (error == ERROR_MORE_DATA || error == ERROR_INSUFFICIENT_BUFFER)
+            return Error::from_errno(ENOTSUP);
+        return win32_error(error);
+    }
+
+    auto const& stream = *reinterpret_cast<FILE_STREAM_INFO const*>(storage);
+    constexpr wchar_t default_stream[] = L"::$DATA";
+    constexpr auto name_bytes = sizeof(default_stream) - sizeof(wchar_t);
+    if (stream.NextEntryOffset || stream.StreamNameLength != name_bytes
+        || memcmp(stream.StreamName, default_stream, name_bytes))
+        return Error::from_errno(ENOTSUP);
+    return {};
+}
+
+static ErrorOr<void> copy_access_policy(Core::File const& source, Core::File const& target)
+{
+    PSID source_owner = nullptr;
+    PACL acl = nullptr;
+    PSECURITY_DESCRIPTOR source_security = nullptr;
+    auto status = GetSecurityInfo(AK::to_handle(source.fd()), SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &source_owner, nullptr, &acl,
+        nullptr, &source_security);
+    if (status != ERROR_SUCCESS)
+        return win32_error(status);
+    ScopeGuard free_source = [&] { LocalFree(source_security); };
+
+    auto target_handle = AK::to_handle(target.fd());
+    PSID target_owner = nullptr;
+    PSECURITY_DESCRIPTOR target_security = nullptr;
+    status = GetSecurityInfo(target_handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+        &target_owner, nullptr, nullptr, nullptr, &target_security);
+    if (status != ERROR_SUCCESS)
+        return win32_error(status);
+    ScopeGuard free_target = [&] { LocalFree(target_security); };
+    if (!EqualSid(source_owner, target_owner))
+        return Error::from_errno(EACCES);
+
+    SECURITY_DESCRIPTOR_CONTROL control {};
+    DWORD revision {};
+    if (!GetSecurityDescriptorControl(source_security, &control, &revision))
+        return win32_error(GetLastError());
+
+    auto scope = DACL_SECURITY_INFORMATION
+        | (control & SE_DACL_PROTECTED ? PROTECTED_DACL_SECURITY_INFORMATION
+                                       : UNPROTECTED_DACL_SECURITY_INFORMATION);
+    status = SetSecurityInfo(target_handle, SE_FILE_OBJECT, scope, nullptr, nullptr, acl, nullptr);
+    if (status != ERROR_SUCCESS)
+        return win32_error(status);
+    return {};
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> create_stage(
+    Core::File const& directory, StringView name, Core::File const& original)
+{
+    TRY(check_replaceable_file(original));
+    auto file = TRY(open_relative(directory, name, Kind::File, Access::Stage));
+    ArmedScopeGuard discard = [&] { (void)discard_stage(*file); };
+    TRY(copy_access_policy(original, *file));
+    discard.disarm();
+    return file;
+}
+
+ErrorOr<void> discard_stage(Core::File const& file)
+{
+    FILE_DISPOSITION_INFO disposition { TRUE };
+    if (!SetFileInformationByHandle(
+            AK::to_handle(file.fd()), FileDispositionInfo, &disposition, sizeof(disposition)))
+        return win32_error(GetLastError());
+    return {};
+}
+
+ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
+    Core::File const& original)
+{
+    if (!valid_name(name))
+        return Error::from_errno(EINVAL);
+    auto wide = TRY(to_wide_string(name));
+    if (wide.size() > 256)
+        return Error::from_errno(EINVAL);
+
+    auto current = TRY(open_writable_child(directory, name, false));
+    if (!TRY(is_same_entry(original, *current)))
+        return Error::from_errno(EAGAIN);
+    TRY(check_replaceable_file(*current));
+    TRY(copy_access_policy(*current, stage));
+    auto stage_handle = AK::to_handle(stage.fd());
+    if (!FlushFileBuffers(stage_handle))
+        return win32_error(GetLastError());
+
+    // The target is a single name relative to the directory handle. POSIX
+    // replacement semantics keep already opened handles to the old file valid.
+    alignas(FILE_RENAME_INFO) u8 storage[sizeof(FILE_RENAME_INFO) + 256 * sizeof(wchar_t)] {};
+    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage);
+    constexpr DWORD replace_if_exists = 0x1;
+    constexpr DWORD posix_semantics = 0x2;
+    rename->Flags = replace_if_exists | posix_semantics;
+    rename->RootDirectory = AK::to_handle(directory.fd());
+    rename->FileNameLength = static_cast<DWORD>((wide.size() - 1) * sizeof(wchar_t));
+    memcpy(rename->FileName, wide.data(), wide.size() * sizeof(wchar_t));
+    auto length
+        = static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + wide.size() * sizeof(wchar_t));
+    auto destination = TRY(open_writable_child(directory, name, false));
+    if (!TRY(is_same_entry(original, *destination)))
+        return Error::from_errno(EAGAIN);
+    if (!SetFileInformationByHandle(stage_handle, FileRenameInfoEx, rename, length))
+        return win32_error(GetLastError());
+    return {};
+}
+
+ErrorOr<u64> size(Core::File const& file)
+{
+    FILE_STANDARD_INFO info {};
+    if (!GetFileInformationByHandleEx(
+            AK::to_handle(file.fd()), FileStandardInfo, &info, sizeof(info)))
+        return win32_error(GetLastError());
+    if (info.EndOfFile.QuadPart < 0)
+        return Error::from_errno(EIO);
+    return static_cast<u64>(info.EndOfFile.QuadPart);
 }
 
 ErrorOr<String> path(Core::File const& file)

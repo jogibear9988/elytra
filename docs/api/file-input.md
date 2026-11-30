@@ -233,12 +233,17 @@ permission has been remembered. Native paths stay inside the browser.
 
 ### Windows support
 
-The Windows provider implements read-only native file and directory
-selection, offset reads, directory iteration, and handle identity.
+The Windows provider implements native file and directory selection,
+offset reads, directory iteration, handle identity, and staged file saves.
 It opens local drive paths and refuses reparse points and device paths.
-Writable selection, origin-private storage, and restoring native handles
-from IndexedDB remain unavailable on Windows. The Windows renderer
-workflow checks the native picker and grant layer. Full Windows desktop
+Use a save picker or approve write permission for an existing file.
+A staged save preserves the original access policy and publishes through a
+directory-relative replacement. Windows refuses staged writes for encrypted
+files and files with named streams such as Windows security zone metadata.
+
+Directory mutation, origin-private storage, and restoring native handles
+from IndexedDB remain unavailable on Windows. The Windows renderer workflow
+exercises the native picker, grant, and save layers. Full Windows desktop
 acceptance remains open.
 
 ### Remaining compatibility

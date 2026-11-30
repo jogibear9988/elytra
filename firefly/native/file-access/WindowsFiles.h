@@ -1,4 +1,4 @@
-/** Browser-owned Windows file handles and descriptor-relative read operations. */
+/** Browser-owned Windows file handles, directory-relative access, and staged writes. */
 #pragma once
 
 #include "Grants.h"
@@ -9,6 +9,19 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_absolute(StringView, FileAccessGrants::K
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_child(
     Core::File const& directory, StringView name, FileAccessGrants::Kind);
+
+ErrorOr<NonnullOwnPtr<Core::File>> open_writable_child(
+    Core::File const& directory, StringView name, bool create);
+
+ErrorOr<NonnullOwnPtr<Core::File>> create_stage(
+    Core::File const& directory, StringView name, Core::File const& original);
+
+ErrorOr<void> discard_stage(Core::File const&);
+
+ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
+    Core::File const& original);
+
+ErrorOr<u64> size(Core::File const&);
 
 ErrorOr<String> path(Core::File const&);
 

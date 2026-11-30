@@ -2,6 +2,7 @@
  * automation. */
 #include "native/file-picker/Picker.h"
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -269,16 +270,90 @@ int main(int argc, char** argv)
             std::puts("SKIP Windows reparse fixture: symbolic-link creation unavailable");
         }
 
-        require(MUST(grants.permission(owner, file.token, true)) == "denied"sv
+        require(MUST(grants.permission(owner, file.token, true)) == "prompt"sv
                 && grants.begin_write(owner, file.token, false).is_error(),
-            "Windows read grants explicitly refuse writable streams");
+            "Windows read grants require approval before writing");
+        MUST(grants.set_write_permission(owner, file.token, true));
+        require(MUST(grants.permission(owner, file.token, true)) == "granted"sv,
+            "Windows file permission escalation validates the opened target");
+
+        auto windows_save = save_file;
+        windows_save.suggested_name = "windows-save.txt";
+        Vector<Grants::Handle> saved;
+        auto save = picker.request_grants(owner, windows_save, [&](auto result) {
+            require(!result.is_error(), "native Windows save grant");
+            saved = result.release_value();
+        });
+        require(!save.is_error()
+                && QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection)
+                && saved.size() == 1,
+            "native Windows save picker grants a writable destination");
+        auto const& save_token = saved.first().token;
+        auto writer = MUST(grants.begin_write(owner, save_token, false));
+        require(grants.begin_write(owner, save_token, false).is_error()
+                && grants.finish_write(foreign, writer, true).is_error(),
+            "Windows writer refuses concurrent admission and foreign commit");
+        MUST(grants.write(owner, writer, 0, "hello world"sv.bytes()));
+        MUST(grants.write(owner, writer, 6, "Elytra"sv.bytes()));
+        MUST(grants.truncate(owner, writer, 9));
+        require(MUST(grants.read(owner, save_token, 0, 64)).is_empty(),
+            "staged bytes stay hidden until close");
+        MUST(grants.finish_write(owner, writer, true));
+        auto finished = MUST(grants.read(owner, save_token, 0, 64));
+        require(finished.bytes() == "hello Ely"sv.bytes(), "Windows close publishes staged bytes");
+
+        writer = MUST(grants.begin_write(owner, save_token, true));
+        MUST(grants.write(owner, writer, 12, {}));
+        MUST(grants.finish_write(owner, writer, true));
+        auto sparse = MUST(grants.read(owner, save_token, 0, 64));
+        require(sparse.size() == 12 && sparse.bytes().slice(0, 9) == "hello Ely"sv.bytes()
+                && sparse.data()[9] == 0 && sparse.data()[10] == 0 && sparse.data()[11] == 0,
+            "Windows keepExistingData and zero-filled empty positioned writes");
+        writer = MUST(grants.begin_write(owner, save_token, false));
+        MUST(grants.write(owner, writer, 0, "discard"sv.bytes()));
+        MUST(grants.finish_write(owner, writer, false));
+        auto after_abort = MUST(grants.read(owner, save_token, 0, 64));
+        require(
+            after_abort.bytes() == sparse.bytes(), "Windows abort leaves committed bytes intact");
+
+        writer = MUST(grants.begin_write(owner, file.token, false));
+        MUST(grants.write(owner, writer, 0, "stale"sv.bytes()));
+        require(QFile::rename(path, directory.filePath("moved.txt")),
+            "move the original after staging starts");
+        QFile replacement(path);
+        require(replacement.open(QIODevice::WriteOnly) && replacement.write("replacement") == 11,
+            "replace the original destination");
+        replacement.close();
+        require(grants.finish_write(owner, writer, true).is_error(),
+            "Windows refuses to commit over a replaced file");
+        require(replacement.open(QIODevice::ReadOnly) && replacement.readAll() == "replacement",
+            "a refused close preserves the new destination");
+        replacement.close();
+
+        auto with_stream = (directory.filePath("windows-save.txt") + ":fixture").toStdWString();
+        auto metadata_stream = CreateFileW(with_stream.c_str(), GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(metadata_stream != INVALID_HANDLE_VALUE,
+            "create an alternate stream on the Windows fixture");
+        require(
+            CloseHandle(metadata_stream) && grants.begin_write(owner, save_token, false).is_error(),
+            "Windows staged writers refuse to erase an alternate data stream");
+        require(DeleteFileW(with_stream.c_str()), "remove the alternate stream fixture");
+
+        writer = MUST(grants.begin_write(owner, save_token, true));
         picker.retire_document();
+        require(grants.finish_write(owner, writer, true).is_error()
+                && QDir(directory.path())
+                    .entryList({ ".elytra-file-*" }, QDir::Files | QDir::Hidden)
+                    .isEmpty(),
+            "Windows navigation discards the temporary file and revokes its writer");
         require(grants.read(owner, file.token, 0, 1).is_error(),
             "Windows navigation revokes file grants");
-        std::puts("PASS native Windows read-only file and directory grants");
+        std::puts("PASS native Windows file and directory grants and staged saves");
     }
 #endif
-    if (Firefly::FileAccessGrants::supports_writes()) {
+    if (Firefly::FileAccessGrants::supports_directory_writes()) {
         using Grants = Firefly::FileAccessGrants;
         Grants::Document owner { 1, 1 };
         Grants::Document foreign { 1, 2 };

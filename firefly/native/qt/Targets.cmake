@@ -144,7 +144,8 @@ add_library(
     "${CMAKE_CURRENT_LIST_DIR}/../file-picker/Snapshot.cpp")
 if(WIN32)
     target_sources(firefly-file-picker
-                   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../file-access/WindowsRead.cpp")
+                   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../file-access/WindowsFiles.cpp")
+    target_link_libraries(firefly-file-picker PRIVATE advapi32)
 endif()
 target_link_libraries(firefly-file-picker PUBLIC LibUnicode Qt::Widgets LibWebCommon LibCore LibIPC
                                                  AK)

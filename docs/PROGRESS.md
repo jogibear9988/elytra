@@ -17791,6 +17791,25 @@ Windows headers. The new native Qt picker and grant gate is queued in
 the hosted Windows renderer workflow. Native Windows acceptance, staged
 writes, origin-private storage and durable native references remain open.
 
+
+## Stage Windows saves and publish them on close
+
+Native Windows save selection and explicitly approved file editing now
+open writable targets relative to browser-owned directory handles.
+Writers stage bytes in an exclusive sibling file. Close flushes the
+contents and checks the destination identity before a handle-relative
+replacement. Abort and navigation retire the staging file. The provider
+keeps original ownership and copies the DACL. Encrypted files and files
+with named streams are refused before replacement.
+
+The Windows provider and grants broker cross-compiled into x64 COFF
+objects. The macOS Release build and native picker regression passed.
+The native Windows CI fixture covers the Qt save picker, positional
+writes, truncate, keepExistingData, the commit boundary, abort, an
+externally replaced destination and named-stream refusal. Native Windows
+runtime verification, directory mutation, origin-private storage and
+durable native handle restoration remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -49,7 +49,7 @@ public:
 
     static bool supported();
 
-    static bool supports_writes();
+    static bool supports_directory_writes();
 
     // Only native picker completions supply paths. Subsequent requests operate
     // on opaque tokens and single child names relative to an opened directory.

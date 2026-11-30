@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 
 #ifdef AK_OS_WINDOWS
-#include "../file-access/WindowsRead.h"
+#include "../file-access/WindowsFiles.h"
 #endif
 
 namespace Firefly {

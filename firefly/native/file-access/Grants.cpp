@@ -14,7 +14,7 @@
 #include <errno.h>
 
 #ifdef AK_OS_WINDOWS
-#include "WindowsRead.h"
+#include "WindowsFiles.h"
 #else
 #include <AK/Time.h>
 #include <dirent.h>
@@ -83,9 +83,12 @@ public:
 
     ~Writer()
     {
-#ifndef AK_OS_WINDOWS
-        if (!temporary_name.is_empty())
-            (void)unlinkat(parent->fd(), temporary_name.characters(), 0);
+        if (temporary_name.is_empty())
+            return;
+#ifdef AK_OS_WINDOWS
+        (void)WindowsFileAccess::discard_stage(*file);
+#else
+        (void)unlinkat(parent->fd(), temporary_name.characters(), 0);
 #endif
     }
 };
@@ -109,7 +112,7 @@ bool FileAccessGrants::supported()
     return true;
 }
 
-bool FileAccessGrants::supports_writes()
+bool FileAccessGrants::supports_directory_writes()
 {
 #ifdef AK_OS_WINDOWS
     return false;
@@ -269,9 +272,32 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit(
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_save(Document owner, StringView path)
 {
 #ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)path;
-    return Error::from_errno(ENOTSUP);
+    if (!owner.namespace_id || !owner.local_id || path.length() > 4096 || path.contains('\0'))
+        return Error::from_errno(EINVAL);
+    if (m_entries.size() >= max_grants)
+        return Error::from_errno(ENOSPC);
+
+    auto normalized = path.replace("\\"sv, "/"sv, ReplaceMode::All);
+    auto bytes = normalized.view();
+    auto separator = bytes.find_last('/');
+    if (!separator.has_value() || *separator < 2 || *separator + 1 == bytes.length())
+        return Error::from_errno(EINVAL);
+    auto name = bytes.substring_view(*separator + 1);
+    auto parent_path = bytes.substring_view(0, max(*separator, size_t { 3 }));
+    auto parent = TRY(WindowsFileAccess::open_absolute(parent_path, Kind::Directory));
+    TRY(check_public_directory(parent->fd()));
+    auto destination = TRY(WindowsFileAccess::open_writable_child(*parent, name, true));
+    TRY(check_public_directory(destination->fd()));
+    auto target = TRY(adopt_nonnull_own_or_enomem(
+        new (nothrow) SaveTarget { move(parent), ByteString { name } }));
+    auto handle = TRY(remember(owner, name, Kind::File, move(destination), true));
+    auto stored = m_save_targets.try_set(handle.token, move(target));
+    if (stored.is_error()) {
+        release(owner, handle.token);
+        return stored.release_error();
+    }
+
+    return handle;
 #else
     if (!owner.namespace_id || !owner.local_id || !path.starts_with('/') || path.ends_with('/')
         || path.length() > 4096 || path.contains('\0'))
@@ -368,15 +394,9 @@ ErrorOr<FileAccessGrants::Writer*> FileAccessGrants::lookup_writer(
 ErrorOr<String> FileAccessGrants::begin_write(
     Document owner, String const& token, bool keep_existing_data)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)keep_existing_data;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token, Kind::File));
     auto target = m_save_targets.find(token);
-    if (target == m_save_targets.end())
+    if (!entry->writable || target == m_save_targets.end())
         return Error::from_errno(EACCES);
     if (m_writers.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
@@ -385,6 +405,44 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(EBUSY);
     }
 
+    constexpr u64 max_initial_copy = 16 * 1024 * 1024;
+    auto writer_token = new_token();
+    auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
+#ifdef AK_OS_WINDOWS
+    auto fd = TRY(Core::System::dup(target->value->parent->fd()));
+    ArmedScopeGuard close_parent = [&] { (void)Core::System::close(fd); };
+    auto parent = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Read));
+    close_parent.disarm();
+    TRY(check_public_directory(parent->fd()));
+    auto original
+        = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
+    if (!TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original)))
+        return Error::from_errno(EAGAIN);
+    auto file = TRY(WindowsFileAccess::create_stage(*parent, name.view(), *original));
+    ArmedScopeGuard discard = [&] { (void)WindowsFileAccess::discard_stage(*file); };
+
+    if (keep_existing_data) {
+        auto size = TRY(WindowsFileAccess::size(*original));
+        if (size > max_initial_copy)
+            return Error::from_errno(E2BIG);
+        for (u64 offset = 0; offset < size;) {
+            auto bytes = TRY(
+                WindowsFileAccess::read(*original, offset, min<u64>(max_read_size, size - offset)));
+            if (bytes.is_empty())
+                return Error::from_errno(EAGAIN);
+            TRY(file->write_until_depleted(bytes.bytes()));
+            offset += bytes.size();
+        }
+    }
+
+    auto* writer = new (nothrow)
+        Writer { owner, token, move(parent), move(file), move(name), {}, move(original) };
+    if (!writer)
+        return Error::from_errno(ENOMEM);
+    discard.disarm();
+    TRY(m_writers.try_set(writer_token, adopt_own(*writer)));
+    return writer_token;
+#else
     auto parent = entry->private_bucket
         ? TRY(entry->private_bucket->open_locator(
               entry->private_path->span().slice(0, entry->private_path->size() - 1),
@@ -400,8 +458,6 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
     }
 
-    auto writer_token = new_token();
-    auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
     auto fd = openat(
         parent->fd(), name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0)
@@ -414,7 +470,6 @@ ErrorOr<String> FileAccessGrants::begin_write(
     close_on_error.disarm();
     // Bound initial copying on the browser IPC thread.
     if (keep_existing_data) {
-        constexpr u64 max_initial_copy = 16 * 1024 * 1024;
         auto descriptor = locked_original ? locked_original->fd() : entry->descriptor->fd();
         auto original = TRY(Core::System::fstat(descriptor));
         auto size = static_cast<u64>(original.st_size);
@@ -444,14 +499,24 @@ ErrorOr<String> FileAccessGrants::begin_write(
 ErrorOr<void> FileAccessGrants::write(
     Document owner, String const& token, u64 offset, ReadonlyBytes bytes)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)offset;
-    (void)bytes;
-    return Error::from_errno(ENOTSUP);
-#else
     auto writer = TRY(lookup_writer(owner, token));
+#ifdef AK_OS_WINDOWS
+    if (bytes.size() > max_read_size
+        || offset > static_cast<u64>(NumericLimits<i64>::max()) - bytes.size())
+        return Error::from_errno(EINVAL);
+
+    if (bytes.is_empty()) {
+        if (offset > TRY(WindowsFileAccess::size(*writer->file)))
+            return truncate(owner, token, offset);
+        return {};
+    }
+
+    ArmedScopeGuard discard = [&] { m_writers.remove(token); };
+    TRY(writer->file->seek(static_cast<i64>(offset), SeekMode::SetPosition));
+    TRY(writer->file->write_until_depleted(bytes));
+    discard.disarm();
+    return {};
+#else
     if (bytes.size() > max_read_size
         || offset > static_cast<u64>(NumericLimits<off_t>::max()) - bytes.size())
         return Error::from_errno(EINVAL);
@@ -490,13 +555,16 @@ ErrorOr<void> FileAccessGrants::write(
 
 ErrorOr<void> FileAccessGrants::truncate(Document owner, String const& token, u64 size)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)size;
-    return Error::from_errno(ENOTSUP);
-#else
     auto writer = TRY(lookup_writer(owner, token));
+#ifdef AK_OS_WINDOWS
+    if (size > static_cast<u64>(NumericLimits<i64>::max()))
+        return Error::from_errno(EINVAL);
+
+    ArmedScopeGuard discard = [&] { m_writers.remove(token); };
+    TRY(writer->file->truncate(static_cast<size_t>(size)));
+    discard.disarm();
+    return {};
+#else
     if (size > static_cast<u64>(NumericLimits<off_t>::max()))
         return Error::from_errno(EINVAL);
     if (writer->private_bucket) {
@@ -517,20 +585,24 @@ ErrorOr<void> FileAccessGrants::truncate(Document owner, String const& token, u6
 
 ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token, bool commit)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)commit;
-    return Error::from_errno(ENOTSUP);
-#else
     auto writer = TRY(lookup_writer(owner, token));
     ArmedScopeGuard retire = [&] { m_writers.remove(token); };
-    if (!commit)
+    if (!commit) {
+#ifdef AK_OS_WINDOWS
+        TRY(WindowsFileAccess::discard_stage(*writer->file));
+        writer->temporary_name = {};
+#endif
         return {};
+    }
 
     auto entry = m_entries.find(writer->entry_token);
     auto target = m_save_targets.find(writer->entry_token);
     VERIFY(entry != m_entries.end() && target != m_save_targets.end());
+#ifdef AK_OS_WINDOWS
+    TRY(check_public_directory(writer->parent->fd()));
+    TRY(WindowsFileAccess::publish_stage(
+        *writer->file, *writer->parent, target->value->name.view(), *writer->locked_original));
+#else
     auto parent = writer->parent->fd();
     auto* name = target->value->name.characters();
     auto original_fd = entry->value.descriptor->fd();
@@ -562,11 +634,11 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     TRY(same_entry(writer->file->fd(), writer->temporary_name.characters()));
     if (renameat(parent, writer->temporary_name.characters(), parent, name) < 0)
         return Error::from_errno(errno);
+#endif
 
     writer->temporary_name = {};
     entry->value.descriptor = move(writer->file);
     return {};
-#endif
 }
 
 #ifndef AK_OS_WINDOWS
@@ -1434,7 +1506,7 @@ ErrorOr<StringView> FileAccessGrants::permission(
     Document owner, String const& token, bool writable) const
 {
     auto entry = TRY(lookup(owner, token, false));
-    if (writable && !supports_writes())
+    if (writable && entry->kind == Kind::Directory && !supports_directory_writes())
         return "denied"sv;
     if (!entry->readable)
         return entry->read_denied || (writable && entry->write_denied) ? "denied"sv : "prompt"sv;
@@ -1523,12 +1595,6 @@ ErrorOr<void> FileAccessGrants::set_read_permission(
 ErrorOr<void> FileAccessGrants::set_write_permission(
     Document owner, String const& token, bool granted)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)granted;
-    return Error::from_errno(ENOTSUP);
-#else
     auto record = m_entries.find(token);
     if (record == m_entries.end() || record->value.owner != owner)
         return Error::from_errno(EACCES);
@@ -1541,7 +1607,22 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
         return {};
     }
 
+    if (entry.kind == Kind::Directory && !supports_directory_writes())
+        return Error::from_errno(ENOTSUP);
+
     if (entry.kind == Kind::File) {
+#ifdef AK_OS_WINDOWS
+        auto path = TRY(WindowsFileAccess::path(*entry.descriptor));
+        auto bytes = path.bytes_as_string_view();
+        auto separator = bytes.find_last('/').value();
+        auto basename = bytes.substring_view(separator + 1);
+        auto parent = TRY(WindowsFileAccess::open_absolute(
+            bytes.substring_view(0, max(separator, size_t { 3 })), Kind::Directory));
+        TRY(check_public_directory(parent->fd()));
+        auto current = TRY(WindowsFileAccess::open_writable_child(*parent, basename, false));
+        if (!TRY(WindowsFileAccess::is_same_entry(*current, *entry.descriptor)))
+            return Error::from_errno(EAGAIN);
+#else
         auto path = TRY(descriptor_path(entry.descriptor->fd()));
         auto dirname = LexicalPath::dirname(path.to_byte_string());
         auto parent = TRY(open_entry(AT_FDCWD, dirname.view(), Kind::Directory));
@@ -1550,6 +1631,7 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
         if (!identical(TRY(Core::System::fstat(current->fd())),
                 TRY(Core::System::fstat(entry.descriptor->fd()))))
             return Error::from_errno(EAGAIN);
+#endif
         auto target = TRY(adopt_nonnull_own_or_enomem(
             new (nothrow) SaveTarget { move(parent), ByteString { basename } }));
         TRY(m_save_targets.try_set(token, move(target)));
@@ -1560,7 +1642,6 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
     entry.writable = true;
     entry.write_denied = false;
     return {};
-#endif
 }
 
 ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
