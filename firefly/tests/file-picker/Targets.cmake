@@ -1,4 +1,4 @@
-if(APPLE)
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Reuse the production application with a test-only hidden native chooser controller.
     add_executable(firefly-file-access-probe "${CMAKE_CURRENT_LIST_DIR}/AccessViewProbe.cpp")
     target_include_directories(firefly-file-access-probe PRIVATE "${FIREFLY_SOURCE_DIR}/firefly")

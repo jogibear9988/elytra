@@ -5,6 +5,7 @@ import _support
 import argparse
 import os
 from pathlib import Path
+import sys
 import tempfile
 
 from test_renderer import ROOT, run
@@ -25,7 +26,7 @@ def main():
         os.utime(source, (1_700_000_000, 1_700_000_000))
         target = files / "result.txt"
         os.environ.update(
-            QT_QPA_PLATFORM="cocoa",
+            QT_QPA_PLATFORM="cocoa" if sys.platform == "darwin" else "xcb",
             ELYTRA_TEST_OPEN_FILE=str(source),
             ELYTRA_TEST_OPEN_DIRECTORY=str(files),
             ELYTRA_TEST_PROFILE=str(profile),

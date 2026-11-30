@@ -17705,6 +17705,18 @@ The pinned checkout is clean and the patch stack verifies. Windows
 support, Linux and additional worker acceptance, drag-and-drop handles
 and private-browsing behavior remain open.
 
+
+## Run the File System Access browser fixture on Linux CI
+
+The Linux renderer workflow now builds and runs the same full browser
+fixture used in the macOS release gate. It uses XCB under Xvfb to test
+the production helper and actual WebIDL bindings, including the hidden
+Qt file dialogs, origin-private worker storage, and on-disk saves.
+
+Workflow lint, source checks, and Darwin/Linux fixture backend selection
+passed locally. The native Linux result is pending hosted CI. The Windows
+broker, private-browsing storage, and drag-and-drop handles remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
