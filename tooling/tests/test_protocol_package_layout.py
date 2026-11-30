@@ -31,7 +31,7 @@ class PackageLayoutTests(unittest.TestCase):
                 "architecture": "x64",
                 "elf": {
                     "platform": "linux-x64",
-                    "binaries": ["firefly-runtime/bin/WebContent"],
+                    "binaries": ["firefly-runtime/bin/ladybird-render"],
                     "libraries": {library.name: {"sha256": "fixture-only"}},
                 },
                 "icuData": {"helpers": {"path": "firefly-runtime/share/Lagom/icu/icudt78l.dat"}},

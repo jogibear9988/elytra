@@ -107,7 +107,7 @@ set_property(
 function(firefly_stage_windows_helper target producer binary_directory)
     get_filename_component(runtime_root "${binary_directory}" DIRECTORY)
     set(inputs
-        "WebContent.exe|$<TARGET_FILE:${producer}>\n$<JOIN:$<TARGET_RUNTIME_DLLS:${producer}>,\n>\n"
+        "ladybird-render.exe|$<TARGET_FILE:${producer}>\n$<JOIN:$<TARGET_RUNTIME_DLLS:${producer}>,\n>\n"
     )
     foreach(helper IN LISTS ladybird_helper_processes)
         if(NOT helper STREQUAL "WebContent")
@@ -162,7 +162,7 @@ set(windows_broker_services
     VideoDecoderServer
     WebRTCClient)
 set(windows_broker_inventory
-    "WebContent.exe|$<TARGET_FILE:firefly-windows-broker-probe>\n$<JOIN:$<TARGET_RUNTIME_DLLS:firefly-windows-broker-probe>,\n>\n"
+    "ladybird-render.exe|$<TARGET_FILE:firefly-windows-broker-probe>\n$<JOIN:$<TARGET_RUNTIME_DLLS:firefly-windows-broker-probe>,\n>\n"
 )
 foreach(service IN LISTS windows_broker_services)
     string(APPEND windows_broker_inventory

@@ -14,7 +14,7 @@ def observe(probe, artifacts, environment, stop, page):
     native = WindowsProcesses()
     expected = {
         name: (probe.parent / f"{name}.exe").resolve(strict=True)
-        for name in ("WebContent", "RequestServer", "Compositor")
+        for name in ("ladybird-render", "ladybird-net", "ladybird-gpu")
     }
     observations = {}
     identities = {name: set() for name in expected}
@@ -59,7 +59,7 @@ def observe(probe, artifacts, environment, stop, page):
             stdout, stderr = process.communicate(timeout=15)
             renderer = re.search(r"^WebContent PID: (\d+)$", stdout, re.MULTILINE)
             assert process.returncode == 0 and renderer, (process.returncode, stdout, stderr)
-            assert int(renderer[1]) in identities["WebContent"] and all(identities.values()), (
+            assert int(renderer[1]) in identities["ladybird-render"] and all(identities.values()), (
                 identities,
                 observations,
                 stdout,

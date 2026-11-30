@@ -13,25 +13,13 @@ from npm_payload import copy_dependencies
 from designer_shell import verify_designer_shell
 from native_package.notices import cache_value, notices
 from native_package.icu_data import stage_data
+from native_package.helper_inventory import helper_inventory
 from native_package.runtime_options import verify_libjs_revision
 from package_size import bundle_size
 from build_code_oss import verify_sample as verify_code_oss_sample
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPERS = [
-    "AudioServer",
-    "Compositor",
-    "Hub",
-    "ImageDecoder",
-    "MediaServer",
-    "RequestServer",
-    "SystemProbe",
-    "VideoDecoderServer",
-    "WebContent",
-    "WebRTCClient",
-    "ProcessReaper",
-]
 
 
 def run(*args, **kwargs):
@@ -66,8 +54,8 @@ def signing_state(binary):
     return entitlements, flags.group(1)
 
 
-def check_helpers(source, destination):
-    for helper in HELPERS:
+def check_helpers(source, destination, helpers):
+    for helper in helpers:
         if signing_state(source / helper) != signing_state(destination / helper):
             raise RuntimeError("Packaged helper entitlements/flags changed: " + helper)
 
@@ -95,6 +83,11 @@ def stage_bundle(
         from native_package.runtime_options import verify_electron_compat
 
         verify_electron_compat(build / "bin/firefly")
+    inventory = helper_inventory(build)
+    runtime_helpers = build / "FireflyRuntimeHelper.app/Contents/MacOS"
+    renderer = runtime_helpers / inventory["WebContent"]
+    if not renderer.is_file() or renderer.is_symlink():
+        raise RuntimeError("Build the physical owned Firefly renderer before packaging")
     contents = destination / "Contents"
     mac = contents / "MacOS"
     mac.mkdir(parents=True)
@@ -141,10 +134,7 @@ def stage_bundle(
         (resources / "app/BUILD.json").write_text(json.dumps(metadata, indent=2) + "\n")
     shutil.copytree(licenses, resources / "Licenses")
     shutil.copy2(build / "bin/firefly", mac / "firefly")
-    runtime_helpers = build / "FireflyRuntimeHelper.app/Contents/MacOS"
-    if not (runtime_helpers / "WebContent").is_file():
-        raise RuntimeError("Build the production Firefly renderer helper before packaging")
-    for helper in HELPERS:
+    for helper in inventory.values():
         shutil.copy2(runtime_helpers / helper, mac / helper)
     libraries = contents / "lib"
     libraries.mkdir()
@@ -219,7 +209,7 @@ def stage_bundle(
     (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
     run("codesign", "--force", "--sign", "-", destination, stderr=subprocess.DEVNULL)
     run("codesign", "--verify", "--deep", "--strict", destination)
-    check_helpers(runtime_helpers, mac)
+    check_helpers(runtime_helpers, mac, inventory.values())
     return len(binaries)
 
 
@@ -277,7 +267,7 @@ def main():
     names.update(
         re.findall(r"list\(APPEND ladybird_helper_processes ([A-Za-z0-9_]+)\)", helper_source)
     )
-    if names != set(HELPERS):
+    if names != set(helper_inventory(renderer)):
         parser.error("Upstream helper inventory changed; review the owned packaging adapter")
     stage.mkdir(parents=True)
     license_count = notices(stage / "licenses", renderer, mite)

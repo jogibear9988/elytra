@@ -154,7 +154,7 @@ def main():
                             name = Path(command).name
                             found.add(name)
                             children.setdefault(name, set()).add(int(pid))
-                            if sys.platform == "linux" and name == "WebContent":
+                            if sys.platform == "linux" and name == "ladybird-render":
                                 try:
                                     state = linux_security(int(pid))
                                 except (FileNotFoundError, ProcessLookupError):
@@ -175,8 +175,8 @@ def main():
                 if (
                     process.returncode
                     or not renderer_pid
-                    or int(renderer_pid[1]) not in children.get("WebContent", set())
-                    or not {"WebContent", "RequestServer", "Compositor"} <= found
+                    or int(renderer_pid[1]) not in children.get("ladybird-render", set())
+                    or not {"ladybird-render", "ladybird-net", "ladybird-gpu"} <= found
                 ):
                     print(
                         "FAIL helper process isolation", found, process.returncode, stdout, stderr

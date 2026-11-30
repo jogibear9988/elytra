@@ -345,7 +345,7 @@ def _stage(root, targets, resources, revision, creator):
         if key in plan and plan[key][1] != expected:
             raise ValueError("Conflicting target DLL basename")
         plan[key] = (source, expected)
-    if "bin/WebContent.exe" not in plan:
+    if "bin/ladybird-render.exe" not in plan:
         raise ValueError("Missing real WebContent target")
     for source in resources.rglob("*"):
         physical(source)

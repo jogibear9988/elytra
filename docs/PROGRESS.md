@@ -18684,6 +18684,24 @@ along with the expected private stubs. The resumed Release build passed
 those targets and stopped later at the CustomEvent native composition.
 Browser-process IPC acceptance remains pending.
 
+## Stage native helpers under Ladybird's executable names
+
+Both Firefly renderer producers now use the pinned renderer target's
+executable name. The Unix staging command takes other helper names
+from their build targets, and macOS and Linux packaging consume the
+generated helper inventory. The owned renderer remains a physical
+executable. Windows sealing, role identity checks and test fixtures
+use the renamed executables. The Windows process adapter keeps its
+existing launch authority for already supported roles.
+
+The generated macOS graph names both Firefly renderer targets
+`ladybird-render`. Its inventory includes the current camera helper
+and macOS reaper. Native runtime relocation, package payload and
+inventory tests, protocol package layout, and all seven Windows
+source and staging fixtures passed locally. Actual packaged helper
+launch and native Windows and Linux acceptance remain pending.
+The browser fixture still requires a linked macOS renderer.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

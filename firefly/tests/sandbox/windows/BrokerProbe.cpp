@@ -360,7 +360,7 @@ template <typename Client> ErrorOr<NonnullRefPtr<Client>> connect_control(Sessio
 ErrorOr<void> decode_with_confined_helper(std::filesystem::path const& renderer,
     IPC::HandleBrokerServer& server, IPC::LocalHandleBroker& broker)
 {
-    auto decoder = renderer.parent_path() / L"ImageDecoder.exe";
+    auto decoder = renderer.parent_path() / L"ladybird-image.exe";
     TRY(require(
         spawn(decoder, server).is_error(), "renderer role cannot launch the decoder image"));
     TRY(require(spawn(renderer, server, {}, H::Role::ImageDecoder).is_error(),
@@ -395,7 +395,7 @@ ErrorOr<void> connect_to_confined_compositor(std::filesystem::path const& render
     IPC::HandleBrokerServer& server, IPC::LocalHandleBroker& broker)
 {
     auto binary_directory = renderer.parent_path();
-    auto compositor = binary_directory / L"Compositor.exe";
+    auto compositor = binary_directory / L"ladybird-gpu.exe";
     TRY(require(
         spawn(compositor, server).is_error(), "renderer role cannot launch the compositor"));
     TRY(require(
@@ -422,7 +422,7 @@ ErrorOr<void> connect_to_confined_compositor(std::filesystem::path const& render
 ErrorOr<void> read_confined_system_report(
     std::filesystem::path const& renderer, IPC::HandleBrokerServer& server)
 {
-    auto probe = renderer.parent_path() / L"SystemProbe.exe";
+    auto probe = renderer.parent_path() / L"ladybird-probe.exe";
     TRY(require(spawn(probe, server, {}, H::Role::SystemProbe).is_error(),
         "system facts probe cannot accept transport or ambient options"));
 
@@ -478,7 +478,7 @@ ErrorOr<void> read_confined_system_report(
 ErrorOr<void> connect_to_confined_request_server(std::filesystem::path const& renderer,
     IPC::HandleBrokerServer& server, IPC::LocalHandleBroker& broker)
 {
-    auto request_server = renderer.parent_path() / L"RequestServer.exe";
+    auto request_server = renderer.parent_path() / L"ladybird-net.exe";
     auto const role = H::Role::RequestServer;
     TRY(require(spawn(request_server, server).is_error(),
         "renderer role cannot launch a network-capable helper"));
@@ -519,7 +519,7 @@ ErrorOr<void> connect_to_confined_media_helpers(std::filesystem::path const& ren
 {
     auto bin = renderer.parent_path();
     {
-        auto executable = bin / L"AudioServer.exe";
+        auto executable = bin / L"ladybird-audio.exe";
         TRY(require(spawn(executable, server, {}, H::Role::MediaServer).is_error(),
             "media role cannot launch the audio service"));
         auto session = TRY(spawn(executable, server, { "--headless"sv }, H::Role::AudioServer));
@@ -534,7 +534,7 @@ ErrorOr<void> connect_to_confined_media_helpers(std::filesystem::path const& ren
     }
 
     {
-        auto session = TRY(spawn(bin / L"MediaServer.exe", server, {}, H::Role::MediaServer));
+        auto session = TRY(spawn(bin / L"ladybird-media.exe", server, {}, H::Role::MediaServer));
         auto control = TRY(connect_control<MediaClient::Client>(*session));
         auto support = control->query_file_media_support("audio"sv, "wav"sv, {});
         TRY(require(
@@ -548,7 +548,7 @@ ErrorOr<void> connect_to_confined_media_helpers(std::filesystem::path const& ren
     }
 
     {
-        auto session = TRY(spawn(bin / L"VideoDecoderServer.exe", server,
+        auto session = TRY(spawn(bin / L"ladybird-video.exe", server,
             { "--host-software-decoders"sv }, H::Role::VideoDecoderServer));
         auto control = TRY(connect_control<WebView::VideoDecoderServerControlClient>(*session));
         auto handle = TRY(control->try_connect_new_client());
@@ -566,7 +566,7 @@ ErrorOr<void> connect_to_confined_media_helpers(std::filesystem::path const& ren
 ErrorOr<void> connect_to_confined_webrtc_helper(std::filesystem::path const& renderer,
     IPC::HandleBrokerServer& server, IPC::LocalHandleBroker& broker)
 {
-    auto executable = renderer.parent_path() / L"WebRTCClient.exe";
+    auto executable = renderer.parent_path() / L"ladybird-webrtc.exe";
     auto const role = H::Role::WebRTCClient;
     TRY(require(spawn(executable, server, {}, H::Role::RequestServer).is_error(),
         "request server role cannot launch the WebRTC helper"));
@@ -612,7 +612,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return child(true);
     if (arguments.argc == 2 && StringView(arguments.argv[1]) == "--blocked"sv)
         return child(true, true);
-    TRY(require(arguments.argc == 2, "pass exact staged WebContent.exe path"));
+    TRY(require(arguments.argc == 2, "pass exact staged ladybird-render.exe path"));
     auto local = make<IPC::LocalHandleBroker>();
     auto& broker = *local;
     IPC::HandleBroker::install(move(local));

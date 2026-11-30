@@ -49,7 +49,7 @@ def main():
             args.revision,
         )
         result = subprocess.run(
-            [str(probe), str(stage / "bin/WebContent.exe")],
+            [str(probe), str(stage / "bin/ladybird-render.exe")],
             capture_output=True,
             text=True,
             timeout=120,

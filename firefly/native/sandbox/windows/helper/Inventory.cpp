@@ -107,7 +107,7 @@ std::unique_ptr<Inventory> Inventory::read(HANDLE handle, WindowsSandbox::Failur
             result->directories.insert(parent.generic_wstring());
     }
 
-    if (!resources || !result->files.contains(L"bin/WebContent.exe")) {
+    if (!resources || !result->files.contains(L"bin/ladybird-render.exe")) {
         invalid(error, "missing helper inventory resources");
         return {};
     }

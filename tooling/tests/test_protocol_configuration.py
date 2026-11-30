@@ -57,7 +57,7 @@ def package_layout(directory, platform):
     assert metadata.get("platform") == "linux" and metadata.get("architecture") == "x64", metadata
     elf = metadata["elf"]
     assert elf["platform"] == "linux-x64", elf
-    assert "firefly-runtime/bin/WebContent" in elf["binaries"], elf
+    assert "firefly-runtime/bin/ladybird-render" in elf["binaries"], elf
     resources = directory.parent / "share/Lagom"
     icu_path = Path(metadata["icuData"]["helpers"]["path"])
     assert icu_path.parent == Path("firefly-runtime/share/Lagom/icu"), icu_path
@@ -129,7 +129,7 @@ def packaged_evidence(probe, directory, page):
             parent = int(subprocess.check_output(["ps", "-p", str(pid), "-o", "ppid="], text=True))
             assert parent == process.pid, (pid, parent, process.pid)
             executable, files = loaded_files(pid)
-            assert executable == (directory / "WebContent").resolve(), executable
+            assert executable == (directory / "ladybird-render").resolve(), executable
             resources, library_root, allowed_libraries = package_layout(directory, sys.platform)
             icu = set((resources / "icu").glob("icudt*.dat"))
             assert icu and {path.resolve() for path in icu} & files, (
@@ -196,7 +196,7 @@ def main():
     directory = args.helper_directory.absolute() if args.helper_directory else None
     helper_options = ["--helper-directory", str(directory)] if directory else []
     if directory:
-        assert args.helper.resolve() == (directory / "WebContent").resolve(), (
+        assert args.helper.resolve() == (directory / "ladybird-render").resolve(), (
             "--helper must be selected package WebContent"
         )
     # The owned entry rejects malformed configuration before trying to connect to a parent.

@@ -13,11 +13,11 @@ PINS = {
     ),
     "Process.cpp": (
         "Libraries/LibWebView/Process.cpp",
-        "b9b4d6662e8ff2c2440beb3f91ec3bc6af8e6fa1dbfcc3ff61fb2102190b7545",
+        "a615684a3d99ca236fee98a2b334e0857eb7e43d7b8fd033cdb92f6b04c8d422",
     ),
     "SystemProbeClient.cpp": (
         "Libraries/LibWebView/SystemProbeClient.cpp",
-        "d539b4d8b86771d98681c824e081e50c8669ed8f921751f51a0f214ff4af2d9a",
+        "3e65358a32109839719a880107ab4fd24256e90950c912db7ca2650b4e673021",
     ),
     "SystemProbeClient.h": (
         "Libraries/LibWebView/SystemProbeClient.h",
@@ -25,7 +25,7 @@ PINS = {
     ),
     "SystemProbeMain.cpp": (
         "Services/SystemProbe/main.cpp",
-        "914e604deddbe25682426e968a4b065f789709397eb9d05fa60b23476ba3dcc9",
+        "aff983933dfd355cf3a4817253952a739b0bcf09c10411f1095bb263da259a3a",
     ),
 }
 PREFIX = '#include "native/sandbox/windows/helper/SDK.h"\n'

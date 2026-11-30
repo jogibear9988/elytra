@@ -14,23 +14,11 @@ from designer_shell import verify_designer_shell
 from native_package import elf
 from native_package.notices import cache_value, notices
 from native_package.icu_data import stage_data
+from native_package.helper_inventory import helper_inventory
 from native_package.payload import copy_application
 from native_package.system_notices import distribution_notices
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def helpers():
-    text = (ROOT / "vendor/ladybird/Meta/CMake/ladybird_helper_processes.cmake").read_text()
-    match = re.search(r"set\(ladybird_helper_processes\s+(.*?)\n\)", text, re.S)
-    if not match:
-        raise ValueError("Review upstream Linux helper inventory")
-    names = match[1].split()
-    if "WebContent" not in names or any(
-        not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name) for name in names
-    ):
-        raise ValueError("Invalid upstream Linux helper inventory")
-    return names
 
 
 def stage_plugins(build, output, binaries):
@@ -93,8 +81,10 @@ def stage(
     if entry.is_absolute() or ".." in entry.parts or not (application / entry).is_file():
         raise ValueError("Entry must be an existing application-relative file")
     source_runtime = build / "firefly-runtime"
-    if (source_runtime / "bin/WebContent").is_symlink():
-        raise ValueError("Expected the physical owned runtime WebContent, not an upstream alias")
+    inventory = helper_inventory(build)
+    renderer = source_runtime / "bin" / inventory["WebContent"]
+    if not renderer.is_file() or renderer.is_symlink():
+        raise ValueError("Build the physical owned Firefly renderer before packaging")
     mite = mite_build / "bin/mite"
     if cache_value(mite_build, "CMAKE_BUILD_TYPE") != "Release":
         raise ValueError("Standalone Mite must use Release mode")
@@ -106,7 +96,7 @@ def stage(
             "Packaged standalone Mite must not link graphical or alternate JS runtimes"
         )
     inputs = {build / "bin/firefly": "bin/firefly"}
-    for helper in helpers():
+    for helper in inventory.values():
         inputs[source_runtime / "bin" / helper] = "firefly-runtime/bin/" + helper
     for source in inputs:
         elf.elf_x64(source)

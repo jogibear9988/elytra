@@ -11,6 +11,45 @@ add_custom_target(
 # Keep each platform's resource discovery and sandbox implementation native. Linux acceptance is
 # experimental until the dedicated hosted gate passes.
 include("${CMAKE_CURRENT_LIST_DIR}/Layout.cmake")
+
+# Use the executable name the pinned upstream launcher expects for WebContent.
+get_target_property(firefly_renderer_output_name WebContent OUTPUT_NAME)
+if(NOT firefly_renderer_output_name MATCHES "^[A-Za-z][A-Za-z0-9-]*$")
+    message(FATAL_ERROR "Review the upstream renderer executable name")
+endif()
+
+# Replace the renderer with our producer and stage all other helpers under their executable names.
+# The same generated inventory drives native packaging.
+function(firefly_stage_unix_helpers target producer binary_directory resource_directory)
+    add_custom_target(
+        "${target}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${binary_directory}"
+        COMMAND "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/stage_renderer_resources.py"
+                --source "${firefly_resource_source}" --destination "${resource_directory}"
+        DEPENDS "${producer}" ladybird ${ladybird_helper_processes}
+        VERBATIM)
+    set(inventory "")
+    foreach(helper IN LISTS ladybird_helper_processes)
+        if(helper STREQUAL "WebContent")
+            set(helper_producer "${producer}")
+        else()
+            set(helper_producer "${helper}")
+            add_custom_command(
+                TARGET "${target}"
+                POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE:${helper_producer}>"
+                        "${binary_directory}/$<TARGET_FILE_NAME:${helper_producer}>"
+                VERBATIM)
+        endif()
+        string(APPEND inventory "${helper}|$<TARGET_FILE_NAME:${helper_producer}>\n")
+    endforeach()
+    if(target STREQUAL "stage-firefly-runtime-helper")
+        file(
+            GENERATE
+            OUTPUT "${CMAKE_BINARY_DIR}/firefly-runtime-helpers.txt"
+            CONTENT "${inventory}")
+    endif()
+endfunction()
 add_executable(
     FireflyWebContent
     "${CMAKE_CURRENT_LIST_DIR}/Entry.cpp"
@@ -40,8 +79,8 @@ target_link_libraries(
             firefly-protocol-client
             firefly-renderer-process)
 set_target_properties(
-    FireflyWebContent PROPERTIES OUTPUT_NAME WebContent RUNTIME_OUTPUT_DIRECTORY
-                                                        "${firefly_helper_binary_dir}")
+    FireflyWebContent PROPERTIES OUTPUT_NAME "${firefly_renderer_output_name}"
+                                 RUNTIME_OUTPUT_DIRECTORY "${firefly_helper_binary_dir}")
 ladybird_sign_helper_process(FireflyWebContent)
 if(WIN32)
     set_target_properties(
@@ -55,23 +94,8 @@ if(WIN32)
     firefly_stage_windows_helper(stage-firefly-helper FireflyWebContent
                                  "${firefly_helper_binary_dir}")
 else()
-    add_custom_target(
-        stage-firefly-helper
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${firefly_helper_binary_dir}"
-        COMMAND "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/stage_renderer_resources.py"
-                --source "${firefly_resource_source}" --destination "${firefly_helper_resources}"
-        DEPENDS FireflyWebContent ladybird ${ladybird_helper_processes}
-        VERBATIM)
-    foreach(helper IN LISTS ladybird_helper_processes)
-        if(NOT helper STREQUAL "WebContent")
-            add_custom_command(
-                TARGET stage-firefly-helper
-                POST_BUILD
-                COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE:${helper}>"
-                        "${firefly_helper_binary_dir}/${helper}"
-                VERBATIM)
-        endif()
-    endforeach()
+    firefly_stage_unix_helpers(stage-firefly-helper FireflyWebContent
+                               "${firefly_helper_binary_dir}" "${firefly_helper_resources}")
 endif()
 add_executable(firefly-preload-probe "${FIREFLY_SOURCE_DIR}/firefly/renderer/main.cpp")
 target_link_libraries(
@@ -147,8 +171,9 @@ if(FIREFLY_BUILD_RUNTIME)
                 firefly-byte-channel
                 firefly-renderer-process)
     set_target_properties(
-        FireflyRuntimeWebContent PROPERTIES OUTPUT_NAME WebContent RUNTIME_OUTPUT_DIRECTORY
-                                                                   "${firefly_runtime_binary_dir}")
+        FireflyRuntimeWebContent
+        PROPERTIES OUTPUT_NAME "${firefly_renderer_output_name}" RUNTIME_OUTPUT_DIRECTORY
+                                                                 "${firefly_runtime_binary_dir}")
     ladybird_sign_helper_process(FireflyRuntimeWebContent)
     if(WIN32)
         set_target_properties(
@@ -162,24 +187,8 @@ if(FIREFLY_BUILD_RUNTIME)
         firefly_stage_windows_helper(stage-firefly-runtime-helper FireflyRuntimeWebContent
                                      "${firefly_runtime_binary_dir}")
     else()
-        add_custom_target(
-            stage-firefly-runtime-helper
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${firefly_runtime_binary_dir}"
-            COMMAND
-                "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/stage_renderer_resources.py"
-                --source "${firefly_resource_source}" --destination "${firefly_runtime_resources}"
-            DEPENDS FireflyRuntimeWebContent ladybird ${ladybird_helper_processes}
-            VERBATIM)
-        foreach(helper IN LISTS ladybird_helper_processes)
-            if(NOT helper STREQUAL "WebContent")
-                add_custom_command(
-                    TARGET stage-firefly-runtime-helper
-                    POST_BUILD
-                    COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE:${helper}>"
-                            "${firefly_runtime_binary_dir}/${helper}"
-                    VERBATIM)
-            endif()
-        endforeach()
+        firefly_stage_unix_helpers(stage-firefly-runtime-helper FireflyRuntimeWebContent
+                                   "${firefly_runtime_binary_dir}" "${firefly_runtime_resources}")
     endif()
     add_dependencies(firefly stage-firefly-runtime-helper check-firefly-js)
     if(TARGET firefly-background-probe)

@@ -108,15 +108,18 @@ class HelperSources(unittest.TestCase):
             resources.mkdir()
             (resources / "resource.txt").write_bytes(b"real source fixture bytes")
             targets = source / "inputs.txt"
-            targets.write_text(f"WebContent.exe|{binary}\n{dll}\n")
+            targets.write_text(f"ladybird-render.exe|{binary}\n{dll}\n")
             revision = "1" * 40
             destination = root / "firefly-helper"
             stager.stage(destination, targets, resources, revision)
             sealed = stager.parse_seal(destination / stager.SEAL)
             self.assertEqual(
-                set(sealed), {"bin/WebContent.exe", "bin/provider.dll", "share/Lagom/resource.txt"}
+                set(sealed),
+                {"bin/ladybird-render.exe", "bin/provider.dll", "share/Lagom/resource.txt"},
             )
-            self.assertEqual((destination / "bin/WebContent.exe").read_bytes(), binary.read_bytes())
+            self.assertEqual(
+                (destination / "bin/ladybird-render.exe").read_bytes(), binary.read_bytes()
+            )
             finder = destination / ".DS_Store"
             finder.write_bytes(b"preserve Finder metadata")
             stager.stage(destination, targets, resources, revision)
@@ -130,8 +133,8 @@ class HelperSources(unittest.TestCase):
                 (packaged / stager.SEAL).read_bytes(), (destination / stager.SEAL).read_bytes()
             )
             self.assertNotEqual(
-                (packaged / "bin/WebContent.exe").stat().st_ino,
-                (destination / "bin/WebContent.exe").stat().st_ino,
+                (packaged / "bin/ladybird-render.exe").stat().st_ino,
+                (destination / "bin/ladybird-render.exe").stat().st_ino,
             )
             self.assertFalse((packaged / ".DS_Store").exists())
             unknown = destination / "bin/private.txt"
@@ -176,16 +179,18 @@ class HelperSources(unittest.TestCase):
             resources.mkdir()
             (resources / "resource.txt").write_bytes(b"owned resource fixture")
             targets = source / "inputs.txt"
-            targets.write_text(f"WebContent.exe|{binary}\n")
+            targets.write_text(f"ladybird-render.exe|{binary}\n")
             destination = root / "firefly-helper"
             original = stager.entries
 
             def mutate_before_inventory(path):
-                (path / "bin/WebContent.exe").write_bytes(b"changed after copy")
+                (path / "bin/ladybird-render.exe").write_bytes(b"changed after copy")
                 return original(path)
 
             with patch.object(stager, "entries", mutate_before_inventory):
-                with self.assertRaisesRegex(ValueError, r'"changed": \["bin/WebContent.exe"\]'):
+                with self.assertRaisesRegex(
+                    ValueError, r'"changed": \["bin/ladybird-render.exe"\]'
+                ):
                     stager.stage(destination, targets, resources, "1" * 40)
             self.assertFalse((destination / stager.SEAL).exists())
             self.assertTrue((destination / stager.JOURNAL).is_file())
@@ -222,7 +227,7 @@ class HelperSources(unittest.TestCase):
             resources.mkdir()
             (resources / "resource.txt").write_bytes(b"source-only resource fixture")
             targets = source / "inputs.txt"
-            targets.write_text(f"WebContent.exe|{binary}\n")
+            targets.write_text(f"ladybird-render.exe|{binary}\n")
             outside = root / "outside-private.txt"
             outside.write_bytes(b"external bytes must never be truncated")
             destination = root / "firefly-helper"

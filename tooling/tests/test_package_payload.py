@@ -5,11 +5,11 @@ import _support
 
 import json
 from pathlib import Path
-import re
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from native_package.helper_inventory import helper_inventory
 from native_package.payload import copy_application
 from package_linux import stage
 import package_macos
@@ -79,17 +79,32 @@ class AppPayload(unittest.TestCase):
 
 
 class MacHelperInventory(unittest.TestCase):
-    def test_pinned_helpers_include_system_probe(self):
-        source = (
-            package_macos.ROOT / "vendor/ladybird/Meta/CMake/ladybird_helper_processes.cmake"
-        ).read_text()
-        names = set(re.search(r"set\(ladybird_helper_processes\s+(.*?)\)", source, re.S)[1].split())
-        names.update(
-            re.findall(r"list\(APPEND ladybird_helper_processes ([A-Za-z0-9_]+)\)", source)
-        )
-        self.assertIn("SystemProbe", package_macos.HELPERS)
-        self.assertEqual(len(package_macos.HELPERS), len(set(package_macos.HELPERS)))
-        self.assertEqual(names, set(package_macos.HELPERS))
+    def test_native_helper_inventory_preserves_roles_and_executable_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            manifest = build / "firefly-runtime-helpers.txt"
+            manifest.write_text(
+                "CameraServer|ladybird-camera\nSystemProbe|ladybird-probe\n"
+                "WebContent|ladybird-render\n"
+            )
+            self.assertEqual(
+                helper_inventory(build),
+                {
+                    "CameraServer": "ladybird-camera",
+                    "SystemProbe": "ladybird-probe",
+                    "WebContent": "ladybird-render",
+                },
+            )
+            for invalid in [
+                "WebContent|../ladybird-render\n",
+                "RequestServer|ladybird-net\n",
+                "WebContent|ladybird-render\nWebContent|other-render\n",
+                "WebContent|ladybird-render\nCompositor|ladybird-render\n",
+            ]:
+                with self.subTest(invalid=invalid):
+                    manifest.write_text(invalid)
+                    with self.assertRaises(ValueError):
+                        helper_inventory(build)
 
     def test_system_probe_preserves_original_helper_security_metadata(self):
         source, destination = Path("/owned/build/helpers"), Path("/owned/package/helpers")
@@ -100,18 +115,18 @@ class MacHelperInventory(unittest.TestCase):
             return ({"upstream-entitlement": True}, "0x10000")
 
         with patch("package_macos.signing_state", side_effect=metadata):
-            package_macos.check_helpers(source, destination)
-        self.assertIn(source / "SystemProbe", seen)
-        self.assertIn(destination / "SystemProbe", seen)
+            package_macos.check_helpers(source, destination, ["ladybird-probe"])
+        self.assertIn(source / "ladybird-probe", seen)
+        self.assertIn(destination / "ladybird-probe", seen)
 
         def changed_metadata(path):
-            if path == destination / "SystemProbe":
+            if path == destination / "ladybird-probe":
                 return ({}, "0x0")
             return ({"upstream-entitlement": True}, "0x10000")
 
         with patch("package_macos.signing_state", side_effect=changed_metadata):
-            with self.assertRaisesRegex(RuntimeError, "SystemProbe"):
-                package_macos.check_helpers(source, destination)
+            with self.assertRaisesRegex(RuntimeError, "ladybird-probe"):
+                package_macos.check_helpers(source, destination, ["ladybird-probe"])
 
 
 if __name__ == "__main__":

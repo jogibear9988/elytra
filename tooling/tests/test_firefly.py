@@ -113,7 +113,7 @@ def crash_probe(binary, script):
             assert any(
                 int(pid) == renderer
                 and int(parent) == process.pid
-                and Path(command).name == "WebContent"
+                and Path(command).name == "ladybird-render"
                 for pid, parent, command in rows
             ), "Renderer must be an owned OS child"
             os.kill(renderer, signal.SIGKILL)

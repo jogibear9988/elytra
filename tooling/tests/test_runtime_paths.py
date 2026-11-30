@@ -32,7 +32,7 @@ def main():
 
         for layout in ["linux", "macos", "windows"]:
             prefix = root / f"{layout} source"
-            helper = "WebContent.exe" if layout == "windows" else "WebContent"
+            helper = "ladybird-render.exe" if layout == "windows" else "ladybird-render"
             binary = prefix / (
                 "Contents/MacOS/firefly"
                 if layout == "macos"

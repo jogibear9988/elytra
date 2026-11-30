@@ -213,7 +213,7 @@ int main(void) {
         resource = resources / "fixture.txt"
         resource.write_bytes(b"real helper resource fixture")
         targets = inputs / "targets.txt"
-        targets.write_text(f"WebContent.exe|{image}\n{bridge}\n{leaf}\n", encoding="utf-8")
+        targets.write_text(f"ladybird-render.exe|{image}\n{bridge}\n{leaf}\n", encoding="utf-8")
         sdk_helpers = inputs / "firefly-runtime"
         revision = "a" * 40
         subprocess.run(
@@ -307,7 +307,7 @@ int main(void) {
         )
         assert result.returncode == 37, result.returncode
         result = subprocess.run(
-            [str(relocated_app / "firefly-runtime/bin/WebContent.exe")],
+            [str(relocated_app / "firefly-runtime/bin/ladybird-render.exe")],
             cwd=working,
             env={**os.environ, "PATH": str(pe.system_directory())},
             timeout=15,

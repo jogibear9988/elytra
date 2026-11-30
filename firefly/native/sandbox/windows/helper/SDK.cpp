@@ -63,23 +63,23 @@ namespace {
     {
         switch (role) {
         case Role::WebContent:
-            return L"WebContent.exe";
+            return L"ladybird-render.exe";
         case Role::ImageDecoder:
-            return L"ImageDecoder.exe";
+            return L"ladybird-image.exe";
         case Role::Compositor:
-            return L"Compositor.exe";
+            return L"ladybird-gpu.exe";
         case Role::SystemProbe:
-            return L"SystemProbe.exe";
+            return L"ladybird-probe.exe";
         case Role::RequestServer:
-            return L"RequestServer.exe";
+            return L"ladybird-net.exe";
         case Role::AudioServer:
-            return L"AudioServer.exe";
+            return L"ladybird-audio.exe";
         case Role::MediaServer:
-            return L"MediaServer.exe";
+            return L"ladybird-media.exe";
         case Role::VideoDecoderServer:
-            return L"VideoDecoderServer.exe";
+            return L"ladybird-video.exe";
         case Role::WebRTCClient:
-            return L"WebRTCClient.exe";
+            return L"ladybird-webrtc.exe";
         case Role::Unsupported:
             return nullptr;
         }

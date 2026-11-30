@@ -112,7 +112,7 @@ def main():
                 renderer = linux_security(pid)
                 parent = linux_security(process.pid)
                 executable = (Path("/proc") / str(pid) / "exe").resolve(strict=True)
-                owned_helper = (binary.parent.parent / "firefly-runtime/bin/WebContent").resolve(
+                owned_helper = (binary.parent.parent / "firefly-runtime/bin/ladybird-render").resolve(
                     strict=True
                 )
                 assert executable == owned_helper, (executable, owned_helper)

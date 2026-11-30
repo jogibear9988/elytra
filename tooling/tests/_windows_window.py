@@ -104,7 +104,7 @@ def crash_renderer(probe, process, pid):
     assert windows, "No independently observed visible native HWND for the window probe"
     print(f"Observed native Windows HWNDs: {windows}")
     assert native.children(process.pid).get(pid, "").casefold() == "webcontent.exe", pid
-    expected = (probe.parent / "WebContent.exe").resolve(strict=True)
+    expected = (probe.parent / "ladybird-render.exe").resolve(strict=True)
     observed = native.inspect(pid)
     assert Path(observed["image"]) == expected, observed
     kernel = native.kernel

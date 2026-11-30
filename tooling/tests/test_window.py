@@ -101,7 +101,7 @@ def main():
                 if not any(
                     int(pid) == renderer_pid
                     and int(ppid) == process.pid
-                    and Path(command).name == "WebContent"
+                    and Path(command).name == "ladybird-render"
                     for pid, ppid, command in children
                 ):
                     raise AssertionError("Reported renderer is not an owned WebContent child")

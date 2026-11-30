@@ -129,7 +129,7 @@ jobs:
           python tooling/renderer_dependencies.py --check build/linux-renderer/renderer-manifest
           python tooling/check_upstream.py
           ldd build/linux-renderer/bin/firefly-renderer-probe
-          ldd build/linux-renderer/firefly-helper/bin/WebContent
+          ldd build/linux-renderer/firefly-helper/bin/ladybird-render
       - name: Actual LibWeb DOM, screenshot, process separation and Linux sandbox state
         run: |
           set -o pipefail
@@ -189,7 +189,7 @@ jobs:
           cmake --build build/linux-renderer --target firefly firefly-linux-environment-probe check-firefly-protocol-registration --parallel 3 2>&1 | tee build/linux-renderer-runtime-build.log
           python tooling/firefly_dependencies.py --check build/linux-renderer/firefly-manifest --linux
           ldd build/linux-renderer/bin/firefly
-          ldd build/linux-renderer/firefly-runtime/bin/WebContent
+          ldd build/linux-renderer/firefly-runtime/bin/ladybird-render
       - name: Trusted scheme configuration in actual diagnostic and production helpers
         run: |
           set -o pipefail
@@ -283,7 +283,7 @@ jobs:
             name=${name%.*}
             case "$name" in
               firefly) executable=build/linux-renderer/bin/firefly ;;
-              WebContent) executable=build/linux-renderer/firefly-runtime/bin/WebContent ;;
+              ladybird-render) executable=build/linux-renderer/firefly-runtime/bin/ladybird-render ;;
               *) executable="build/linux-renderer/bin/$name" ;;
             esac
             if [ -f "$executable" ]; then

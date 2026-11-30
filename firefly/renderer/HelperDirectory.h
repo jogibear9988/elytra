@@ -16,17 +16,19 @@
 
 namespace Firefly::Diagnostics {
 inline constexpr auto helper_names = Array {
-    "AudioServer"sv,
-    "Compositor"sv,
-    "Hub"sv,
-    "ImageDecoder"sv,
-    "MediaServer"sv,
-    "RequestServer"sv,
-    "VideoDecoderServer"sv,
-    "WebContent"sv,
-    "WebRTCClient"sv,
+    "ladybird-audio"sv,
+    "ladybird-camera"sv,
+    "ladybird-gpu"sv,
+    "ladybird-hub"sv,
+    "ladybird-image"sv,
+    "ladybird-media"sv,
+    "ladybird-net"sv,
+    "ladybird-probe"sv,
+    "ladybird-video"sv,
+    "ladybird-render"sv,
+    "ladybird-webrtc"sv,
 #if defined(AK_OS_MACOS)
-    "ProcessReaper"sv,
+    "ladybird-reaper"sv,
 #endif
 };
 
