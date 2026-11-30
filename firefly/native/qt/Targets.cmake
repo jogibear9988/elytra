@@ -142,6 +142,10 @@ add_library(
     "${CMAKE_CURRENT_LIST_DIR}/../file-access/Grants.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../file-picker/Picker.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../file-picker/Snapshot.cpp")
+if(WIN32)
+    target_sources(firefly-file-picker
+                   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../file-access/WindowsRead.cpp")
+endif()
 target_link_libraries(firefly-file-picker PUBLIC LibUnicode Qt::Widgets LibWebCommon LibCore LibIPC
                                                  AK)
 get_target_property(firefly_unicode_library_type LibUnicode TYPE)
@@ -168,6 +172,11 @@ add_executable(firefly-file-picker-probe
                "${FIREFLY_SOURCE_DIR}/firefly/tests/file-picker/NativeProbe.cpp")
 target_include_directories(firefly-file-picker-probe PRIVATE "${FIREFLY_SOURCE_DIR}/firefly")
 target_link_libraries(firefly-file-picker-probe PRIVATE firefly-file-picker)
+if(WIN32)
+    ladybird_windows_bin(firefly-file-picker-probe CONSOLE)
+    # The upstream Windows application deploys the native Qt platform plugin.
+    add_dependencies(firefly-file-picker-probe ladybird)
+endif()
 add_custom_target(
     check-firefly-file-picker
     COMMAND "$<TARGET_FILE:firefly-file-picker-probe>"

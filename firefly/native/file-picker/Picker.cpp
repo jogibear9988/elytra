@@ -133,7 +133,9 @@ void FilePicker::retire_document()
 ErrorOr<void> FilePicker::request_grants(
     FileAccessGrants::Document document, Selection const& selection, GrantCompletion complete)
 {
-    if (!FileAccessGrants::supported())
+    if (!FileAccessGrants::supported()
+        || (!FileAccessGrants::supports_writes()
+            && (selection.mode == Mode::SaveFile || selection.writable_directory)))
         return Error::from_errno(ENOTSUP);
     if (!document.namespace_id || !document.local_id || !complete)
         return Error::from_errno(EINVAL);

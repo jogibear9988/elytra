@@ -8,6 +8,10 @@
 #include <errno.h>
 #include <sys/stat.h>
 
+#ifdef AK_OS_WINDOWS
+#include "../file-access/WindowsRead.h"
+#endif
+
 namespace Firefly {
 ErrorOr<Vector<Web::HTML::SelectedFile>> FilePicker::snapshot(
     QStringList const& paths, bool multiple)
@@ -26,8 +30,12 @@ ErrorOr<Vector<Web::HTML::SelectedFile>> FilePicker::snapshot(
         StringView native(encoded.constData(), encoded.size());
         // Nonblocking open avoids waiting for a FIFO writer. Check the opened handle
         // with fstat so path replacement cannot bypass regular-file validation.
+#ifdef AK_OS_WINDOWS
+        auto file = TRY(WindowsFileAccess::open_absolute(native, FileAccessGrants::Kind::File));
+#else
         auto file = TRY(Core::File::open(
             native, Core::File::OpenMode::Read | Core::File::OpenMode::Nonblocking));
+#endif
         auto metadata = TRY(file->stat());
         if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0
             || static_cast<u64>(metadata.st_size) > max_file_bytes)

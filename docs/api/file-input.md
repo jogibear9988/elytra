@@ -231,11 +231,21 @@ that decision for the origin and location. Otherwise the approval applies
 to the current document. A same-origin worker can use a handle whose
 permission has been remembered. Native paths stay inside the browser.
 
+### Windows support
+
+The Windows provider implements read-only native file and directory
+selection, offset reads, directory iteration, and handle identity.
+It opens local drive paths and refuses reparse points and device paths.
+Writable selection, origin-private storage, and restoring native handles
+from IndexedDB remain unavailable on Windows. The Windows renderer
+workflow checks the native picker and grant layer. Full Windows desktop
+acceptance remains open.
+
 ### Remaining compatibility
 
 The native file-grant provider, drag-and-drop handles, and shared-worker
-storage are verified on macOS. Windows support, private-browsing storage, and Linux runtime
-verification remain open. The pinned Ladybird
+storage are verified on macOS. Windows runtime verification,
+private-browsing storage, and Linux runtime verification remain open. The pinned Ladybird
 build cannot yet start a service worker, so service-worker storage remains
 unavailable. The compatibility surface is tracked against the
 [File System Standard](https://fs.spec.whatwg.org/) and the

@@ -13,6 +13,10 @@
 #include <errno.h>
 #include <sys/stat.h>
 
+#ifdef AK_OS_WINDOWS
+#include <windows.h>
+#endif
+
 static void require(bool condition, char const* message)
 {
     if (!condition) {
@@ -170,7 +174,111 @@ int main(int argc, char** argv)
         "save chooser resolves the suggested file");
     require(!QFile::exists(chosen_paths.front()), "save chooser does not write file bytes");
     require(callbacks == 3, "path selections bypass HTML input snapshot completion");
-    if (Firefly::FileAccessGrants::supported()) {
+#ifdef AK_OS_WINDOWS
+    {
+        using Grants = Firefly::FileAccessGrants;
+        Grants::Document owner { 1, 1 };
+        Grants::Document foreign { 1, 2 };
+        auto select_file = select_folder;
+        select_file.mode = Picker::Mode::OpenFile;
+        Vector<Grants::Handle> selected;
+        auto open = picker.request_grants(owner, select_file, [&](auto result) {
+            require(!result.is_error(), "native Windows open-file grant");
+            selected = result.release_value();
+        });
+        require(!open.is_error(), "admit the Windows file chooser");
+        dialog->selectFile(path);
+        require(QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection)
+                && selected.size() == 1 && selected[0].kind == Grants::Kind::File,
+            "native Windows file chooser returns one file grant");
+
+        Vector<Grants::Handle> folders;
+        auto request = picker.request_grants(owner, select_folder, [&](auto result) {
+            require(!result.is_error(), "native Windows folder grant");
+            folders = result.release_value();
+        });
+        require(!request.is_error()
+                && QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection),
+            "accept native Windows folder");
+        require(folders.size() == 1 && folders[0].kind == Grants::Kind::Directory,
+            "folder selection remains a directory handle");
+
+        auto& grants = picker.grants();
+        auto const& root = folders.first().token;
+        auto file = MUST(grants.child(owner, root, "ä selected.txt"sv, Grants::Kind::File));
+        require(MUST(grants.is_same_entry(owner, selected[0].token, file.token)),
+            "Windows directory and open picker grants identify the same file");
+        auto slice = MUST(grants.read(owner, file.token, 6, 64));
+        require(slice.bytes() == "file"sv.bytes(), "Windows handle reads at an offset");
+        require(grants.read(foreign, file.token, 0, 1).is_error()
+                && grants.child(foreign, root, "empty.txt"sv, Grants::Kind::File).is_error(),
+            "Windows grants refuse a different document");
+        auto version = MUST(grants.file_version(owner, file.token));
+        require(!version.fingerprint.is_empty() && version.last_modified > 0,
+            "Windows fingerprint comes from the actual opened file");
+        auto duplicate = MUST(grants.duplicate_read_grant(owner, file.token));
+        require(MUST(grants.is_same_entry(owner, file.token, duplicate.token)),
+            "Windows file ID survives a duplicated handle");
+        auto relative = MUST(grants.resolve(owner, root, file.token));
+        require(relative.has_value() && relative->size() == 1
+                && relative->first() == "ä selected.txt"sv,
+            "Windows resolve checks directory-relative entry identity");
+
+        auto cursors = MUST(grants.begin_iteration(owner, root));
+        auto another = MUST(grants.begin_iteration(owner, root));
+        auto first = MUST(grants.next_entries(owner, cursors, 1));
+        auto again = MUST(grants.next_entries(owner, another, 1));
+        require(first.entries.size() == 1 && again.entries.size() == 1
+                && first.entries[0].name == again.entries[0].name,
+            "Windows directory cursors have independent positions");
+        bool found_file = first.entries[0].name == "ä selected.txt"sv;
+        for (auto const& entry :
+            MUST(grants.next_entries(owner, cursors, Grants::max_entries_per_page)).entries)
+            found_file |= entry.name == "ä selected.txt"sv;
+        require(found_file, "Windows native enumeration finds the Unicode basename");
+        grants.close_iteration(owner, another);
+
+        require(grants.child(owner, root, ".."sv, Grants::Kind::Directory).is_error()
+                && grants.child(owner, root, "empty.txt:stream"sv, Grants::Kind::File).is_error(),
+            "Windows rejects parent traversal and alternate streams");
+        require(grants.admit(owner, "//./pipe/test"sv, Grants::Kind::File).is_error(),
+            "Windows device paths stay outside file admission");
+        auto protected_bytes = path.toUtf8();
+        grants.set_private_area(MUST(
+            String::from_utf8(StringView(protected_bytes.constData(), protected_bytes.size()))));
+        require(grants.child(owner, root, "Ä SELECTED.TXT"sv, Grants::Kind::File).is_error(),
+            "Windows protected profile paths compare without case");
+        grants.set_private_area({});
+
+        auto alias = directory.filePath("alias");
+        constexpr DWORD flags
+            = SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+        auto alias_name = alias.toStdWString();
+        auto target_name = directory.path().toStdWString();
+        if (CreateSymbolicLinkW(alias_name.c_str(), target_name.c_str(), flags)) {
+            require(grants.child(owner, root, "alias"sv, Grants::Kind::Directory).is_error(),
+                "Windows refuses a child reparse point");
+            auto reparse_path = (alias + "/empty.txt").toUtf8();
+            require(grants
+                        .admit(owner, StringView(reparse_path.constData(), reparse_path.size()),
+                            Grants::Kind::File)
+                        .is_error(),
+                "Windows refuses an intermediate reparse point during admission");
+            require(RemoveDirectoryW(alias_name.c_str()), "remove Windows symlink fixture");
+        } else {
+            std::puts("SKIP Windows reparse fixture: symbolic-link creation unavailable");
+        }
+
+        require(MUST(grants.permission(owner, file.token, true)) == "denied"sv
+                && grants.begin_write(owner, file.token, false).is_error(),
+            "Windows read grants explicitly refuse writable streams");
+        picker.retire_document();
+        require(grants.read(owner, file.token, 0, 1).is_error(),
+            "Windows navigation revokes file grants");
+        std::puts("PASS native Windows read-only file and directory grants");
+    }
+#endif
+    if (Firefly::FileAccessGrants::supports_writes()) {
         using Grants = Firefly::FileAccessGrants;
         Grants::Document owner { 1, 1 };
         Grants::Document foreign { 1, 2 };

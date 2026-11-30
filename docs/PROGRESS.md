@@ -17774,6 +17774,23 @@ pinned checkout is clean and the second patch applies after GeometryUtils.
 Linux runtime verification, the Windows provider, private-browsing
 storage and service-worker startup remain open.
 
+
+## Implement Windows read-only native filesystem grants
+
+The Windows broker opens local drive paths one component at a time
+against native directory handles and refuses reparse points. File and
+directory pickers retain read grants that support byte ranges, file
+versions, identity, directory paging and relative resolution. Dropped
+items reuse the read broker. Browser write selection and write permission
+fail explicitly until the Windows write provider is implemented.
+
+The macOS Release rebuild and native picker regression passed. Both
+Windows-specific provider sources compiled into x64 COFF objects using
+Clang and a MinGW sysroot with local compatibility shims for upstream
+Windows headers. The new native Qt picker and grant gate is queued in
+the hosted Windows renderer workflow. Native Windows acceptance, staged
+writes, origin-private storage and durable native references remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

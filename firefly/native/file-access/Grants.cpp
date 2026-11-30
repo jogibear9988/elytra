@@ -9,12 +9,14 @@
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
-#include <AK/Time.h>
 #include <AK/Utf8View.h>
 #include <LibCore/System.h>
 #include <errno.h>
 
-#ifndef AK_OS_WINDOWS
+#ifdef AK_OS_WINDOWS
+#include "WindowsRead.h"
+#else
+#include <AK/Time.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -31,7 +33,9 @@ struct FileAccessGrants::Cursor {
 public:
     Document owner;
     String directory_token;
-#ifndef AK_OS_WINDOWS
+#ifdef AK_OS_WINDOWS
+    NonnullOwnPtr<WindowsFileAccess::DirectoryCursor> stream;
+#else
     DIR* stream;
 
     ~Cursor()
@@ -101,6 +105,11 @@ FileAccessGrants::FileAccessGrants() = default;
 FileAccessGrants::~FileAccessGrants() = default;
 
 bool FileAccessGrants::supported()
+{
+    return true;
+}
+
+bool FileAccessGrants::supports_writes()
 {
 #ifdef AK_OS_WINDOWS
     return false;
@@ -230,11 +239,17 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit(
     Document owner, StringView path, Kind kind, bool writable)
 {
 #ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)path;
-    (void)kind;
-    (void)writable;
-    return Error::from_errno(ENOTSUP);
+    if (writable)
+        return Error::from_errno(ENOTSUP);
+    if (!owner.namespace_id || !owner.local_id)
+        return Error::from_errno(EINVAL);
+    if (m_entries.size() >= max_grants)
+        return Error::from_errno(ENOSPC);
+
+    auto file = TRY(WindowsFileAccess::open_absolute(path, kind));
+    TRY(check_public_directory(file->fd()));
+    auto canonical = TRY(WindowsFileAccess::path(*file));
+    return remember(owner, LexicalPath::basename(canonical.to_byte_string()), kind, move(file));
 #else
     if (!owner.namespace_id || !owner.local_id || !path.starts_with('/') || path.length() > 4096
         || path.contains('\0'))
@@ -278,15 +293,14 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_save(Document owner, S
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::duplicate_read_grant(
     Document owner, String const& token)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token));
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
+#ifdef AK_OS_WINDOWS
+    auto fd = TRY(Core::System::dup(entry->descriptor->fd()));
+#else
     auto fd = fcntl(entry->descriptor->fd(), F_DUPFD_CLOEXEC, 0);
+#endif
     if (fd < 0)
         return Error::from_errno(errno);
     ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
@@ -299,7 +313,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::duplicate_read_grant(
     m_entries.find(handle.token)->value.native_reference = reference;
     handle.native_reference = move(reference);
     return handle;
-#endif
 }
 
 #ifndef AK_OS_WINDOWS
@@ -816,12 +829,16 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     Document owner, String const& token, StringView name, Kind kind, bool create)
 {
 #ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)name;
-    (void)kind;
-    (void)create;
-    return Error::from_errno(ENOTSUP);
+    if (create)
+        return Error::from_errno(ENOTSUP);
+    auto parent = TRY(lookup(owner, token, Kind::Directory));
+    if (m_entries.size() >= max_grants)
+        return Error::from_errno(ENOSPC);
+
+    TRY(check_public_directory(parent->descriptor->fd()));
+    auto file = TRY(WindowsFileAccess::open_child(*parent->descriptor, name, kind));
+    TRY(check_public_directory(file->fd()));
+    return remember(owner, name, kind, move(file));
 #else
     auto parent = TRY(lookup(owner, token, Kind::Directory));
     if (!is_entry_name(name) || !Utf8View { name }.validate())
@@ -924,14 +941,11 @@ ErrorOr<void> FileAccessGrants::remove(
 ErrorOr<bool> FileAccessGrants::is_same_entry(
     Document owner, String const& left, String const& right) const
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)left;
-    (void)right;
-    return Error::from_errno(ENOTSUP);
-#else
     auto a = TRY(lookup(owner, left, false));
     auto b = TRY(lookup(owner, right, false));
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::is_same_entry(*a->descriptor, *b->descriptor);
+#else
     if (static_cast<bool>(a->private_bucket) != static_cast<bool>(b->private_bucket))
         return false;
     if (a->private_bucket)
@@ -946,14 +960,12 @@ ErrorOr<bool> FileAccessGrants::is_same_entry(
 ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
     Document owner, String const& token, String const& descendant_token) const
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)descendant_token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto directory = TRY(lookup(owner, token, Kind::Directory));
     auto descendant = TRY(lookup(owner, descendant_token));
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::resolve(
+        *directory->descriptor, *descendant->descriptor, descendant->kind);
+#else
     if (static_cast<bool>(directory->private_bucket)
         != static_cast<bool>(descendant->private_bucket))
         return Optional<Vector<String>> {};
@@ -1404,7 +1416,10 @@ bool FileAccessGrants::in_private_area(StringView path) const
 ErrorOr<void> FileAccessGrants::check_public_directory(int fd) const
 {
 #ifdef AK_OS_WINDOWS
-    (void)fd;
+    auto view = TRY(Core::File::adopt_fd(
+        fd, Core::File::OpenMode::Read, Core::File::ShouldCloseFileDescriptor::No));
+    if (TRY(WindowsFileAccess::is_within(*view, m_private_area.bytes_as_string_view())))
+        return Error::from_errno(EACCES);
 #else
     if (!m_private_area.is_empty()) {
         auto path = TRY(descriptor_path(fd));
@@ -1419,6 +1434,8 @@ ErrorOr<StringView> FileAccessGrants::permission(
     Document owner, String const& token, bool writable) const
 {
     auto entry = TRY(lookup(owner, token, false));
+    if (writable && !supports_writes())
+        return "denied"sv;
     if (!entry->readable)
         return entry->read_denied || (writable && entry->write_denied) ? "denied"sv : "prompt"sv;
     if (!writable || entry->writable)
@@ -1433,20 +1450,18 @@ ErrorOr<String> FileAccessGrants::name(Document owner, String const& token) cons
 
 ErrorOr<String> FileAccessGrants::directory_hint(Document owner, String const& token) const
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token));
     if (entry->private_bucket)
         return Error::from_errno(EACCES);
+#ifdef AK_OS_WINDOWS
+    auto path = TRY(WindowsFileAccess::path(*entry->descriptor));
+#else
     auto path = TRY(descriptor_path(entry->descriptor->fd()));
+#endif
     if (entry->kind == Kind::Directory)
         return path;
     auto directory = LexicalPath::dirname(path.to_byte_string());
     return String::from_utf8(directory.view());
-#endif
 }
 
 bool FileAccessGrants::has_native_reference(Document owner, String const& token) const
@@ -1551,12 +1566,10 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
 ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     Document owner, String const& token) const
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token, Kind::File));
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::version(*entry->descriptor);
+#else
     OwnPtr<Core::File> current;
     if (entry->private_bucket)
         current = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
@@ -1578,14 +1591,12 @@ ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
 ErrorOr<ByteBuffer> FileAccessGrants::read(
     Document owner, String const& token, u64 offset, size_t count) const
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)offset;
-    (void)count;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token, Kind::File));
+#ifdef AK_OS_WINDOWS
+    if (count > max_read_size || offset > static_cast<u64>(NumericLimits<i64>::max()) - count)
+        return Error::from_errno(EINVAL);
+    return WindowsFileAccess::read(*entry->descriptor, offset, count);
+#else
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
         return Error::from_errno(EINVAL);
 
@@ -1610,15 +1621,18 @@ String FileAccessGrants::new_token() const
 
 ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& directory_token)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)directory_token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto directory = TRY(lookup(owner, directory_token, Kind::Directory));
     if (m_cursors.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
 
+#ifdef AK_OS_WINDOWS
+    auto stream = TRY(WindowsFileAccess::DirectoryCursor::open(*directory->descriptor));
+    auto cursor = TRY(
+        adopt_nonnull_own_or_enomem(new (nothrow) Cursor { owner, directory_token, move(stream) }));
+    auto token = new_token();
+    TRY(m_cursors.try_set(token, move(cursor)));
+    return token;
+#else
     // A fresh directory description gives every iterator its own position.
     auto file = directory->private_bucket
         ? TRY(directory->private_bucket->open_locator(
@@ -1645,12 +1659,6 @@ ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& 
 ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
     Document owner, String const& token, size_t count)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)count;
-    return Error::from_errno(ENOTSUP);
-#else
     auto it = m_cursors.find(token);
     if (it == m_cursors.end() || it->value->owner != owner)
         return Error::from_errno(EACCES);
@@ -1659,6 +1667,30 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
 
     DirectoryPage page;
     TRY(page.entries.try_ensure_capacity(count));
+#ifdef AK_OS_WINDOWS
+    auto directory = TRY(lookup(owner, it->value->directory_token, Kind::Directory));
+    TRY(check_public_directory(directory->descriptor->fd()));
+    ArmedScopeGuard retire = [&] { m_cursors.remove(it); };
+    auto& stream = *it->value->stream;
+    for (size_t scans = 0; scans < max_scans_per_page && page.entries.size() < count; ++scans) {
+        auto entry = TRY(stream.next());
+        if (stream.is_done()) {
+            page.done = true;
+            return page;
+        }
+
+        if (!entry.has_value())
+            continue;
+        if (!m_private_area.is_empty()) {
+            auto candidate = WindowsFileAccess::open_child(
+                *directory->descriptor, entry->name.bytes_as_string_view(), entry->kind);
+            if (candidate.is_error() || check_public_directory(candidate.value()->fd()).is_error())
+                continue;
+        }
+
+        page.entries.append(entry.release_value());
+    }
+#else
     auto* stream = it->value->stream;
     String public_directory;
     if (!m_private_area.is_empty()
@@ -1701,9 +1733,9 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
             S_ISDIR(metadata.st_mode) ? Kind::Directory : Kind::File });
     }
 
+#endif
     retire.disarm();
     return page;
-#endif
 }
 
 void FileAccessGrants::close_iteration(Document owner, String const& token)
