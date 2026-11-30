@@ -7,9 +7,11 @@ import copy
 import json
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
 import warnings
 import zipfile
 
+from build_release import install_release_assets
 from verify_release_artifacts import decode_json, digest, verify, verify_remote, notes
 
 REPOSITORY = "example/elytra"
@@ -76,7 +78,42 @@ def checksums(root):
     (root / "SHA256SUMS-macos-arm64.json").write_text(json.dumps(files))
 
 
+def test_install_release_assets(root):
+    destination = root / "release-assets"
+    staged = root / "release-work-test" / "release-assets"
+    staged.mkdir(parents=True)
+    (staged / "first.zip").write_bytes(b"first")
+    install_release_assets(staged, destination)
+    assert (destination / "first.zip").read_bytes() == b"first" and not staged.exists()
+
+    staged.mkdir()
+    (staged / "second.zip").write_bytes(b"second")
+    rename = Path.rename
+
+    def reject_staged_rename(path, target):
+        if path == staged:
+            raise OSError("fixture: failed final rename")
+        return rename(path, target)
+
+    with patch.object(Path, "rename", reject_staged_rename):
+        try:
+            install_release_assets(staged, destination)
+        except OSError as error:
+            assert str(error) == "fixture: failed final rename"
+        else:
+            raise AssertionError("A failed installation reported success")
+    assert (destination / "first.zip").read_bytes() == b"first"
+    assert (staged / "second.zip").read_bytes() == b"second"
+
+    install_release_assets(staged, destination)
+    assert list(destination.iterdir()) == [destination / "second.zip"]
+    assert (destination / "second.zip").read_bytes() == b"second"
+    assert not list(root.glob("*-previous"))
+
+
 def main():
+    with tempfile.TemporaryDirectory(prefix="elytra-release-install-") as directory:
+        test_install_release_assets(Path(directory))
     with tempfile.TemporaryDirectory(prefix="elytra-release-policy-") as directory:
         root = Path(directory)
         run = fixture(root)

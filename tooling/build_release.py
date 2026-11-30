@@ -269,8 +269,38 @@ def main():
         args.jobs,
     )
     run(sys.executable, "tooling/tests/test_example_assets.py", "--mite", build / "bin/mite")
-    examples = ROOT / "build/desktop-examples"
-    reference_examples = ROOT / "build/desktop-examples-reference"
+    with tempfile.TemporaryDirectory(prefix="release-work-", dir=ROOT / "build") as directory:
+        staged = package_release(args, version_tag, build, Path(directory))
+        destination = ROOT / "build/release-assets"
+        install_release_assets(staged, destination)
+    print("Verified release assets:", destination)
+
+
+def install_release_assets(staged, destination):
+    """Replace the published local archives only after the staged set passes acceptance."""
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise ValueError(f"Expected a release asset directory at {destination}")
+
+    # Keep recovery outside the temporary workspace so a failed rollback cannot
+    # discard the previous release during temporary-directory cleanup.
+    previous = staged.parent.with_name(staged.parent.name + "-previous")
+    if previous.exists() or previous.is_symlink():
+        raise ValueError(f"Recovery directory already exists at {previous}")
+    if destination.exists():
+        destination.rename(previous)
+    try:
+        staged.rename(destination)
+    except OSError:
+        if previous.exists():
+            previous.rename(destination)
+        raise
+    if previous.exists():
+        shutil.rmtree(previous)
+
+
+def package_release(args, version_tag, build, work):
+    examples = work / "desktop-examples"
+    reference_examples = work / "desktop-examples-reference"
     run("node", "tooling/build_electron_examples.mjs", examples, "firefly")
     run("node", "tooling/build_electron_examples.mjs", reference_examples, "electron")
     run(
@@ -286,7 +316,7 @@ def main():
         "--electron-apps",
         reference_examples,
     )
-    designer = ROOT / "build/designer-app"
+    designer = work / "designer-app"
     run(
         sys.executable,
         "tooling/build_designer.py",
@@ -306,8 +336,15 @@ def main():
         "--firefly",
         ROOT / "build/renderer/bin/firefly",
     )
-    code_oss = ROOT / "build/code-oss-app"
-    run(sys.executable, "tooling/build_code_oss.py", "--output", code_oss)
+    code_oss = work / "code-oss-app"
+    run(
+        sys.executable,
+        "tooling/build_code_oss.py",
+        "--output",
+        code_oss,
+        "--overlay",
+        work / "code-oss-release-overlay",
+    )
     if sys.platform == "darwin":
         run(
             "cmake",
@@ -345,7 +382,7 @@ def main():
             "/tmp/ef-release-codeoss",
             env=environment,
         )
-    stage = ROOT / "build/release-stage"
+    stage = work / "release-stage"
     if sys.platform != "darwin":
         raise RuntimeError("Native desktop packaging not implemented for " + sys.platform)
     run("cargo", "fetch", "--locked", "--manifest-path", ROOT / "vendor/ladybird/Cargo.toml")
@@ -354,6 +391,8 @@ def main():
         "tooling/package_macos.py",
         "--mite-build",
         build,
+        "--designer",
+        designer,
         "--output",
         stage,
         "--version",
@@ -395,7 +434,7 @@ def main():
     )
     run(stage / "Firefly.app/Contents/MacOS/Launcher", "--smoke", timeout=40)
     # Separate runtime/framework/sample archives; all include relevant notices.
-    destination = ROOT / "build/release-assets"
+    destination = work / "release-assets"
     destination.mkdir()
     suffix = "macos-" + platform.machine().lower()
     items = [
@@ -418,7 +457,7 @@ def main():
     (destination / f"SIZE-{suffix}.json").write_text(json.dumps(sizes, indent=2) + "\n")
     manifest = {file.name: digest(file) for file in destination.iterdir() if file.is_file()}
     (destination / f"SHA256SUMS-{suffix}.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print("Verified release assets:", destination)
+    return destination
 
 
 if __name__ == "__main__":

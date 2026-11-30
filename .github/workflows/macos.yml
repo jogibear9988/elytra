@@ -116,12 +116,15 @@ jobs:
         if: always()
         run: |
           python3 - <<'PY'
-          import json,os,pathlib
-          files=list(pathlib.Path('build/release-assets').glob('SIZE-*.json'))
+          import json,os,pathlib,zipfile
+          assets=pathlib.Path('build/release-assets')
+          files=list(assets.glob('SIZE-*.json'))
           if files:
               data=json.loads(files[0].read_text())
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
-                  metadata=json.loads(pathlib.Path('build/release-stage/BUILD.json').read_text())
+                  framework,=(name for name in data['archives'] if name.startswith('firefly-'))
+                  with zipfile.ZipFile(assets / framework) as archive:
+                      metadata=json.loads(archive.read('archive-firefly/BUILD.json'))
                   out.write('## Build profile\n\n| Project | CPU baseline | C++ LTO | C++ size flag |\n| --- | --- | --- | --- |\n')
                   for name in ['mite','firefly']:
                       profile=metadata.get('cppSizeOptimization',{}).get(name,{})

@@ -19535,6 +19535,22 @@ results with the capability-drop audit mask enabled, then restored the
 mask. The required kernel receipt for the timed-out connection is
 still missing.
 
+## Make native release staging repeatable
+
+The release driver puts the compiled examples, Designer and Code-OSS
+samples, app bundles and candidate archives in a temporary build
+directory. After archive extraction and acceptance, it replaces
+`build/release-assets`. If installation fails, the previous directory
+is restored. The macOS workflow reads its size profile from the
+Firefly archive's BUILD.json.
+
+The publication fixture verifies initial installation, replacement and
+restoration after a forced rename failure. A macOS run used the real
+`ditto` archive writer twice and verified the workflow summary against
+each installed archive. This exercised release staging and metadata
+without rebuilding or launching a desktop app. Full hosted package
+acceptance remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -242,9 +242,11 @@ so this also defaults off. Combining
 --lto and --optimize-size requires its own native validation; no size/performance
 claim follows merely from selecting either flag.
 
-Use fresh owned build/release-stage, build/designer-app, build/code-oss-app,
-build/code-oss-release-overlay, build/archive-* and build/release-assets outputs; the scripts reject existing output instead of
-silently mixing versions. The driver checks the tag and tracked source state,
+The release driver stages the examples, sample apps and archives in a temporary
+directory for each run. It replaces `build/release-assets` after the staged
+archives pass extraction and acceptance. A failed build leaves the previous
+archives available. Standalone sample and packaging commands still require
+fresh output paths. The driver checks the tag and tracked source state,
 bootstraps pinned dependencies, configures a Release Mite build, runs CTest, builds
 Firefly and its renderer/isolation/helper gates, compiles both samples, runs their
 required workflows, packages and tests the relocated apps, then creates
