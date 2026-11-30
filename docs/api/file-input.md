@@ -144,6 +144,12 @@ or call `removeEntry()`, during a user gesture. If approval is needed, the
 browser prompts before changing the directory. Read-only lookups leave the
 directory permission unchanged. Workers need an existing write grant.
 
+On the Ladybird refresh candidate, `removeEntry()` and `remove()` reject
+with `NoModificationAllowedError` when a writable stream holds the file
+or an origin-private synchronous access handle holds a conflicting lock.
+Recursive removal checks descendant locks before removing any entries.
+A removed native file handle reports `NotFoundError` on subsequent reads.
+
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.
 If the destination has changed since the writer opened, closing rejects

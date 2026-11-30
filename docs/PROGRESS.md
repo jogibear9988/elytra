@@ -19386,6 +19386,31 @@ and Firefly, including Firefly's generated adapter checks. Native builds and
 renderer acceptance are required before promotion, including the file
 access browser fixture and Linux ELF packaging.
 
+## Share lock preflight for file and directory removal
+
+Both `removeEntry()` and a handle's `remove()` preflight writer and sync
+locks before recursive removal in picker-granted directories and
+origin-private storage. The provider locks each distinct file once, so a
+directory can contain multiple hard links to the same file. Named native
+removal retires outstanding grants to deleted entries. A grant to a file
+moved outside the directory continues to read the selected file. If
+recursive removal fails partway, tracked grants to entries that still
+exist retain their access.
+
+The macOS ARM64 Release session probe passed at Ladybird `f5ebd838d`.
+It covers named native removal, alias retirement, hard links and a
+retained grant to a file moved out of the selected directory. It also
+checks that staged native writes and origin-private sync access prevent
+recursive removal before siblings are touched. The JavaScript fixture
+covers named and recursive removal for both native and origin-private
+handles. It passed syntax and style checks. Browser runtime acceptance
+and Windows and Linux execution remain pending.
+
+The standalone Mite Release build at the same pin passed all 172 CTest
+suites on macOS ARM64. The previous Windows AppContainer failure persists
+on the refresh candidate because the runner did not report the expected
+WFP denial event.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <errno.h>
+#include <filesystem>
 
 namespace {
 
@@ -359,6 +360,53 @@ int main(int argc, char** argv)
         require(missing_child.is_error() && missing_child.error().code() == ENOENT,
             "removing a native directory retires its descendants' file grants");
 
+        auto named_tree = MUST(page_grants.child(
+            page, move_destination.token, "named-remove"sv, Grants::Kind::Directory, true));
+        auto named_file = MUST(
+            page_grants.child(page, named_tree.token, "locked.txt"sv, Grants::Kind::File, true));
+        auto named_neighbor = MUST(
+            page_grants.child(page, named_tree.token, "neighbor.txt"sv, Grants::Kind::File, true));
+        auto named_writer = MUST(page_grants.begin_write(page, named_file.token, false));
+        auto locked_named = page_grants.remove(page, named_tree.token, "locked.txt"sv, false);
+        require(locked_named.is_error() && locked_named.error().code() == ENOLCK,
+            "named removal respects a writer on a native file");
+        auto locked_named_tree
+            = page_grants.remove(page, move_destination.token, "named-remove"sv, true);
+        require(locked_named_tree.is_error() && locked_named_tree.error().code() == ENOLCK
+                && QFileInfo::exists(
+                    fixture_directory.filePath("native-destination/named-remove/neighbor.txt")),
+            "named recursive native removal checks locks before unlinking siblings");
+        MUST(page_grants.finish_write(page, named_writer, false));
+        MUST(page_grants.remove(page, named_tree.token, "locked.txt"sv, false));
+        auto removed_named = page_grants.read(page, named_file.token, 0, 1);
+        require(removed_named.is_error() && removed_named.error().code() == ENOENT,
+            "named native removal retires an outstanding file grant");
+        auto named_neighbor_path
+            = fixture_directory.filePath("native-destination/named-remove/neighbor.txt");
+        auto linked_neighbor_path
+            = fixture_directory.filePath("native-destination/named-remove/hard-link.txt");
+        std::error_code link_error;
+        std::filesystem::create_hard_link(named_neighbor_path.toStdU16String(),
+            linked_neighbor_path.toStdU16String(), link_error);
+        require(!link_error, "create a second link to the same file within the picked tree");
+        auto moved_out = MUST(
+            page_grants.child(page, named_tree.token, "move-out.txt"sv, Grants::Kind::File, true));
+        auto moved_out_path
+            = fixture_directory.filePath("native-destination/named-remove/move-out.txt").toUtf8();
+        auto retained_alias
+            = MUST(worker_grants.admit(worker, view(moved_out_path), Grants::Kind::File));
+        MUST(page_grants.move_native_entry(page, moved_out.token, move_destination.token, {}));
+        MUST(page_grants.remove(page, move_destination.token, "named-remove"sv, true));
+        require(!worker_grants.read(worker, retained_alias.token, 0, 1).is_error(),
+            "a file moved out of a removed subtree retains its existing read grant");
+        worker_grants.release(worker, retained_alias.token);
+        require(!QFileInfo::exists(linked_neighbor_path),
+            "recursive removal can remove multiple links to the same file");
+        auto removed_named_neighbor = page_grants.read(page, named_neighbor.token, 0, 1);
+        require(
+            removed_named_neighbor.is_error() && removed_named_neighbor.error().code() == ENOENT,
+            "named native subtree removal retires descendant file grants");
+
         auto old_native_path
             = fixture_directory.filePath("native-destination/stale-unlink.txt").toUtf8();
         auto old_native_grant = MUST(page_grants.admit_save(page, view(old_native_path)));
@@ -515,7 +563,19 @@ int main(int argc, char** argv)
             = page_grants.move_private_entry(page, tree.token, target_folder.token, {});
         require(while_reading.is_error() && while_reading.error().code() == ENOLCK,
             "a directory move refuses a descendant's sync read lock");
+        auto private_neighbor
+            = MUST(page_grants.child(page, tree.token, "neighbor.txt"sv, Grants::Kind::File, true));
+        auto removing_locked_tree = page_grants.remove(page, root.token, "tree"sv, true);
+        require(removing_locked_tree.is_error() && removing_locked_tree.error().code() == ENOLCK
+                && !page_grants.child(page, tree.token, "neighbor.txt"sv, Grants::Kind::File)
+                    .is_error(),
+            "private recursive removal checks sync locks before unlinking siblings");
+        auto removing_locked_handle = page_grants.remove_private_entry(page, tree.token, true);
+        require(
+            removing_locked_handle.is_error() && removing_locked_handle.error().code() == ENOLCK,
+            "direct private subtree removal uses the same lock preflight");
         worker_grants.close_sync(worker, leaf_lock);
+        page_grants.release(page, private_neighbor.token);
 
         auto into_child = page_grants.move_private_entry(page, tree.token, branch.token, {});
         require(into_child.is_error() && into_child.error().code() == EXDEV,

@@ -632,6 +632,40 @@ try {
       directoryMissing = error.name === 'NotFoundError';
     }
     check(directoryMissing, 'direct recursive removal unlinks a picked directory');
+
+    for (const root of [selectedDirectory, privateRoot]) {
+      const tree = await root.getDirectoryHandle('named-remove-tree', { create: true });
+      const file = await tree.getFileHandle('locked.txt', { create: true });
+      await tree.getFileHandle('neighbor.txt', { create: true });
+      const staged = await file.createWritable();
+      try {
+        for (const remove of [
+          () => tree.removeEntry(file.name),
+          () => root.removeEntry(tree.name, { recursive: true }),
+        ]) {
+          let refused;
+          try {
+            await remove();
+          } catch (error) {
+            refused = error.name === 'NoModificationAllowedError';
+          }
+          check(refused, 'removeEntry honors active writer locks');
+        }
+        check((await tree.getFileHandle('neighbor.txt')).name === 'neighbor.txt',
+          'a refused recursive removeEntry preserves neighboring files');
+      } finally {
+        await staged.abort();
+      }
+      await tree.removeEntry(file.name);
+      let fileMissing;
+      try {
+        await file.getFile();
+      } catch (error) {
+        fileMissing = error.name === 'NotFoundError';
+      }
+      check(fileMissing, 'removeEntry invalidates the removed file handle');
+      await root.removeEntry(tree.name, { recursive: true });
+    }
   }
 
   if (new URL(location.href).searchParams.has('check-native-move')) {

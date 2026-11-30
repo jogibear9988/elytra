@@ -1,6 +1,7 @@
 /** Native opens anchored to Windows directory handles. The renderer only sees saved grants. */
 #include "WindowsFiles.h"
 #include <AK/CharacterTypes.h>
+#include <AK/HashTable.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf8View.h>
@@ -506,8 +507,8 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
 }
 
 static ErrorOr<void> lock_subtree(Core::File const& directory, Core::File const* target,
-    size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks,
-    StringView protected_area)
+    size_t depth, size_t& remaining, HashTable<String>& locked_ids,
+    Vector<NonnullOwnPtr<Core::File>>& locks, StringView protected_area)
 {
     if (TRY(is_within(directory, protected_area)))
         return Error::from_errno(EACCES);
@@ -533,8 +534,11 @@ static ErrorOr<void> lock_subtree(Core::File const& directory, Core::File const*
 
         auto opened = TRY(open_child(directory, entry->name.bytes_as_string_view(), entry->kind));
         if (entry->kind == Kind::Directory) {
-            TRY(lock_subtree(*opened, target, depth - 1, remaining, locks, protected_area));
-        } else {
+            TRY(lock_subtree(
+                *opened, target, depth - 1, remaining, locked_ids, locks, protected_area));
+        } else if (TRY(locked_ids.try_set(
+                       TRY(persistent_identity(*opened)), AK::HashSetExistingEntryBehavior::Keep))
+            == AK::HashSetResult::InsertedNewEntry) {
             TRY(lock_file(*opened, true));
             TRY(locks.try_append(move(opened)));
         }
@@ -560,8 +564,9 @@ ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_n
                 unlock_file(*file);
         };
 
-        TRY(lock_subtree(
-            *contents, &destination_directory, remaining_depth, remaining, locks, protected_area));
+        HashTable<String> locked_ids;
+        TRY(lock_subtree(*contents, &destination_directory, remaining_depth, remaining, locked_ids,
+            locks, protected_area));
         return rename_relative(*source, destination_directory, destination_name, false);
     }
 
@@ -911,7 +916,7 @@ ErrorOr<void> measure_bucket(Core::File const& directory, size_t depth, size_t& 
 
 static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recursive,
     StringView protected_area, size_t remaining_depth, size_t& remaining_entries,
-    size_t& remaining_scans, bool honor_file_locks)
+    size_t& remaining_scans)
 {
     if (remaining_depth == 0 || remaining_entries == 0)
         return Error::from_errno(E2BIG);
@@ -930,8 +935,8 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
             auto child = TRY(cursor->next(DirectoryCursor::Mode::Remove));
             if (!child.has_value())
                 continue;
-            auto child_handle = open_relative(entry, child->name.bytes_as_string_view(),
-                child->kind, honor_file_locks ? Access::RemoveLocked : Access::Remove);
+            auto child_handle = open_relative(
+                entry, child->name.bytes_as_string_view(), child->kind, Access::Remove);
             if (child_handle.is_error()) {
                 if (child_handle.error().is_errno() && child_handle.error().code() == ENOENT)
                     continue;
@@ -939,21 +944,13 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
             }
 
             TRY(remove_tree(*child_handle.value(), child->kind, true, protected_area,
-                remaining_depth - 1, remaining_entries, remaining_scans, honor_file_locks));
+                remaining_depth - 1, remaining_entries, remaining_scans));
             cursor->restart();
         }
 
         if (TRY(is_within(entry, protected_area)))
             return Error::from_errno(EACCES);
     }
-
-    bool locked = honor_file_locks && kind == Kind::File;
-    if (locked)
-        TRY(lock_file(entry, true));
-    ScopeGuard unlock = [&] {
-        if (locked)
-            unlock_file(entry);
-    };
 
     constexpr DWORD remove_name = 0x1;
     constexpr DWORD posix_semantics = 0x2;
@@ -965,24 +962,22 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
 }
 
 ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
-    StringView protected_area, bool honor_file_locks, Core::File const* expected_source)
+    StringView protected_area, Core::File const& expected_source)
 {
     if (TRY(is_within(directory, protected_area)))
         return Error::from_errno(EACCES);
 
     auto kind = Kind::File;
-    auto access = honor_file_locks || expected_source ? Access::RemoveLocked : Access::Remove;
-    auto entry = open_relative(directory, name, kind, access);
+    auto entry = open_relative(directory, name, kind, Access::RemoveLocked);
     if (entry.is_error() && entry.error().is_errno() && entry.error().code() == EISDIR) {
         kind = Kind::Directory;
-        entry = open_relative(directory, name, kind, access);
+        entry = open_relative(directory, name, kind, Access::RemoveLocked);
     }
 
-    if (entry.is_error()) {
-        if (!expected_source && entry.error().is_errno() && entry.error().code() == ENOENT)
-            return {};
+    if (entry.is_error())
         return entry.release_error();
-    }
+    if (!TRY(is_same_entry(*entry.value(), expected_source)))
+        return Error::from_errno(ENOENT);
 
     Vector<NonnullOwnPtr<Core::File>> locks;
     bool held_file = false;
@@ -993,22 +988,20 @@ ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool re
             unlock_file(*file);
     };
 
-    if (expected_source) {
-        if (!TRY(is_same_entry(*entry.value(), *expected_source)))
-            return Error::from_errno(ENOENT);
-        if (kind == Kind::Directory && recursive) {
-            size_t remaining = 4095;
-            TRY(lock_subtree(*entry.value(), nullptr, 64, remaining, locks, protected_area));
-        } else if (kind == Kind::File) {
-            TRY(lock_file(*entry.value(), true));
-            held_file = true;
-        }
+    if (kind == Kind::Directory && recursive) {
+        size_t remaining = 4095;
+        HashTable<String> locked_ids;
+        TRY(lock_subtree(
+            *entry.value(), nullptr, 63, remaining, locked_ids, locks, protected_area));
+    } else if (kind == Kind::File) {
+        TRY(lock_file(*entry.value(), true));
+        held_file = true;
     }
 
     size_t remaining_entries = 4096;
     size_t remaining_scans = 20 * 1024;
-    return remove_tree(*entry.value(), kind, recursive, protected_area, 64, remaining_entries,
-        remaining_scans, honor_file_locks && !expected_source);
+    return remove_tree(
+        *entry.value(), kind, recursive, protected_area, 64, remaining_entries, remaining_scans);
 }
 
 }
