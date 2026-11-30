@@ -17810,6 +17810,25 @@ externally replaced destination and named-stream refusal. Native Windows
 runtime verification, directory mutation, origin-private storage and
 durable native handle restoration remain open.
 
+
+## Create and remove entries through writable Windows directory handles
+
+Windows directory pickers now honor readwrite mode. Child directory
+creation uses the native directory handle as its root. Child files inherit
+the writable grant and use the existing staged writer. Removal acts on
+opened entries and bounds both scan work and recursion. It refuses
+reparse points, in-progress staging names, and protected profile paths.
+The broker checks the prospective name before creating a protected
+location, even when that location does not exist yet.
+
+The Windows backend and grants broker cross-compiled into x64 COFF
+objects. The macOS Release build and native picker regression passed.
+The Windows CI fixture covers writable directory selection, nested
+creation, inherited staged writes, nonempty-directory refusal, recursive
+removal of siblings, reparse refusal and protection of existing and
+prospective profile paths. Native Windows runtime verification,
+origin-private storage and saved native handle restoration remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

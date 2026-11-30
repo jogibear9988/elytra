@@ -15,7 +15,7 @@ namespace {
     constexpr DWORD share_access = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     constexpr DWORD metadata_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
 
-    enum class Access { Read, Traverse, Write, Save, Stage };
+    enum class Access { Read, Traverse, Create, Write, Save, Stage, Remove };
 
     Error win32_error(DWORD error)
     {
@@ -26,6 +26,8 @@ namespace {
             return Error::from_errno(ENOENT);
         case ERROR_DIRECTORY:
             return Error::from_errno(ENOTDIR);
+        case ERROR_DIR_NOT_EMPTY:
+            return Error::from_errno(ENOTEMPTY);
         case ERROR_ACCESS_DENIED:
         case ERROR_SHARING_VIOLATION:
             return Error::from_errno(EACCES);
@@ -64,6 +66,8 @@ namespace {
             return Error::from_errno(EINVAL);
         case STATUS_OBJECT_NAME_COLLISION:
             return Error::from_errno(EEXIST);
+        case STATUS_DIRECTORY_NOT_EMPTY:
+            return Error::from_errno(ENOTEMPTY);
         case STATUS_MEDIA_WRITE_PROTECTED:
             return Error::from_errno(EROFS);
         case STATUS_DISK_FULL:
@@ -144,11 +148,14 @@ namespace {
             &attributes, &component, OBJ_CASE_INSENSITIVE, AK::to_handle(directory.fd()), nullptr);
         DWORD access = metadata_access;
         bool writable = type == Access::Write || type == Access::Save || type == Access::Stage;
-        if (kind == Kind::File)
+        if (type == Access::Remove) {
+            access |= DELETE;
+        } else if (kind == Kind::File) {
             access |= FILE_READ_DATA;
-        else
+        } else {
             access
                 |= type == Access::Traverse ? FILE_TRAVERSE : FILE_LIST_DIRECTORY | FILE_TRAVERSE;
+        }
 
         if (writable)
             access |= FILE_WRITE_DATA | READ_CONTROL;
@@ -156,7 +163,7 @@ namespace {
             access |= DELETE | WRITE_DAC;
 
         auto disposition = FILE_OPEN;
-        if (type == Access::Save)
+        if (type == Access::Save || type == Access::Create)
             disposition = FILE_OPEN_IF;
         else if (type == Access::Stage)
             disposition = FILE_CREATE;
@@ -234,9 +241,22 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_absolute(StringView path, Kind kind)
 }
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_child(
-    Core::File const& directory, StringView name, Kind kind)
+    Core::File const& directory, StringView name, Kind kind, bool create)
 {
-    return open_relative(directory, name, kind);
+    return open_relative(directory, name, kind, create ? Access::Create : Access::Read);
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const& file)
+{
+    HANDLE handle {};
+    auto process = GetCurrentProcess();
+    if (!DuplicateHandle(
+            process, AK::to_handle(file.fd()), process, &handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        return win32_error(GetLastError());
+    ArmedScopeGuard close = [&] { CloseHandle(handle); };
+    auto copy = TRY(Core::File::adopt_fd(AK::to_fd(handle), Core::File::OpenMode::Read));
+    close.disarm();
+    return copy;
 }
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_writable_child(
@@ -408,12 +428,11 @@ ErrorOr<String> path(Core::File const& file)
     return normalized;
 }
 
-static ErrorOr<Optional<String>> relative_path(Core::File const& file, StringView directory)
+static ErrorOr<Optional<String>> relative_path(StringView actual, StringView directory)
 {
     auto normalized = directory.replace("\\"sv, "/"sv, ReplaceMode::All);
-    auto actual = TRY(path(file));
     auto prefix = TRY(to_wide_string(normalized.view()));
-    auto candidate = TRY(to_wide_string(actual.bytes_as_string_view()));
+    auto candidate = TRY(to_wide_string(actual));
     auto length = prefix.size() - 1;
     if (!length || candidate.size() < prefix.size()
         || CompareStringOrdinal(candidate.data(), static_cast<int>(length), prefix.data(),
@@ -437,7 +456,21 @@ ErrorOr<bool> is_within(Core::File const& file, StringView directory)
 {
     if (directory.is_empty())
         return false;
-    return TRY(relative_path(file, directory)).has_value();
+    auto actual = TRY(path(file));
+    return TRY(relative_path(actual.bytes_as_string_view(), directory)).has_value();
+}
+
+ErrorOr<bool> child_is_within(Core::File const& parent, StringView name, StringView directory)
+{
+    if (directory.is_empty())
+        return false;
+    if (!valid_name(name))
+        return Error::from_errno(EINVAL);
+
+    auto parent_path = TRY(path(parent));
+    auto candidate = TRY(
+        String::formatted("{}{}{}", parent_path, parent_path.ends_with('/') ? ""sv : "/"sv, name));
+    return TRY(relative_path(candidate.bytes_as_string_view(), directory)).has_value();
 }
 
 ErrorOr<bool> is_same_entry(Core::File const& first, Core::File const& second)
@@ -456,7 +489,9 @@ ErrorOr<Optional<Vector<String>>> resolve(
         return Optional<Vector<String>> { Vector<String> {} };
 
     auto directory_path = TRY(path(directory));
-    auto relative = TRY(relative_path(descendant, directory_path.bytes_as_string_view()));
+    auto descendant_path = TRY(path(descendant));
+    auto relative = TRY(relative_path(
+        descendant_path.bytes_as_string_view(), directory_path.bytes_as_string_view()));
     if (!relative.has_value() || relative->is_empty())
         return Optional<Vector<String>> {};
 
@@ -530,7 +565,14 @@ ErrorOr<NonnullOwnPtr<DirectoryCursor>> DirectoryCursor::open(Core::File const& 
     return adopt_nonnull_own_or_enomem(new (nothrow) DirectoryCursor(move(file)));
 }
 
-ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next()
+void DirectoryCursor::restart()
+{
+    m_done = false;
+    m_restart = true;
+    m_needs_batch = true;
+}
+
+ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next(Mode mode)
 {
     if (!m_done) {
         if (m_needs_batch) {
@@ -568,16 +610,103 @@ ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next()
             m_offset += entry.NextEntryOffset;
         }
 
-        if (entry.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        if (entry.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            if (mode == Mode::Remove)
+                return Error::from_errno(EACCES);
             return Optional<FileAccessGrants::DirectoryEntry> {};
+        }
+
         auto name = TRY(from_wide(entry.FileName, entry.FileNameLength / sizeof(wchar_t)));
-        if (!valid_name(name.bytes_as_string_view()))
+        auto component = name.bytes_as_string_view();
+        if (component.is_one_of("."sv, ".."sv))
             return Optional<FileAccessGrants::DirectoryEntry> {};
+        if (!valid_name(component)) {
+            if (mode == Mode::Remove) {
+                if (component.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive))
+                    return Error::from_errno(EBUSY);
+                return Error::from_errno(EACCES);
+            }
+
+            return Optional<FileAccessGrants::DirectoryEntry> {};
+        }
+
         auto kind = entry.FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? Kind::Directory : Kind::File;
         return Optional<FileAccessGrants::DirectoryEntry> { { move(name), kind } };
     }
 
     return Optional<FileAccessGrants::DirectoryEntry> {};
+}
+
+static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recursive,
+    StringView protected_area, size_t remaining_depth, size_t& remaining_entries,
+    size_t& remaining_scans)
+{
+    if (remaining_depth == 0 || remaining_entries == 0)
+        return Error::from_errno(E2BIG);
+    --remaining_entries;
+    if (TRY(is_within(entry, protected_area)))
+        return Error::from_errno(EACCES);
+
+    if (kind == Kind::Directory && recursive) {
+        auto cursor = TRY(DirectoryCursor::open(entry));
+        // Restart after each deletion. Enumeration cookies can skip siblings on
+        // some filesystems when entries are deleted under a live cursor.
+        while (!cursor->is_done()) {
+            if (remaining_scans == 0)
+                return Error::from_errno(E2BIG);
+            --remaining_scans;
+            auto child = TRY(cursor->next(DirectoryCursor::Mode::Remove));
+            if (!child.has_value())
+                continue;
+            auto child_handle = open_relative(
+                entry, child->name.bytes_as_string_view(), child->kind, Access::Remove);
+            if (child_handle.is_error()) {
+                if (child_handle.error().is_errno() && child_handle.error().code() == ENOENT)
+                    continue;
+                return child_handle.release_error();
+            }
+
+            TRY(remove_tree(*child_handle.value(), child->kind, true, protected_area,
+                remaining_depth - 1, remaining_entries, remaining_scans));
+            cursor->restart();
+        }
+
+        if (TRY(is_within(entry, protected_area)))
+            return Error::from_errno(EACCES);
+    }
+
+    constexpr DWORD remove_name = 0x1;
+    constexpr DWORD posix_semantics = 0x2;
+    FILE_DISPOSITION_INFO_EX disposition { remove_name | posix_semantics };
+    if (!SetFileInformationByHandle(
+            AK::to_handle(entry.fd()), FileDispositionInfoEx, &disposition, sizeof(disposition)))
+        return win32_error(GetLastError());
+    return {};
+}
+
+ErrorOr<void> remove_entry(
+    Core::File const& directory, StringView name, bool recursive, StringView protected_area)
+{
+    if (TRY(is_within(directory, protected_area)))
+        return Error::from_errno(EACCES);
+
+    auto kind = Kind::File;
+    auto entry = open_relative(directory, name, kind, Access::Remove);
+    if (entry.is_error() && entry.error().is_errno() && entry.error().code() == EISDIR) {
+        kind = Kind::Directory;
+        entry = open_relative(directory, name, kind, Access::Remove);
+    }
+
+    if (entry.is_error()) {
+        if (entry.error().is_errno() && entry.error().code() == ENOENT)
+            return {};
+        return entry.release_error();
+    }
+
+    size_t remaining_entries = 4096;
+    size_t remaining_scans = 20 * 1024;
+    return remove_tree(
+        *entry.value(), kind, recursive, protected_area, 64, remaining_entries, remaining_scans);
 }
 
 }

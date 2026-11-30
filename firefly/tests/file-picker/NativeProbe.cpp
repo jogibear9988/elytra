@@ -206,6 +206,25 @@ int main(int argc, char** argv)
 
         auto& grants = picker.grants();
         auto const& root = folders.first().token;
+        require(grants.child(owner, root, "forbidden.txt"sv, Grants::Kind::File, true).is_error()
+                && grants.remove(owner, root, "empty.txt"sv, false).is_error(),
+            "Windows read-only directory grants refuse mutations");
+
+        auto writable_selection = select_folder;
+        writable_selection.writable_directory = true;
+        Vector<Grants::Handle> writable_folders;
+        auto writable_request = picker.request_grants(owner, writable_selection, [&](auto result) {
+            require(!result.is_error(), "native Windows writable folder grant");
+            writable_folders = result.release_value();
+        });
+        require(!writable_request.is_error()
+                && QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection)
+                && writable_folders.size() == 1,
+            "accept native Windows writable folder");
+        auto const& writable_root = writable_folders.first().token;
+        require(MUST(grants.permission(owner, writable_root, true)) == "granted"sv,
+            "writable Windows folder exposes write permission");
+
         auto file = MUST(grants.child(owner, root, "ä selected.txt"sv, Grants::Kind::File));
         require(MUST(grants.is_same_entry(owner, selected[0].token, file.token)),
             "Windows directory and open picker grants identify the same file");
@@ -251,6 +270,54 @@ int main(int argc, char** argv)
             "Windows protected profile paths compare without case");
         grants.set_private_area({});
 
+        auto subtree
+            = MUST(grants.child(owner, writable_root, "subtree"sv, Grants::Kind::Directory, true));
+        auto nested
+            = MUST(grants.child(owner, subtree.token, "nested"sv, Grants::Kind::Directory, true));
+        auto new_file
+            = MUST(grants.child(owner, nested.token, "child.txt"sv, Grants::Kind::File, true));
+        auto child_writer = MUST(grants.begin_write(owner, new_file.token, false));
+        MUST(grants.write(owner, child_writer, 0, "child bytes"sv.bytes()));
+        MUST(grants.finish_write(owner, child_writer, true));
+        auto reopened_child
+            = MUST(grants.child(owner, nested.token, "child.txt"sv, Grants::Kind::File));
+        auto child_bytes = MUST(grants.read(owner, reopened_child.token, 0, 32));
+        require(child_bytes.bytes() == "child bytes"sv.bytes(),
+            "created children inherit the writable directory grant");
+        require(grants.child(owner, nested.token, "child.txt"sv, Grants::Kind::Directory, true)
+                    .is_error(),
+            "Windows refuses to create a directory over a file");
+        auto sibling
+            = MUST(grants.child(owner, subtree.token, "sibling.txt"sv, Grants::Kind::File, true));
+        require(grants.remove(owner, writable_root, "subtree"sv, false).is_error(),
+            "Windows nonrecursive removal refuses a nonempty directory");
+
+        auto protected_path = directory.filePath("subtree/nested").toUtf8();
+        grants.set_private_area(
+            MUST(String::from_utf8(StringView(protected_path.constData(), protected_path.size()))));
+        require(grants.remove(owner, subtree.token, "nested"sv, true).is_error()
+                && QFile::exists(directory.filePath("subtree/nested/child.txt")),
+            "Windows recursive removal leaves the protected profile subtree intact");
+        auto future_private = directory.filePath("future-private");
+        auto future_bytes = future_private.toUtf8();
+        StringView future_path { future_bytes.constData(), future_bytes.size() };
+        grants.set_private_area(MUST(String::from_utf8(future_path)));
+        require(
+            grants.child(owner, writable_root, "FUTURE-PRIVATE"sv, Grants::Kind::Directory, true)
+                    .is_error()
+                && grants.admit_save(owner, future_path).is_error()
+                && !QFileInfo::exists(future_private),
+            "Windows refuses to create the future protected profile root");
+        grants.set_private_area({});
+
+        MUST(grants.remove(owner, writable_root, "subtree"sv, true));
+        require(!QFileInfo::exists(directory.filePath("subtree"))
+                && grants.child(owner, writable_root, "subtree"sv, Grants::Kind::Directory)
+                    .is_error(),
+            "Windows recursive removal unlinks nested directories and sibling files");
+        MUST(grants.remove(owner, writable_root, "subtree"sv, true));
+        grants.release(owner, sibling.token);
+
         auto alias = directory.filePath("alias");
         constexpr DWORD flags
             = SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
@@ -265,6 +332,9 @@ int main(int argc, char** argv)
                             Grants::Kind::File)
                         .is_error(),
                 "Windows refuses an intermediate reparse point during admission");
+            require(grants.remove(owner, writable_root, "alias"sv, true).is_error()
+                    && QFile::exists(directory.filePath("empty.txt")),
+                "Windows recursive removal refuses a reparse point without touching its target");
             require(RemoveDirectoryW(alias_name.c_str()), "remove Windows symlink fixture");
         } else {
             std::puts("SKIP Windows reparse fixture: symbolic-link creation unavailable");
@@ -350,10 +420,10 @@ int main(int argc, char** argv)
             "Windows navigation discards the temporary file and revokes its writer");
         require(grants.read(owner, file.token, 0, 1).is_error(),
             "Windows navigation revokes file grants");
-        std::puts("PASS native Windows file and directory grants and staged saves");
+        std::puts("PASS native Windows file and directory grants, mutation and staged saves");
     }
-#endif
-    if (Firefly::FileAccessGrants::supports_directory_writes()) {
+#else
+    {
         using Grants = Firefly::FileAccessGrants;
         Grants::Document owner { 1, 1 };
         Grants::Document foreign { 1, 2 };
@@ -763,6 +833,7 @@ int main(int argc, char** argv)
         std::puts("PASS document-bound descriptor grants, bounded reads and paging, navigation "
                   "revocation");
     }
+#endif
 
     std::puts("PASS native folder and save modes with owned path completion");
     std::puts("PASS file picker: real hidden Qt accept/cancel/stale/destruction; "

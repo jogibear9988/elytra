@@ -8,7 +8,12 @@ namespace Firefly::WindowsFileAccess {
 ErrorOr<NonnullOwnPtr<Core::File>> open_absolute(StringView, FileAccessGrants::Kind);
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_child(
-    Core::File const& directory, StringView name, FileAccessGrants::Kind);
+    Core::File const& directory, StringView name, FileAccessGrants::Kind, bool create = false);
+
+ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const&);
+
+ErrorOr<void> remove_entry(
+    Core::File const& directory, StringView name, bool recursive, StringView protected_area);
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_writable_child(
     Core::File const& directory, StringView name, bool create);
@@ -27,6 +32,8 @@ ErrorOr<String> path(Core::File const&);
 
 ErrorOr<bool> is_within(Core::File const&, StringView directory);
 
+ErrorOr<bool> child_is_within(Core::File const&, StringView name, StringView directory);
+
 ErrorOr<bool> is_same_entry(Core::File const&, Core::File const&);
 
 ErrorOr<Optional<Vector<String>>> resolve(
@@ -42,12 +49,16 @@ class DirectoryCursor {
 public:
     static ErrorOr<NonnullOwnPtr<DirectoryCursor>> open(Core::File const&);
 
-    ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> next();
+    enum class Mode { List, Remove };
+
+    ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> next(Mode = Mode::List);
 
     bool is_done() const
     {
         return m_done;
     }
+
+    void restart();
 
 private:
     explicit DirectoryCursor(NonnullOwnPtr<Core::File>);

@@ -234,16 +234,22 @@ permission has been remembered. Native paths stay inside the browser.
 ### Windows support
 
 The Windows provider implements native file and directory selection,
-offset reads, directory iteration, handle identity, and staged file saves.
+offset reads, directory iteration, handle identity, staged file saves,
+and creation and removal within a writable directory.
 It opens local drive paths and refuses reparse points and device paths.
 Use a save picker or approve write permission for an existing file.
 A staged save preserves the original access policy and publishes through a
 directory-relative replacement. Windows refuses staged writes for encrypted
 files and files with named streams such as Windows security zone metadata.
 
-Directory mutation, origin-private storage, and restoring native handles
-from IndexedDB remain unavailable on Windows. The Windows renderer workflow
-exercises the native picker, grant, and save layers. Full Windows desktop
+Select a directory with `{ mode: 'readwrite' }` to create files or folders
+and remove entries. Recursive removal stays within that directory's
+filesystem, limits traversal, and refuses reparse points and protected
+profile storage.
+
+Origin-private storage and restoring native handles from IndexedDB remain
+unavailable on Windows. The Windows renderer workflow exercises the native
+picker and the grant, save, and directory operations. Full Windows desktop
 acceptance remains open.
 
 ### Remaining compatibility
