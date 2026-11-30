@@ -106,7 +106,9 @@ def main():
             "oscillator_node",
         ):
             assert str(SOURCE / "web_audio" / (untouched + ".rs")).replace("\\", "/") in audio
-        root_modules = routed_modules("lib.rs", composition.digest((SOURCE / "lib.rs").read_bytes()))
+        root_modules = routed_modules(
+            "lib.rs", composition.digest((SOURCE / "lib.rs").read_bytes())
+        )
         assert root.count("#[path = ") == len(root_modules) + 1
         if "file_system" in root_modules:
             filesystem = composition.literal((SOURCE / "file_system/mod.rs").resolve())

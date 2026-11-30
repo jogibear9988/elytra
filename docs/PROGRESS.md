@@ -19167,6 +19167,14 @@ receives the new case. The renderer build is queued with the latest
 filesystem patch and the matching browser provider. Its runtime results
 are pending.
 
+## Restore the source-style gate for the refreshed Rust driver
+
+The hosted source-style gate identified one line requiring the pinned
+Ruff formatter in the WebAudio driver fixture. The complete local style
+gate passed after formatting, and the driver fixture passed on the
+refreshed Ladybird source. Renderer and Release acceptance remain
+pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
