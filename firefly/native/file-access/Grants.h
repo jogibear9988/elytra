@@ -14,6 +14,7 @@ namespace Firefly {
 class FileAccessGrants {
 public:
     enum class Kind : u8 { File, Directory };
+    enum class WriterLock : u8 { Shared, Exclusive };
 
     struct NativeReference {
         String ticket;
@@ -77,7 +78,8 @@ public:
         m_private_area = move(directory);
     }
 
-    ErrorOr<String> begin_write(Document, String const& token, bool keep_existing_data);
+    ErrorOr<String> begin_write(
+        Document, String const& token, bool keep_existing_data, WriterLock = WriterLock::Shared);
 
     ErrorOr<void> write(Document, String const& writer, u64 offset, ReadonlyBytes);
 

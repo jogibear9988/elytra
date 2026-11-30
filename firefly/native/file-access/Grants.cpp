@@ -83,6 +83,7 @@ public:
     RefPtr<PrivateBucket> private_bucket;
     NonnullOwnPtr<Core::File> original;
     String original_version;
+    WriterLock lock;
 
     ~Writer()
     {
@@ -443,7 +444,7 @@ static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const&
 }
 
 ErrorOr<String> FileAccessGrants::begin_write(
-    Document owner, String const& token, bool keep_existing_data)
+    Document owner, String const& token, bool keep_existing_data, WriterLock lock)
 {
     auto entry = TRY(lookup(owner, token, Kind::File));
     auto target = m_save_targets.find(token);
@@ -451,9 +452,14 @@ ErrorOr<String> FileAccessGrants::begin_write(
         return Error::from_errno(EACCES);
     if (m_writers.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
+    if (!entry->private_bucket && lock == WriterLock::Exclusive)
+        return Error::from_errno(ENOTSUP);
     for (auto const& writer : m_writers) {
-        if (writer.value->entry_token == token)
-            return Error::from_errno(EBUSY);
+        if (writer.value->entry_token != token)
+            continue;
+        if (lock == WriterLock::Exclusive || writer.value->lock == WriterLock::Exclusive)
+            return Error::from_errno(ENOLCK);
+        return Error::from_errno(EBUSY);
     }
 
     // Public files can be much larger than the private quota. Bound their copy on the IPC thread.
@@ -472,7 +478,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     auto original
         = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
     if (entry->private_bucket) {
-        TRY(WindowsFileAccess::lock_private(*original, false));
+        TRY(WindowsFileAccess::lock_private(*original, lock == WriterLock::Exclusive));
     } else if (!TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original))) {
         return Error::from_errno(EAGAIN);
     }
@@ -503,7 +509,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     }
 
     auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(original), move(version.fingerprint) };
+        entry->private_bucket, move(original), move(version.fingerprint), lock };
     if (!writer)
         return Error::from_errno(ENOMEM);
     discard.disarm();
@@ -521,7 +527,8 @@ ErrorOr<String> FileAccessGrants::begin_write(
 
     auto original = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File));
     if (entry->private_bucket) {
-        if (flock(original->fd(), LOCK_SH | LOCK_NB) < 0)
+        auto operation = lock == WriterLock::Exclusive ? LOCK_EX : LOCK_SH;
+        if (flock(original->fd(), operation | LOCK_NB) < 0)
             return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
     } else {
         TRY(check_public_directory(parent->fd()));
@@ -560,7 +567,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     }
 
     auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(original), move(version.fingerprint) };
+        entry->private_bucket, move(original), move(version.fingerprint), lock };
     if (!writer)
         return Error::from_errno(ENOMEM);
     unlink_on_error.disarm();

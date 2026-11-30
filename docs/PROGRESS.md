@@ -19175,6 +19175,23 @@ gate passed after formatting, and the driver fixture passed on the
 refreshed Ladybird source. Renderer and Release acceptance remain
 pending.
 
+## Carry exclusive private writable streams through the browser provider
+
+The browser provider can give a staged origin-private writer an exclusive
+native lock. A competing writer or sync access handle for the same entry
+receives a conflict even when it uses another document's capability.
+Aborting the writer releases the lock. The refreshed LibWeb patch passes
+the WebIDL mode through IPC. Explicit exclusive streams for picker-granted
+files and the full siloed close-order behavior remain open.
+
+The macOS ARM64 native session probe passed with the rebuilt provider and
+fixture linked to existing renderer libraries. It verified same-handle
+and cross-owner write conflicts, conflicts with sync reads, and reopening
+after abort. The updated browser bridge passes native syntax validation.
+The ordered patch reapplies from the pristine pin with strict whitespace
+checks, and the browser fixture now checks the same conflict through
+JavaScript. Runtime acceptance awaits the refreshed renderer link.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

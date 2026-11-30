@@ -104,6 +104,19 @@ int main(int argc, char** argv)
                 && MUST(Grants::private_usage(view(canonical), origin)) == 0,
             "private filesystem bytes count only in the owning storage jar");
 
+        auto exclusive
+            = MUST(page_grants.begin_write(page, file.token, false, Grants::WriterLock::Exclusive));
+        auto same_handle_write = page_grants.begin_write(page, file.token, false);
+        require(same_handle_write.is_error() && same_handle_write.error().code() == ENOLCK,
+            "an exclusive writer rejects a second stream from the same handle");
+        auto copied_handle_write = worker_grants.begin_write(worker, copied.token, false);
+        require(copied_handle_write.is_error() && copied_handle_write.error().code() == ENOLCK,
+            "an exclusive writer rejects a shared stream from a different owner");
+        auto copied_handle_read = worker_grants.begin_sync(worker, copied.token, false, false);
+        require(copied_handle_read.is_error() && copied_handle_read.error().code() == ENOLCK,
+            "an exclusive writer rejects a synchronous read lock");
+        MUST(page_grants.finish_write(page, exclusive, false));
+
         auto sync = MUST(worker_grants.begin_sync(worker, copied.token, true, true));
         constexpr u64 private_quota = 64 * 1024 * 1024;
         auto oversized_write = worker_grants.sync_write(

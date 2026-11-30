@@ -543,6 +543,18 @@ try {
   if (new URL(location.href).searchParams.has('check-direct-removal')) {
     const directDirectory = await privateRoot.getDirectoryHandle('remove-by-handle', { create: true });
     const directFile = await directDirectory.getFileHandle('file.txt', { create: true });
+    const exclusive = await directFile.createWritable({ mode: 'exclusive' });
+    const sameFile = await directDirectory.getFileHandle(directFile.name);
+    let locked;
+    try {
+      const concurrent = await sameFile.createWritable();
+      await concurrent.abort();
+    } catch (error) {
+      locked = error.name === 'NoModificationAllowedError';
+    } finally {
+      await exclusive.abort();
+    }
+    check(locked, 'an exclusive private writable stream blocks another file handle');
     await directFile.remove();
     let directFileMissing = false;
     try {

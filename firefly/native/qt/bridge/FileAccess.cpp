@@ -297,9 +297,9 @@ namespace {
 
     template <typename Responder>
     void open_writer(Responder const& reply, FileAccessGrants& grants, String const& token,
-        bool keep_existing_data, JsonObject metadata = {})
+        bool keep_existing_data, FileAccessGrants::WriterLock lock, JsonObject metadata = {})
     {
-        auto writer = grants.begin_write(reply.document, token, keep_existing_data);
+        auto writer = grants.begin_write(reply.document, token, keep_existing_data, lock);
         if (writer.is_error())
             metadata.set("error"sv, file_access_error(writer.error()));
         else
@@ -319,8 +319,11 @@ namespace {
         }
 
         if (operation == "beginWrite"sv) {
+            auto lock = options.get_bool("exclusive"sv).value_or(false)
+                ? FileAccessGrants::WriterLock::Exclusive
+                : FileAccessGrants::WriterLock::Shared;
             open_writer(reply, grants, *token,
-                options.get_bool("keepExistingData"sv).value_or(false), move(permission));
+                options.get_bool("keepExistingData"sv).value_or(false), lock, move(permission));
             return;
         }
 
