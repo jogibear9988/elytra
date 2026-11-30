@@ -19675,6 +19675,24 @@ truncate interval and reproduced the old assertion. The ordinary
 stat-watcher differential, quota and lifetime cases also passed.
 Hosted Release acceptance of the corrected fixture remains pending.
 
+## Refresh Ladybird to 6ac468845
+
+The review pin advances from `676a261e5` to official upstream
+`6ac4688455ef1dd157655abdc0f4febe8f98b346`. The eight intervening
+commits move parts of HTML form controls to Rust in LibWeb.
+LibJS, the Rust lockfile and toolchain, the root vcpkg configuration
+and the shared CMake infrastructure are unchanged. Both Elytra
+patches apply in order to the new revision with strict whitespace
+checking in a temporary Git index.
+
+The preceding `676a261e5` macOS ARM64 Release renderer linked.
+The native file-access session and permission checks passed. The
+browser fixture failed once during an origin-private file read,
+then passed with the standard assertions and with additional phase
+labels. The first failure has no confirmed cause. The linked renderer
+used an earlier snapshot patch than this candidate. The new pin needs
+its own native builds and browser, packaging and cross-platform checks.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
