@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose provenance from a real browser file read into the pinned page open path."""
+"""Compose browser file provenance and scoped page and worker opens."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "native/protocol/files/ReadScope.h"\n'
 PINS = {
     "NavigationLoader.cpp": "fca7ac0adc85fdaeaa8a82d0212afc16fa8f404b392844531e5ba1c1add16806",
+    "WorkerAgentManager.cpp": "58eb107e737b02f9b9b90d5f51e3b6c61ceb1aa97b0844217dcb561969642ec9",
+    "WebWorkerClient.cpp": "7ee65f9e64ecc9aa1dba13b5fa8179af4018e9d02dbbb35320a6c816b22b02cf",
     "WebContentPage.cpp": "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
 }
 
@@ -69,10 +71,49 @@ LOADER = (
 )
 
 
+WORKER_OPEN = """    auto file = open_local_file_for_renderer(path);
+    if (file.is_error())
+        async_handle_file_return(file.error().code(), {}, request_id);
+    else
+        async_handle_file_return(0, file.release_value(), request_id);
+}"""
+
+CHANGES = {
+    "NavigationLoader.cpp": LOADER,
+    "WebContentPage.cpp": PAGE,
+    "WebWorkerClient.cpp": (
+        (
+            WORKER_OPEN,
+            WORKER_OPEN.replace(
+                "open_local_file_for_renderer(path)",
+                "Firefly::LocalFiles::open_for_worker(*this, path)",
+                1,
+            ),
+        ),
+    ),
+    "WorkerAgentManager.cpp": (
+        (
+            "    client.set_inside_settings(move(inside_settings), may_read_local_files);",
+            "    client.set_inside_settings(move(inside_settings), may_read_local_files);\n"
+            "    Firefly::LocalFiles::bind_worker(client, outside_settings);",
+        ),
+        (
+            """            if (!agent.closing) {
+                // FIXME: 11.3.""",
+            """            if (!agent.closing) {
+                if (!Firefly::LocalFiles::can_share_worker(*agent.client, *outside_settings))
+                    return {};
+
+                // FIXME: 11.3.""",
+        ),
+    ),
+}
+
+
 def compose(name, source):
     if name not in PINS:
         raise ValueError(f"Unknown file read scope input: {name}")
-    changes = LOADER if name == "NavigationLoader.cpp" else PAGE
+    changes = CHANGES[name]
     if PREFIX in source:
         raise ValueError(f"File read scope already composed: {name}")
     output = source
@@ -94,14 +135,17 @@ def compose(name, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--upstream", type=Path, default=ROOT / "vendor/ladybird")
+    parser.add_argument("--only", choices=PINS)
     args = parser.parse_args()
-    for name, expected in PINS.items():
-        raw = (ROOT / "vendor/ladybird/Libraries/LibWebView" / name).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != expected:
+    for name in (args.only,) if args.only else PINS:
+        relative = Path("Libraries/LibWebView") / name
+        raw = (ROOT / "vendor/ladybird" / relative).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != PINS[name]:
             raise SystemExit(f"Review pinned file read scope source: {name}")
-        original = raw.decode()
+        original = (args.upstream / relative).read_text()
         output = compose(name, original)
-        changes = LOADER if name == "NavigationLoader.cpp" else PAGE
+        changes = CHANGES[name]
         for invalid in (
             output,
             *(original + old for old, _ in changes),

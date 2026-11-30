@@ -14,9 +14,13 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebWorkerClient.h>
 
 namespace Firefly::LocalFiles {
 
@@ -25,6 +29,8 @@ namespace {
     struct Root {
         ByteString path;
         bool directory;
+
+        bool operator==(Root const&) const = default;
     };
 
     struct Pending {
@@ -38,8 +44,14 @@ namespace {
         Root root;
     };
 
+    struct WorkerGrant {
+        WeakPtr<WebView::WebWorkerClient const> worker;
+        Root root;
+    };
+
     NeverDestroyed<Vector<Pending>> pending;
     NeverDestroyed<Vector<Grant>> grants;
+    NeverDestroyed<Vector<WorkerGrant>> worker_grants;
     NeverDestroyed<ByteString> instance_directory;
 
     bool covers(Root const& root, StringView path)
@@ -107,6 +119,60 @@ namespace {
                 && page.hosted_document_with_id(document->id()).ptr() == document.ptr();
         });
     }
+
+    Root const* worker_root(WebView::WebWorkerClient const& worker)
+    {
+        if (!worker.inside_settings() || !worker.may_read_local_files())
+            return nullptr;
+        for (auto const& grant : *worker_grants) {
+            if (grant.worker.ptr() == &worker)
+                return &grant.root;
+        }
+        return nullptr;
+    }
+
+    // outside_settings is the canonical object already verified by WorkerAgentManager.
+    // A process that hosts multiple documents contributes only its actual owner's root.
+    Root const* owner_root(WebView::WebWorkerClient const& child,
+        WebView::CanonicalEnvironmentSettingsObject const& outside_settings)
+    {
+        auto session = child.session();
+        if (!session)
+            return nullptr;
+        for (auto const& grant : *grants) {
+            auto document = grant.document.strong_ref();
+            if (!document
+                || &document->relevant_global_object().relevant_settings_object()
+                    != &outside_settings)
+                continue;
+            auto page = document->host();
+            if (page && page->is_open() && &page->client().session() == session.ptr()
+                && page->hosted_document_with_id(document->id()).ptr() == document.ptr())
+                return &grant.root;
+        }
+        for (auto const& grant : *worker_grants) {
+            auto owner = grant.worker.strong_ref();
+            if (owner && owner->inside_settings() == &outside_settings
+                && owner->session().ptr() == session.ptr())
+                return &grant.root;
+        }
+        return nullptr;
+    }
+
+    template <typename Check>
+    ErrorOr<IPC::File> open_scoped(ByteString const& path, Check const& allows)
+    {
+        if (!LexicalPath::is_absolute_path(path) || path.view().contains('\0'))
+            return Error::from_errno(EACCES);
+        auto canonical = TRY(FileSystem::real_path(path));
+        if (!allows(canonical))
+            return Error::from_errno(EACCES);
+        auto file = TRY(WebView::open_local_file_for_renderer(canonical));
+        auto opened_path = TRY(descriptor_path(file.fd()));
+        if (!allows(opened_path))
+            return Error::from_errno(EACCES);
+        return file;
+    }
 }
 #endif
 
@@ -166,16 +232,48 @@ ErrorOr<IPC::File> open_for_page(
     [[maybe_unused]] WebView::WebContentPage const& page, ByteString const& path)
 {
 #ifndef AK_OS_WINDOWS
-    if (!LexicalPath::is_absolute_path(path) || path.view().contains('\0'))
+    return open_scoped(path, [&](auto candidate) { return page_covers(page, candidate); });
+#else
+    return WebView::open_local_file_for_renderer(path);
+#endif
+}
+
+void bind_worker([[maybe_unused]] WebView::WebWorkerClient const& worker,
+    [[maybe_unused]] WebView::CanonicalEnvironmentSettingsObject const& outside_settings)
+{
+#ifndef AK_OS_WINDOWS
+    worker_grants->remove_all_matching(
+        [&](auto const& entry) { return !entry.worker || entry.worker.ptr() == &worker; });
+    if (!worker.may_read_local_files())
+        return;
+    if (auto const* root = owner_root(worker, outside_settings))
+        worker_grants->append({ worker.make_weak_ptr<WebView::WebWorkerClient const>(), *root });
+#endif
+}
+
+bool can_share_worker([[maybe_unused]] WebView::WebWorkerClient const& worker,
+    [[maybe_unused]] WebView::CanonicalEnvironmentSettingsObject const& outside_settings)
+{
+#ifndef AK_OS_WINDOWS
+    if (worker.may_read_local_files() && worker.inside_settings()) {
+        auto const* current = worker_root(worker);
+        auto const* requester = owner_root(worker, outside_settings);
+        if (current && requester)
+            return *current == *requester;
+        return current == requester;
+    }
+#endif
+    return true;
+}
+
+ErrorOr<IPC::File> open_for_worker(
+    [[maybe_unused]] WebView::WebWorkerClient const& worker, ByteString const& path)
+{
+#ifndef AK_OS_WINDOWS
+    auto const* root = worker_root(worker);
+    if (!root)
         return Error::from_errno(EACCES);
-    auto canonical = TRY(FileSystem::real_path(path));
-    if (!page_covers(page, canonical))
-        return Error::from_errno(EACCES);
-    auto file = TRY(WebView::open_local_file_for_renderer(canonical));
-    auto opened_path = TRY(descriptor_path(file.fd()));
-    if (!page_covers(page, opened_path))
-        return Error::from_errno(EACCES);
-    return file;
+    return open_scoped(path, [&](auto candidate) { return covers(*root, candidate); });
 #else
     return WebView::open_local_file_for_renderer(path);
 #endif

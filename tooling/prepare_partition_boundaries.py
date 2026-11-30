@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+from prepare_file_read_scope import compose as scope_compose
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
@@ -87,6 +88,8 @@ def prepare(output):
         includes = (
             "#include <LibWebView/BrowsingSession.h>\n#include <LibWebView/WebContentClient.h>\n"
         )
+        if name == "WorkerAgentManager.cpp":
+            result = scope_compose(name, result)
         target = output / name
         if not target.exists() or target.read_text() != includes + result:
             target.parent.mkdir(parents=True, exist_ok=True)

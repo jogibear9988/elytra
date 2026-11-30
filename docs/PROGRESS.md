@@ -18338,6 +18338,24 @@ as do inherited roots and Windows canonical descriptor paths. The
 candidate protocol transport still rejects the split Fetch engine during
 configuration.
 
+## Enforce candidate local-file scope in worker requests
+
+Dedicated and shared workers inherit the root of their browser-validated
+outside environment on POSIX. A nested worker can inherit from its live
+worker owner in the same browsing session. A page in the same process
+cannot supply a root merely by being hosted there. A shared worker with
+a different root refuses a new connection. Local reads go through the
+same resolved-path and opened-descriptor checks as page reads.
+
+The candidate generator composes the worker client from the checked
+patched tree and preserves its File System Access IPC provider. The
+manager's scope hooks compose with its session dispatch changes.
+Source pins, reversibility, and missing and duplicate seam checks
+passed. WorkerAgentManager, WebWorkerClient, and ReadScope compiled
+with candidate headers. Linked worker and renderer verification,
+file navigation and inherited document scope, and Windows enforcement
+remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
