@@ -282,9 +282,17 @@ Windows desktop acceptance remains open.
 ### Remaining compatibility
 
 The native file-grant provider, drag-and-drop handles, and shared-worker
-storage are verified on macOS. Windows runtime verification,
-private-browsing storage, and Linux runtime verification remain open. The pinned Ladybird
-build cannot yet start a service worker, so service-worker storage remains
-unavailable. The compatibility surface is tracked against the
+storage are verified on macOS. Linux and Windows runtime verification
+remain open.
+
+The private-session backend keeps origin-private files and remembered
+picker permissions in a protected temporary directory shared by the views
+and workers of that session. Normal session closure removes the directory.
+An abrupt process exit can leave the temporary files on disk. The native
+session backend is tested on macOS. Firefly's public desktop API has yet to
+expose private window creation.
+
+The pinned Ladybird build cannot yet start a service worker, so
+service-worker storage remains unavailable. The compatibility surface is tracked against the
 [File System Standard](https://fs.spec.whatwg.org/) and the
 [File System Access draft](https://wicg.github.io/file-system-access/).

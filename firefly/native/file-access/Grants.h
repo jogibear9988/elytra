@@ -57,6 +57,8 @@ public:
 
     ErrorOr<Handle> duplicate_read_grant(Document, String const& token);
 
+    static ErrorOr<void> ensure_private_area(StringView profile_data);
+
     static ErrorOr<u64> private_usage(StringView profile_data, StringView bucket_key);
 
     ErrorOr<Handle> admit_private(Document, StringView profile_data, StringView bucket_key);

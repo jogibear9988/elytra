@@ -1,0 +1,121 @@
+/** Verify isolation and retirement using real WebView sessions and browser-owned file grants. */
+#include "native/file-access/Grants.h"
+#include "native/qt/bridge/SessionFileStorage.h"
+#include <LibWebView/StorageJar.h>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+
+using Grants = Firefly::FileAccessGrants;
+constexpr auto origin = "test-origin"sv;
+
+StringView view(QByteArray const& path)
+{
+    return { path.constData(), static_cast<size_t>(path.size()) };
+}
+
+void require(bool condition, char const* message)
+{
+    if (!condition) {
+        std::fprintf(stderr, "FAIL %s\n", message);
+        std::exit(1);
+    }
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    QCoreApplication application(argc, argv);
+    QTemporaryDir profile;
+    require(profile.isValid(), "create application profile");
+    auto canonical = QFileInfo(profile.path()).canonicalFilePath().toUtf8();
+    auto protected_tree = QDir(QString::fromUtf8(canonical)).filePath("ElytraOriginFiles").toUtf8();
+
+    using WebView::BrowsingSession;
+    using WebView::IsPrivate;
+    Firefly::SessionFileStorage storage;
+    auto ordinary = BrowsingSession::create(IsPrivate::No);
+    require(MUST(storage.profile_for(*ordinary, canonical)) == canonical
+            && !QFileInfo::exists(QString::fromUtf8(protected_tree)),
+        "ordinary access preserves the persistent profile and does not create a directory");
+
+    auto next_session = BrowsingSession::create(IsPrivate::Yes);
+    require(!storage.existing_profile(*next_session->storage_jar).has_value(),
+        "querying usage does not create a private profile");
+
+    Grants::Document page { 1, 1 };
+    Grants::Document worker { 2, 1 };
+    QByteArray first_profile;
+    {
+        auto session = BrowsingSession::create(IsPrivate::Yes);
+        first_profile = MUST(storage.profile_for(*session, canonical));
+        require(MUST(storage.profile_for(*session, canonical)) == first_profile
+                && storage.existing_profile(*session->storage_jar) == first_profile,
+            "page and worker use the same ephemeral profile and usage lookup");
+
+        auto next_path = MUST(storage.profile_for(*next_session, canonical));
+        require(next_path != first_profile, "each private session uses a separate profile");
+        Grants page_grants;
+        Grants worker_grants;
+        page_grants.set_private_area(MUST(String::from_utf8(view(protected_tree))));
+        require(page_grants.admit(page, view(first_profile), Grants::Kind::Directory).is_error(),
+            "native pickers cannot grant access to temporary profiles");
+
+        auto root = MUST(page_grants.admit_private(page, view(first_profile), origin));
+        auto file
+            = MUST(page_grants.child(page, root.token, "private.txt"sv, Grants::Kind::File, true));
+        auto writer = MUST(page_grants.begin_write(page, file.token, false));
+        MUST(page_grants.write(page, writer, 0, "session bytes"sv.bytes()));
+        MUST(page_grants.finish_write(page, writer, true));
+        auto copied = MUST(worker_grants.reopen_private(
+            worker, view(first_profile), origin, { "private.txt"_string }, Grants::Kind::File));
+        auto contents = MUST(worker_grants.read(worker, copied.token, 0, 32));
+        require(contents.bytes() == "session bytes"sv.bytes(),
+            "private OPFS handles reopen within the session");
+        require(MUST(Grants::private_usage(view(first_profile), origin)) == 13
+                && MUST(Grants::private_usage(view(next_path), origin)) == 0
+                && MUST(Grants::private_usage(view(canonical), origin)) == 0,
+            "private filesystem bytes count only in the owning storage jar");
+
+        auto native_path = QDir(profile.path()).filePath("selected.txt");
+        QFile native_file(native_path);
+        require(native_file.open(QIODevice::WriteOnly) && native_file.write("picked") == 6,
+            "write native picker fixture");
+        native_file.close();
+        auto native_utf8 = QFileInfo(native_path).canonicalFilePath().toUtf8();
+        auto native = MUST(page_grants.admit(page, view(native_utf8), Grants::Kind::File));
+        MUST(page_grants.issue_native_reference(page, native, view(first_profile), origin));
+        MUST(page_grants.remember_permission(
+            page, native.token, view(first_profile), origin, false));
+        auto const& reference = *native.native_reference;
+        auto restored = MUST(worker_grants.reopen_native(
+            worker, view(first_profile), origin, reference, Grants::Kind::File));
+        require(MUST(worker_grants.permission(worker, restored.token, false)) == "granted"sv
+                && worker_grants
+                    .reopen_native(worker, view(next_path), origin, reference, Grants::Kind::File)
+                    .is_error()
+                && worker_grants
+                    .reopen_native(worker, view(canonical), origin, reference, Grants::Kind::File)
+                    .is_error(),
+            "native picker references and remembered decisions stay within the session");
+
+        storage.sweep();
+        require(
+            QDir(QString::fromUtf8(first_profile)).exists(), "live private sessions are retained");
+    }
+
+    storage.sweep();
+    require(!QFileInfo::exists(QString::fromUtf8(first_profile))
+            && QDir(QString::fromUtf8(*storage.existing_profile(*next_session->storage_jar)))
+                .exists(),
+        "retirement deletes the closed session and preserves other sessions");
+    std::puts("PASS private session OPFS, isolated native references, usage and retirement");
+    return 0;
+}

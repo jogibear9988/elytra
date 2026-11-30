@@ -312,6 +312,8 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
 
     void initialize_file_access();
 
+    void sweep_file_access();
+
     void stop_file_access();
 
     int permission_contents(WebView::WebContentPage&, Permissions::DocumentId);

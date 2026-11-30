@@ -1280,28 +1280,42 @@ static ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
 }
 #endif
 
-ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView bucket_key)
+static ErrorOr<NonnullOwnPtr<Core::File>> open_profile_file_area(
+    StringView profile_data, bool create)
 {
+    using Kind = FileAccessGrants::Kind;
 #ifdef AK_OS_WINDOWS
     auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
+    return WindowsFileAccess::open_private_directory(*profile, "ElytraOriginFiles"sv, create);
 #else
+    auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
+    return open_private_directory(profile->fd(), "ElytraOriginFiles"sv, create);
+#endif
+}
+
+ErrorOr<void> FileAccessGrants::ensure_private_area(StringView profile_data)
+{
+    (void)TRY(open_profile_file_area(profile_data, true));
+    return {};
+}
+
+ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView bucket_key)
+{
+#ifndef AK_OS_WINDOWS
     if (!is_entry_name(bucket_key))
         return Error::from_errno(EINVAL);
-    auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
 #endif
 
     auto measured = [&]() -> ErrorOr<u64> {
         size_t entries = 4095;
         auto remaining = private_storage_quota;
+        auto private_area = TRY(open_profile_file_area(profile_data, false));
 #ifdef AK_OS_WINDOWS
-        auto private_area = TRY(
-            WindowsFileAccess::open_private_directory(*profile, "ElytraOriginFiles"sv, false));
         auto bucket
             = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, false));
         auto result = WindowsFileAccess::measure_bucket(*bucket, 64, entries, remaining);
 #else
-        auto private_area = TRY(open_entry(profile->fd(), "ElytraOriginFiles"sv, Kind::Directory));
-        auto bucket = TRY(open_entry(private_area->fd(), bucket_key, Kind::Directory));
+        auto bucket = TRY(open_private_directory(private_area->fd(), bucket_key, false));
         auto status = TRY(Core::System::fstat(bucket->fd()));
         auto result = measure_bucket(bucket->fd(), status.st_dev, 64, entries, remaining);
 #endif
@@ -1324,18 +1338,17 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_private(
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
 
+#ifndef AK_OS_WINDOWS
+    if (!is_entry_name(bucket_key))
+        return Error::from_errno(EINVAL);
+#endif
+
+    auto private_area = TRY(open_profile_file_area(profile_data, true));
 #ifdef AK_OS_WINDOWS
-    auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
-    auto private_area
-        = TRY(WindowsFileAccess::open_private_directory(*profile, "ElytraOriginFiles"sv, true));
     auto bucket_directory
         = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, true));
     auto duplicate = TRY(WindowsFileAccess::duplicate(*bucket_directory));
 #else
-    if (!is_entry_name(bucket_key))
-        return Error::from_errno(ENOSPC);
-    auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
-    auto private_area = TRY(open_private_directory(profile->fd(), "ElytraOriginFiles"sv));
     auto bucket_directory = TRY(open_private_directory(private_area->fd(), bucket_key));
     auto duplicate = TRY(open_entry(bucket_directory->fd(), "."sv, Kind::Directory));
 #endif
@@ -1395,15 +1408,11 @@ static ErrorOr<NonnullOwnPtr<Core::File>> permission_subdirectory(
 static ErrorOr<NonnullOwnPtr<Core::File>> native_reference_directory(
     StringView profile_data, StringView origin_key, bool create)
 {
-    using Kind = FileAccessGrants::Kind;
-#ifdef AK_OS_WINDOWS
-    auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
-#else
+#ifndef AK_OS_WINDOWS
     if (!is_entry_name(origin_key))
         return Error::from_errno(EINVAL);
-    auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
 #endif
-    auto area = TRY(reference_subdirectory(*profile, "ElytraOriginFiles"sv, create));
+    auto area = TRY(open_profile_file_area(profile_data, create));
     auto references = TRY(reference_subdirectory(*area, ".native-references"sv, create));
     return reference_subdirectory(*references, origin_key, create);
 }

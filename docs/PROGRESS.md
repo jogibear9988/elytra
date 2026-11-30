@@ -17902,6 +17902,25 @@ directives list the registration methods and keep the thread-local
 provider internal. Native clang-cl and runtime acceptance remain
 pending in GitHub Actions.
 
+## Isolate filesystem storage for private WebView sessions
+
+Window documents and workers route OPFS and native picker references
+through the authenticated browsing session. Each private session gets a protected
+temporary directory. The storage estimate uses the same session's
+StorageJar. The browser holds the session weakly, releases stale worker
+grants before sweeping closed sessions, and clears temporary profiles on
+normal shutdown. Abrupt process exit can leave temporary files on disk.
+
+The macOS Release application build and hidden production browser fixture
+passed. The native session fixture uses actual LibWebView sessions to
+verify same-session reopening, isolation between sessions and the
+persistent profile, remembered picker permissions, native picker denial
+for protected paths, usage reporting, and directory cleanup. The fixture
+joins the macOS Release and Linux renderer gates. The Windows grants
+broker cross-compiled to x64 COFF. Public private-window creation,
+native Windows and Linux acceptance, and service-worker startup remain
+open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

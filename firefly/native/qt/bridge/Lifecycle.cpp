@@ -63,6 +63,7 @@ Bridge::Impl::Impl(JS::VM& vm, JS::Realm& realm, Mite::EventLoop& jobs, Core::Ev
     ipc_timer = Core::Timer::create_repeating(AK::Duration::from_seconds(1), [this] {
         expire_ipc_events();
         expire_permissions();
+        sweep_file_access();
         if (web_request)
             web_request->sweep();
     });

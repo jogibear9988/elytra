@@ -1,5 +1,6 @@
 /** Dispatch browser-owned filesystem capabilities for the currently active document. */
 #include "Impl.h"
+#include "SessionFileStorage.h"
 #include <AK/CharacterTypes.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
@@ -566,24 +567,73 @@ namespace {
         }
     };
 
+    NeverDestroyed<SessionFileStorage> session_file_storage;
+
+    QByteArray canonical_profile_path()
+    {
+        auto const& path = WebView::Application::profile().paths().data;
+        return QFileInfo(QString::fromUtf8(path.characters(), path.length()))
+            .canonicalFilePath()
+            .toUtf8();
+    }
+
+    ErrorOr<void> protect_profile(FileAccessGrants& grants, QByteArray const& canonical_profile)
+    {
+        if (canonical_profile.isEmpty())
+            return Error::from_errno(ENOENT);
+        // Protect the entire tree, including temporary profiles of other sessions, from pickers.
+        auto path
+            = QDir(QString::fromUtf8(canonical_profile)).filePath("ElytraOriginFiles").toUtf8();
+        grants.set_private_area(TRY(String::from_utf8(StringView(path.constData(), path.size()))));
+        return {};
+    }
+
     u64 profile_private_usage(WebView::StorageJar const& jar, String const& storage_key)
     {
-        if (&jar != WebView::Application::default_session().storage_jar.ptr())
+        auto profile = &jar == WebView::Application::default_session().storage_jar.ptr()
+            ? Optional<QByteArray> { canonical_profile_path() }
+            : session_file_storage->existing_profile(jar);
+        if (!profile.has_value() || profile->isEmpty())
             return 0;
-        auto const& path = WebView::Application::profile().paths().data;
-        auto canonical = QFileInfo(QString::fromUtf8(path.characters(), path.length()))
-                             .canonicalFilePath()
-                             .toUtf8();
+
         auto key = WebView::Profile::routing_identifier(storage_key.bytes_as_string_view());
         auto usage = FileAccessGrants::private_usage(
-            StringView(canonical.constData(), canonical.size()), key.view());
+            StringView(profile->constData(), profile->size()), key.view());
         return usage.is_error() ? 0 : usage.value();
+    }
+
+    struct PickerReferenceProfile {
+        QByteArray path;
+        ByteString origin_key;
+    };
+
+    Optional<PickerReferenceProfile> picker_reference_profile(
+        WebView::WebContentPage& page, Document document_id, QByteArray const& canonical_profile)
+    {
+        auto document = page.hosted_document_with_id(document_id);
+        if (!document)
+            return {};
+        auto const& settings = document->relevant_global_object().relevant_settings_object();
+        auto key = WebView::obtain_a_storage_key(settings);
+        if (!key.has_value())
+            return {};
+        auto profile
+            = session_file_storage->profile_for(page.client().session(), canonical_profile);
+        if (profile.is_error())
+            return {};
+        auto serialized = key->to_string();
+        return PickerReferenceProfile { profile.release_value(),
+            WebView::Profile::routing_identifier(serialized.bytes_as_string_view()) };
     }
 
     // The worker connection has its own authenticated environment and token namespace.
     // Restoring a reference binds a new grant under that environment's origin key.
-    NeverDestroyed<std::unordered_map<WebView::WebWorkerClient*, std::unique_ptr<FileAccessGrants>>>
-        worker_grants;
+    struct WorkerGrants {
+        WeakPtr<WebView::BrowsingSession> session;
+        std::unique_ptr<FileAccessGrants> grants;
+    };
+
+    NeverDestroyed<std::unordered_map<WebView::WebWorkerClient*, WorkerGrants>> worker_grants;
 
     void dispatch_sync_operation(WorkerReply const& reply, FileAccessGrants& grants,
         StringView operation, JsonObject const& options, ReadonlyBytes bytes)
@@ -722,7 +772,7 @@ namespace {
             return reply.take();
         }
 
-        if (!FileAccessGrants::supported() || worker.is_private() == WebView::IsPrivate::Yes) {
+        if (!FileAccessGrants::supported()) {
             reply.fail("NotSupportedError"sv);
             return reply.take();
         }
@@ -736,41 +786,42 @@ namespace {
                 return reply.take();
             }
 
-            auto const& profile = WebView::Application::profile();
-            auto const& path = profile.paths().data;
-            auto canonical_data = QFileInfo(QString::fromUtf8(path.characters(), path.length()))
-                                      .canonicalFilePath()
-                                      .toUtf8();
-            auto canonical_key = storage_key->to_string();
-            auto key = WebView::Profile::routing_identifier(canonical_key.bytes_as_string_view());
+            auto canonical_profile = canonical_profile_path();
+            if (canonical_profile.isEmpty()) {
+                reply.fail("InvalidStateError"sv);
+                return reply.take();
+            }
+
+            auto profile = session_file_storage->profile_for(*session, canonical_profile);
+            if (profile.is_error()) {
+                reply.fail(profile.error());
+                return reply.take();
+            }
+
             if (position == worker_grants->end()) {
                 if (worker_grants->size() >= 128) {
                     reply.fail("QuotaExceededError"sv);
                     return reply.take();
                 }
 
-                position
-                    = worker_grants->emplace(&worker, std::make_unique<FileAccessGrants>()).first;
+                auto grants = std::make_unique<FileAccessGrants>();
+                if (auto protected_area = protect_profile(*grants, canonical_profile);
+                    protected_area.is_error()) {
+                    reply.fail(protected_area.error());
+                    return reply.take();
+                }
+
+                position = worker_grants
+                               ->emplace(
+                                   &worker, WorkerGrants { session->make_weak_ptr(), move(grants) })
+                               .first;
             }
 
-            if (canonical_data.isEmpty()) {
-                reply.fail("InvalidStateError"sv);
-                return reply.take();
-            }
-
-            auto private_path
-                = QDir(QString::fromUtf8(canonical_data)).filePath("ElytraOriginFiles").toUtf8();
-            auto protected_area
-                = String::from_utf8(StringView(private_path.constData(), private_path.size()));
-            if (protected_area.is_error()) {
-                reply.fail(protected_area.error());
-                return reply.take();
-            }
-
-            position->second->set_private_area(protected_area.release_value());
-
-            auto directory = open_storage_handle(*position->second, WorkerReply::document,
-                StringView(canonical_data.constData(), canonical_data.size()), key.view(),
+            auto canonical_key = storage_key->to_string();
+            auto key = WebView::Profile::routing_identifier(canonical_key.bytes_as_string_view());
+            auto const& path = profile.value();
+            auto directory = open_storage_handle(*position->second.grants, WorkerReply::document,
+                StringView(path.constData(), path.size()), key.view(),
                 operation->bytes_as_string_view(), options);
             if (directory.is_error())
                 reply.fail(directory.error());
@@ -786,9 +837,10 @@ namespace {
 
         auto name = operation->bytes_as_string_view();
         if (name.starts_with("sync"sv))
-            dispatch_sync_operation(reply, *position->second, name, options, bytes.bytes());
+            dispatch_sync_operation(reply, *position->second.grants, name, options, bytes.bytes());
         else
-            dispatch_handle_operation(reply, *position->second, name, options, bytes.bytes());
+            dispatch_handle_operation(
+                reply, *position->second.grants, name, options, bytes.bytes());
         return reply.take();
     }
 
@@ -796,65 +848,55 @@ namespace {
 
 void Bridge::Impl::initialize_file_access()
 {
-    HubFrontend::set_native_drop_capture([this](Ladybird::RemoteView const& remote,
-                                             QMimeData const& mime, bool dropping)
-                                             -> Optional<Vector<Web::HTML::SelectedFile>> {
-        if (!FileAccessGrants::supported() || !mime.hasUrls())
-            return {};
-        auto view = HubFrontend::canonical_view(remote);
-        if (!view.has_value() || !view->has_traversable())
-            return {};
-        auto const& active = view->traversable().active_document();
-        auto page = active.host();
-        if (!page || !accessible_origin(*page, active.id()))
-            return {};
-        auto id = permission_contents(*page, active.id());
-        if (!id)
-            return {};
+    HubFrontend::set_native_drop_capture(
+        [this](Ladybird::RemoteView const& remote, QMimeData const& mime,
+            bool dropping) -> Optional<Vector<Web::HTML::SelectedFile>> {
+            if (!FileAccessGrants::supported() || !mime.hasUrls())
+                return {};
+            auto view = HubFrontend::canonical_view(remote);
+            if (!view.has_value() || !view->has_traversable())
+                return {};
+            auto const& active = view->traversable().active_document();
+            auto page = active.host();
+            if (!page || !accessible_origin(*page, active.id()))
+                return {};
+            auto id = permission_contents(*page, active.id());
+            if (!id)
+                return {};
 
-        auto& state = windows.at(id);
-        if (!state.file_picker
-            || (state.kind == State::Kind::ChildView && !state.owner_id.has_value()))
-            return {};
+            auto& state = windows.at(id);
+            if (!state.file_picker
+                || (state.kind == State::Kind::ChildView && !state.owner_id.has_value()))
+                return {};
 
-        auto const& path = WebView::Application::profile().paths().data;
-        auto canonical
-            = QFileInfo(QString::fromUtf8(path.characters(), path.length())).canonicalFilePath();
-        if (canonical.isEmpty())
-            return {};
-        auto private_path = QDir(canonical).filePath("ElytraOriginFiles").toUtf8();
-        auto private_area
-            = String::from_utf8(StringView(private_path.constData(), private_path.size()));
-        if (private_area.is_error())
-            return {};
-
-        QStringList paths;
-        for (auto const& url : mime.urls()) {
-            if (url.isLocalFile())
-                paths.append(url.toLocalFile());
-        }
-
-        if (!dropping) {
-            Vector<Web::HTML::SelectedFile> descriptions;
-            if (paths.size() <= static_cast<qsizetype>(FilePicker::max_files)) {
-                for (auto const& path : paths) {
-                    QFileInfo info(path);
-                    auto name = info.fileName().toUtf8();
-                    Web::HTML::SelectedFile item { Utf16String::from_utf8(
-                                                       StringView(name.constData(), name.size())),
-                        ByteBuffer {} };
-                    item.set_drop_ticket({}, info.isDir());
-                    descriptions.append(move(item));
-                }
+            QStringList paths;
+            for (auto const& url : mime.urls()) {
+                if (url.isLocalFile())
+                    paths.append(url.toLocalFile());
             }
 
-            return descriptions;
-        }
+            if (!dropping) {
+                Vector<Web::HTML::SelectedFile> descriptions;
+                if (paths.size() <= static_cast<qsizetype>(FilePicker::max_files)) {
+                    for (auto const& path : paths) {
+                        QFileInfo info(path);
+                        auto name = info.fileName().toUtf8();
+                        Web::HTML::SelectedFile item { Utf16String::from_utf8(StringView(
+                                                           name.constData(), name.size())),
+                            ByteBuffer {} };
+                        item.set_drop_ticket({}, info.isDir());
+                        descriptions.append(move(item));
+                    }
+                }
 
-        auto& picker = *state.file_picker;
-        picker.grants().set_private_area(private_area.release_value());
-        return picker.capture_drop(active.id(), paths);
-    });
+                return descriptions;
+            }
+
+            auto& picker = *state.file_picker;
+            if (protect_profile(picker.grants(), canonical_profile_path()).is_error())
+                return {};
+            return picker.capture_drop(active.id(), paths);
+        });
     WebView::StorageJar::set_additional_usage_provider(profile_private_usage);
     WebView::WebWorkerClient::set_file_access_provider(
         receive_worker_request, [](auto& worker) { worker_grants->erase(&worker); });
@@ -899,32 +941,20 @@ void Bridge::Impl::initialize_file_access()
         }
 
         auto& picker = *state.file_picker;
-        auto const& profile = WebView::Application::profile();
-        auto const& data_path = profile.paths().data;
-        auto canonical_data
-            = QFileInfo(QString::fromUtf8(data_path.characters(), data_path.length()))
-                  .canonicalFilePath();
-        if (canonical_data.isEmpty()) {
+        auto canonical_profile = canonical_profile_path();
+        if (canonical_profile.isEmpty()) {
             reply.fail("InvalidStateError"sv);
             return;
         }
 
-        auto private_path = QDir(canonical_data).filePath("ElytraOriginFiles").toUtf8();
-        auto private_area
-            = String::from_utf8(StringView(private_path.constData(), private_path.size()));
-        if (private_area.is_error()) {
-            reply.fail(private_area.error());
+        if (auto protected_area = protect_profile(picker.grants(), canonical_profile);
+            protected_area.is_error()) {
+            reply.fail(protected_area.error());
             return;
         }
 
-        picker.grants().set_private_area(private_area.release_value());
         if (operation->bytes_as_string_view().is_one_of(
                 "getPrivateDirectory"sv, "reopenPrivate"sv, "reopenNative"sv)) {
-            if (page->client().session().is_private() == WebView::IsPrivate::Yes) {
-                reply.fail("NotSupportedError"sv);
-                return;
-            }
-
             auto document = page->hosted_document_with_id(reply.document);
             auto const& settings = document->relevant_global_object().relevant_settings_object();
             auto storage_key = WebView::obtain_a_storage_key(settings);
@@ -935,9 +965,16 @@ void Bridge::Impl::initialize_file_access()
 
             auto canonical_key = storage_key->to_string();
             auto key = WebView::Profile::routing_identifier(canonical_key.bytes_as_string_view());
-            auto canonical_bytes = canonical_data.toUtf8();
+            auto profile
+                = session_file_storage->profile_for(page->client().session(), canonical_profile);
+            if (profile.is_error()) {
+                reply.fail(profile.error());
+                return;
+            }
+
+            auto const& path = profile.value();
             auto root = open_storage_handle(picker.grants(), reply.document,
-                StringView(canonical_bytes.constData(), canonical_bytes.size()), key.view(),
+                StringView(path.constData(), path.size()), key.view(),
                 operation->bytes_as_string_view(), options);
             if (root.is_error())
                 reply.fail(root.error());
@@ -953,20 +990,13 @@ void Bridge::Impl::initialize_file_access()
                 return;
             }
 
-            auto document = page->hosted_document_with_id(reply.document);
-            auto const& settings = document->relevant_global_object().relevant_settings_object();
-            Optional<ByteString> origin_key;
-            if (auto key = WebView::obtain_a_storage_key(settings); key.has_value()) {
-                auto serialized = key->to_string();
-                origin_key
-                    = WebView::Profile::routing_identifier(serialized.bytes_as_string_view());
-            }
-
-            auto path = canonical_data.toUtf8();
+            auto reference = picker_reference_profile(*page, reply.document, canonical_profile);
             auto handle = picker.redeem_drop(reply.document, *ticket,
-                StringView(path.constData(), path.size()),
-                origin_key.has_value() ? Optional<StringView>(origin_key->view())
-                                       : Optional<StringView> {});
+                reference.has_value()
+                    ? StringView(reference->path.constData(), reference->path.size())
+                    : StringView {},
+                reference.has_value() ? Optional<StringView> { reference->origin_key.view() }
+                                      : Optional<StringView> {});
             if (handle.is_error()) {
                 reply.fail(handle.error());
                 return;
@@ -1008,22 +1038,13 @@ void Bridge::Impl::initialize_file_access()
                 return;
             }
 
-            Optional<ByteString> origin_key;
-            if (picker.grants().has_native_reference(reply.document, *token)) {
-                auto const& settings
-                    = document->relevant_global_object().relevant_settings_object();
-                if (auto key = WebView::obtain_a_storage_key(settings); key.has_value()) {
-                    auto serialized = key->to_string();
-                    origin_key
-                        = WebView::Profile::routing_identifier(serialized.bytes_as_string_view());
-                }
-            }
-
-            auto can_remember = origin_key.has_value();
+            auto reference = picker.grants().has_native_reference(reply.document, *token)
+                ? picker_reference_profile(*page, reply.document, canonical_profile)
+                : Optional<PickerReferenceProfile> {};
+            auto can_remember = reference.has_value();
             bool shown = picker.request_permission(qt_string(origin), qt_string(name.value()),
                 writable, can_remember,
-                [this, reply, token = *token, writable, origin_key = move(origin_key),
-                    profile_data = canonical_data.toUtf8(),
+                [this, reply, token = *token, writable, reference = move(reference),
                     picker = QPointer<FilePicker> { &picker }](bool granted, bool remember) {
                     if (!picker || !permission_contents(*reply.page, reply.document)) {
                         reply.fail("AbortError"sv);
@@ -1045,10 +1066,11 @@ void Bridge::Impl::initialize_file_access()
                         return;
                     }
 
-                    if (remember && origin_key.has_value()) {
+                    if (remember && reference.has_value()) {
+                        auto const& path = reference->path;
                         auto persisted = picker->grants().remember_permission(reply.document, token,
-                            StringView(profile_data.constData(), profile_data.size()),
-                            origin_key->view(), writable);
+                            StringView(path.constData(), path.size()), reference->origin_key.view(),
+                            writable);
                         if (persisted.is_error()) {
                             result.value().set("error"sv, file_access_error(persisted.error()));
                             reply.send(result.release_value());
@@ -1132,7 +1154,7 @@ void Bridge::Impl::initialize_file_access()
         }
 
         auto started = state.file_picker->request_grants(reply.document, selection,
-            [this, reply, profile_data = canonical_data.toUtf8(),
+            [this, reply, canonical_profile = move(canonical_profile),
                 picker = QPointer<FilePicker> { &picker }](
                 ErrorOr<Vector<FileAccessGrants::Handle>> result) {
                 if (!picker || !permission_contents(*reply.page, reply.document)) {
@@ -1150,26 +1172,17 @@ void Bridge::Impl::initialize_file_access()
                     return;
                 }
 
-                Optional<ByteString> origin_key;
-                if (reply.page->client().session().is_private() == WebView::IsPrivate::No) {
-                    auto document = reply.page->hosted_document_with_id(reply.document);
-                    auto const& settings
-                        = document->relevant_global_object().relevant_settings_object();
-                    if (auto key = WebView::obtain_a_storage_key(settings); key.has_value()) {
-                        auto serialized = key->to_string();
-                        origin_key = WebView::Profile::routing_identifier(
-                            serialized.bytes_as_string_view());
-                    }
-                }
-
+                auto reference
+                    = picker_reference_profile(*reply.page, reply.document, canonical_profile);
                 JsonArray handles;
                 for (auto& handle : result.value()) {
-                    if (origin_key.has_value()) {
+                    if (reference.has_value()) {
                         // A full disk or unavailable profile must not invalidate the user's live
                         // selection.
+                        auto const& path = reference->path;
                         (void)picker->grants().issue_native_reference(reply.document, handle,
-                            StringView(profile_data.constData(), profile_data.size()),
-                            origin_key->view());
+                            StringView(path.constData(), path.size()),
+                            reference->origin_key.view());
                     }
 
                     MUST(handles.append(handle_info(handle)));
@@ -1184,12 +1197,26 @@ void Bridge::Impl::initialize_file_access()
     });
 }
 
+void Bridge::Impl::sweep_file_access()
+{
+    // A worker connection holds the session weakly. Retire its descriptors before deleting
+    // the session profile, since Windows may still have files open in that directory.
+    std::erase_if(*worker_grants, [](auto const& worker) { return !worker.second.session.ptr(); });
+    session_file_storage->sweep();
+}
+
 void Bridge::Impl::stop_file_access()
 {
     HubFrontend::set_native_drop_capture({});
     WebView::StorageJar::set_additional_usage_provider({});
     WebView::WebWorkerClient::set_file_access_provider({}, {});
     worker_grants->clear();
+    for (auto& [id, state] : windows) {
+        if (state.file_picker)
+            state.file_picker->grants().revoke_all();
+    }
+
+    session_file_storage->clear();
     Bytes::set_file_access_request_receiver({});
 }
 

@@ -245,6 +245,7 @@ def main():
                 "check-firefly-web-request",
                 "check-firefly-worker-fetch",
                 "check-firefly-file-picker",
+                "check-firefly-file-access-sessions",
                 "check-firefly-file-access",
             ]
         )
