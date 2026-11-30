@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <cstdio>
 #include <cstdlib>
+#include <errno.h>
 
 namespace {
 
@@ -102,6 +103,26 @@ int main(int argc, char** argv)
                 && MUST(Grants::private_usage(view(next_path), origin)) == 0
                 && MUST(Grants::private_usage(view(canonical), origin)) == 0,
             "private filesystem bytes count only in the owning storage jar");
+
+        constexpr u64 last_byte = 16 * 1024 * 1024;
+        auto large = MUST(page_grants.child(page, root.token, "large.bin"sv, Grants::Kind::File, true));
+        writer = MUST(page_grants.begin_write(page, large.token, false));
+        MUST(page_grants.write(page, writer, last_byte, "A"sv.bytes()));
+        MUST(page_grants.finish_write(page, writer, true));
+        writer = MUST(page_grants.begin_write(page, large.token, true));
+        MUST(page_grants.write(page, writer, last_byte - 1, "B"sv.bytes()));
+        MUST(page_grants.finish_write(page, writer, true));
+        auto last_bytes = MUST(page_grants.read(page, large.token, last_byte - 1, 2));
+        require(last_bytes.bytes() == "BA"sv.bytes(),
+            "staged private copies preserve data above the native copy limit");
+
+        writer = MUST(page_grants.begin_write(page, large.token, false));
+        MUST(page_grants.truncate(page, writer, 33 * 1024 * 1024));
+        MUST(page_grants.finish_write(page, writer, true));
+        auto oversized_copy = page_grants.begin_write(page, large.token, true);
+        require(oversized_copy.is_error() && oversized_copy.error().code() == ENOSPC,
+            "private copies still count both the original and staged file against quota");
+        MUST(page_grants.remove(page, root.token, "large.bin"sv, false));
 
         auto native_path = QDir(profile.path()).filePath("selected.txt");
         QFile native_file(native_path);

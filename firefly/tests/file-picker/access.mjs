@@ -458,6 +458,20 @@ try {
   check(sparseQuota, 'quota applies to an empty write beyond end of file');
   await privateRoot.removeEntry('sparse.bin');
 
+  const largeFile = await privateRoot.getFileHandle('large.bin', { create: true });
+  const lastByte = 16 * 1024 * 1024;
+  const initialLargeWriter = await largeFile.createWritable();
+  await initialLargeWriter.write({ type: 'write', position: lastByte, data: 'A' });
+  await initialLargeWriter.close();
+  const largeWriter = await largeFile.createWritable({ keepExistingData: true });
+  await largeWriter.write({ type: 'write', position: lastByte - 1, data: 'B' });
+  await largeWriter.close();
+  const largeSnapshot = await largeFile.getFile();
+  check(largeSnapshot.size === lastByte + 1
+      && await largeSnapshot.slice(lastByte - 1).text() === 'BA',
+    'private snapshots and staged copies can exceed the native file limit');
+  await privateRoot.removeEntry('large.bin');
+
   const cloned = structuredClone({ file: privateFile, repeat: privateFile, root: privateRoot });
   check(cloned.file === cloned.repeat, 'clone retains reference identity');
   check(cloned.file instanceof FileSystemFileHandle, 'clone retains file prototype');

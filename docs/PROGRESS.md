@@ -18217,6 +18217,22 @@ The older upstream Windows file opener lacks equivalent directory-root
 enforcement, so the root-specific fixture is gated to POSIX pending a
 Windows implementation and runtime test.
 
+## Read and edit larger origin-private files
+
+The second Ladybird patch lets `getFile()` snapshot an origin-private file
+up to the 64 MiB quota. `createWritable({ keepExistingData: true })` can
+stage more than 16 MiB when the origin still has room for both the original
+and the copy. Native picker files retain their existing 16 MiB snapshot and
+initial-copy limits. Browser IPC continues to transfer bounded chunks and
+checks that a snapshot's file revision is stable.
+
+The macOS native session probe verified preserved data past 16 MiB and
+rejection when a copy would exceed quota. A focused hidden WebContent run
+against the accepted engine verified the browser snapshot size and the
+preserved tail bytes after a staged edit. The new assertions are part of
+the normal browser and native session fixtures. Linux and Windows runtime
+verification remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -1274,10 +1274,10 @@ index 00000000000..d08eaf47dd9
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 00000000000..de74b5d5be5
+index 00000000000..0f4f94fea3b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,83 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -1338,6 +1338,8 @@ index 00000000000..de74b5d5be5
 +    {
 +        return *m_environment;
 +    }
++
++    bool is_origin_private() const { return m_private_path.has_value(); }
 +
 +    using TokenCallback = Function<void(ErrorOr<String>, JsonObject)>;
 +    void with_native_token(TokenCallback);
@@ -1489,10 +1491,10 @@ index 00000000000..31e2eaea85b
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 00000000000..b19b6ae0bd2
+index 00000000000..fdc041d683c
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,552 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -1758,13 +1760,13 @@ index 00000000000..b19b6ae0bd2
 +    Optional<String> revision;
 +    Utf16String type;
 +    i64 last_modified { 0 };
++    size_t maximum_size;
 +};
 +
 +static void read_file(GC::Root<FileSystemFileHandle> handle, HTML::EnvironmentSettingsObject& environment, String token,
 +    GC::Root<WebIDL::Promise> promise, FileSnapshot snapshot)
 +{
 +    constexpr size_t chunk_size = 256 * 1024;
-+    constexpr size_t maximum_file_size = 16 * 1024 * 1024;
 +    JsonObject options;
 +    options.set("operation"sv, "read"sv);
 +    options.set("token"sv, token);
@@ -1791,7 +1793,7 @@ index 00000000000..b19b6ae0bd2
 +            }
 +
 +            if (bytes.size() > chunk_size
-+                || snapshot.contents.size() + bytes.size() > maximum_file_size
++                || snapshot.contents.size() + bytes.size() > snapshot.maximum_size
 +                || snapshot.contents.try_append(bytes.bytes()).is_error()) {
 +                reject(*promise, "QuotaExceededError"sv);
 +                return;
@@ -1818,7 +1820,12 @@ index 00000000000..b19b6ae0bd2
 +            (void)reject_if_failed(*promise, error);
 +            return;
 +        }
-+        read_file(self, self->environment(), token.release_value(), promise, {});
++        // Origin-private files are already bounded by the browser's 64 MiB quota.
++        constexpr size_t maximum_private_snapshot = 64 * 1024 * 1024;
++        constexpr size_t maximum_native_snapshot = 16 * 1024 * 1024;
++        FileSnapshot snapshot {};
++        snapshot.maximum_size = self->is_origin_private() ? maximum_private_snapshot : maximum_native_snapshot;
++        read_file(self, self->environment(), token.release_value(), promise, move(snapshot));
 +    });
 +    return {};
 +}
