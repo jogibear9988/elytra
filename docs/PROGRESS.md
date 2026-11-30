@@ -19005,6 +19005,21 @@ The hosted style check identified the Rust listener callback setup
 and native session probe. Both files now pass the pinned native
 formatter. This change is limited to formatting.
 
+## Use the fixed dav1d revision selected from the Windows registry
+
+Hosted Windows configuration showed that Ladybird explicitly pins
+dav1d `1.5.4#0`, which still fails under MSVC 19.52. The checked-out
+registry lists a newer default recipe, but the manifest override
+selects the older one. The renderer launcher now reads the actual
+Ladybird build manifest and uses a Windows-only overlay with registry
+port `1.5.4#1`. That recipe downloads and verifies the upstream fix
+while retaining the same dav1d source version.
+
+Local checks used both the candidate and newer upstream manifests to
+extract and verify the registry recipe. The unrelated fixed-version
+case returns no overlay. Windows compilation still requires hosted
+validation.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

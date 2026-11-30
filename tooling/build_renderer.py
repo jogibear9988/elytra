@@ -13,6 +13,7 @@ from ladybird_patches import prepare as prepare_ladybird
 from firefly_dependencies import prepare
 from renderer_dependencies import prepare as prepare_linux_renderer
 import compiler_cache
+from windows_renderer_dependencies import prepare_dav1d
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,7 +113,8 @@ def main():
     toolchain = vcpkg / "scripts/buildsystems/vcpkg.cmake"
     if not toolchain.is_file():
         parser.error("Run python3 tooling/bootstrap.py first")
-    baseline = json.loads((ROOT / "vendor/ladybird/vcpkg.json").read_text())["builtin-baseline"]
+    manifest = json.loads((upstream / "vcpkg.json").read_text(encoding="utf-8"))
+    baseline = manifest["builtin-baseline"]
     revision = subprocess.check_output(
         ["git", "-C", str(vcpkg), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -154,10 +156,12 @@ def main():
     ]
     command.extend(cache_options)
     if sys.platform == "win32":
+        dav1d_port = prepare_dav1d(vcpkg, build, manifest)
         command.extend(
             [
                 "-DCMAKE_C_COMPILER=clang-cl",
                 "-DCMAKE_CXX_COMPILER=clang-cl",
+                f"-DVCPKG_OVERLAY_PORTS={dav1d_port or ''}",
             ]
         )
     command.append(

@@ -11,6 +11,7 @@ on:
       - 'mite/cmake/**'
       - 'mite/runtime/adapters/**'
       - 'tooling/build_renderer.py'
+      - 'tooling/windows_renderer_dependencies.py'
       - 'tooling/prepare_protocol_origin_hooks.py'
       - 'tooling/rust-origin/**'
       - 'tooling/bootstrap.py'
