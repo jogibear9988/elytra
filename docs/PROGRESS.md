@@ -18370,7 +18370,8 @@ rejection when a copy would exceed quota. A focused hidden WebContent run
 against the accepted engine verified the browser snapshot size and the
 preserved tail bytes after a staged edit. The new assertions are part of
 the normal browser and native session fixtures. Linux and Windows runtime
-verification remain open.
+verification remain open. The native probe uses the pinned formatter's layout. The
+accepted branch's source-style and generated-adapter workflow passed.
 
 The latest candidate patch stack applies and its changed File System Access
 source compiled against candidate headers. The candidate's CMake dependency
