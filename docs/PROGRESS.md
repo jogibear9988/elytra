@@ -18082,6 +18082,27 @@ example's interactive sequence and native Linux and Windows results remain
 unverified. A fresh macOS Release build passed the headless session probe
 and continues compiling the full Firefly application and renderer helper.
 
+## Preflight Ladybird candidates without changing the checked-out engine
+
+`tooling/ladybird_patches.py --check-candidate <commit>` composes the
+ordered patch stack in a temporary Git index. It identifies the first
+incompatible patch without changing the pinned checkout, the gitlink,
+the manifest, or any generated source worktree.
+
+The current pin passed. The official November 30 candidate
+`55a562cf3673c11cfd91a8a6aab862668157466a` fails at GeometryUtils after
+changes to the Rust binding ABI, DOM implementation, and IDL baseline.
+An independent check of the File System Access patch found additional
+drift in Rust permissions, streams and storage, drag data, and worker
+page ownership. The candidate still rejects service-worker startup with
+`Run Service Worker` unimplemented. The candidate was fetched and checked
+without repinning Ladybird.
+
+Validation checked acceptance of the current pin, rejection of the
+conflicting candidate and of an abbreviated input, unchanged index and
+checkout state, and verification of the existing generated renderer
+source. The full macOS Release build for the accepted pin continues.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

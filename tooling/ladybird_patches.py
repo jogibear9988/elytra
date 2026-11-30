@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,8 +23,23 @@ def expected_tree(upstream, revision, patches):
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
         git(upstream, "read-tree", revision, env=env)
         for patch in patches:
-            git(upstream, "apply", "--cached", "--whitespace=error-all", patch, env=env)
+            try:
+                git(upstream, "apply", "--cached", "--whitespace=error-all", patch, env=env)
+            except subprocess.CalledProcessError:
+                raise ValueError(f"{patch.name} did not apply to Ladybird {revision}") from None
         return git(upstream, "write-tree", env=env)
+
+
+def check_candidate(revision, root=ROOT):
+    """Check an already fetched revision without changing the pin or checking it out."""
+    check(root)
+    upstream = root / "vendor/ladybird"
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Choose a full 40-character Ladybird commit ID")
+    if git(upstream, "cat-file", "-t", revision) != "commit":
+        raise ValueError(f"Ladybird candidate is not a commit: {revision}")
+    patches = sorted((root / "patches/ladybird").glob("*.patch"))
+    return expected_tree(upstream, revision, patches)
 
 
 def validate(source, upstream, revision, tree):
@@ -72,6 +88,19 @@ def prepare(root=ROOT, verify_source=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-source", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-source", type=Path)
+    mode.add_argument(
+        "--check-candidate",
+        metavar="COMMIT",
+        help="check patch applicability on a fetched commit without checking it out",
+    )
     args = parser.parse_args()
-    print(prepare(verify_source=args.verify_source))
+    try:
+        if args.check_candidate:
+            tree = check_candidate(args.check_candidate)
+            print(f"Ladybird {args.check_candidate} accepts the patch stack (tree {tree})")
+        else:
+            print(prepare(verify_source=args.verify_source))
+    except (ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"{error}\n")

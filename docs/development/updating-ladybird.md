@@ -47,6 +47,16 @@ platforms and native Windows desktop gaps must remain explicit.
 
 ## Review one candidate
 
+You can check a fetched commit before changing the pin or creating a worktree.
+
+```sh
+python3 tooling/ladybird_patches.py --check-candidate <full-commit-id>
+```
+
+The preflight applies the ordered stack in a temporary Git index and reports
+the first patch that fails. Applicability alone establishes neither adapter
+compatibility nor a successful native build.
+
 1. Start with a clean source tree and a passing baseline. Fetch the official
    upstream remote (`git -C vendor/ladybird fetch origin`) and inspect a specific
    full commit, its changes and release/build notes. Do not follow a moving
