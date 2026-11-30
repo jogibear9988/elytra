@@ -6,10 +6,51 @@ import _support  # Standalone regression CLI imports.
 import argparse
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from test_firefly import execute, success
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def check_file_security(firefly, root):
+    # The stricter file-fetch policy is intentional, not asserted as Electron parity.
+    source = ROOT / "firefly/tests/loading/security-main.mjs"
+    (root / source.name).write_text(source.read_text())
+    expected = {
+        "fileFetchDenied": True,
+        "networkFileDenied": True,
+    }
+    environment = {}
+    if sys.platform != "win32":
+        scoped = root / "module-app"
+        sibling = root / "module-app-sibling"
+        scoped.mkdir()
+        sibling.mkdir()
+        (scoped / "index.html").write_text(
+            '<!doctype html><title>LOADING</title><script type="module" src="scope.mjs"></script>'
+        )
+        (scoped / "inside.mjs").write_text("export const marker = 42;\n")
+        outside = sibling / "outside.mjs"
+        outside.write_text("export const marker = 43;\n")
+        (scoped / "outside-link.mjs").symlink_to(outside)
+        (scoped / "scope.mjs").write_text("""
+try {
+  const { marker } = await import('./inside.mjs');
+  if (marker !== 42) throw Error('inside module did not load');
+  for (const specifier of ['../module-app-sibling/outside.mjs', './outside-link.mjs']) {
+let denied = false;
+try { await import(specifier); } catch { denied = true; }
+if (!denied) throw Error('outside module loaded through ' + specifier);
+  }
+  document.title = 'FILE_ROOT_CHECKED';
+} catch (error) {
+  document.title = 'FAIL:' + error.message;
+}
+""")
+        environment["ELYTRA_LOCAL_SCOPE_URL"] = (scoped / "index.html").as_uri()
+        expected["fileRootEnforced"] = True
+    assert success(execute(firefly, root / source.name, extra_env=environment)) == expected
 
 
 def main():
@@ -30,13 +71,7 @@ def main():
             and all(value is True for key, value in results[0].items() if key != "node")
             and results[0]["node"] is False
         ), results
-        # The stricter file-fetch policy is intentional, not asserted as Electron parity.
-        source = ROOT / "firefly/tests/loading/security-main.mjs"
-        (root / source.name).write_text(source.read_text())
-        assert success(execute(args.firefly.resolve(), root / source.name)) == {
-            "fileFetchDenied": True,
-            "networkFileDenied": True,
-        }
+        check_file_security(args.firefly.resolve(), root)
     print(
         "PASS real Electron/Firefly external file ESM: static/dynamic graph, cache/live bindings, "
         "Unicode, reload, MIME, CSP and absent Node APIs"

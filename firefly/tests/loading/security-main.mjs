@@ -25,6 +25,13 @@ app
   .whenReady()
   .then(async () => {
     const window = new BrowserWindow({ show: false });
+    const checks = {};
+    const scope = process.env.ELYTRA_LOCAL_SCOPE_URL;
+    if (scope) {
+      await window.loadURL(scope);
+      await title(window, 'FILE_ROOT_CHECKED');
+      checks.fileRootEnforced = true;
+    }
     await window.loadFile('fetch.html');
     await title(window, 'FETCH_DENIED');
     const server = http.createServer((_request, response) => {
@@ -37,7 +44,7 @@ app
     await window.loadURL('http://127.0.0.1:' + server.address().port + '/');
     await title(window, 'NETWORK_FILE_DENIED');
     await new Promise((resolve) => server.close(resolve));
-    console.log(JSON.stringify({ fileFetchDenied: true, networkFileDenied: true }));
+    console.log(JSON.stringify({ fileFetchDenied: true, networkFileDenied: true, ...checks }));
     window.destroy();
     app.quit();
   })

@@ -18202,6 +18202,21 @@ refusal without removal, and approval before actual removal. The existing
 picker, staged writer and storage partition checks passed in the same
 fixture. Linux and Windows runtime acceptance remain open.
 
+## Cover local file-module roots in the renderer gate
+
+The hidden desktop security fixture loads a real JavaScript module from
+the selected document's directory on POSIX. It also checks a real module
+under a similarly named sibling directory, both by relative import and
+through a symlink within the allowed directory. The inside module must
+load and both outside imports must fail. The existing programmatic file
+fetch and network-to-file tests remain in the same fixture.
+
+The hidden macOS ARM64 Release fixture passed against the accepted pin.
+The updated Ladybird candidate must pass the same gate before promotion.
+The older upstream Windows file opener lacks equivalent directory-root
+enforcement, so the root-specific fixture is gated to POSIX pending a
+Windows implementation and runtime test.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
