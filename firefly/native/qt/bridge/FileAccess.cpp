@@ -445,9 +445,11 @@ namespace {
             return;
         }
 
-        if (operation == "removePrivateEntry"sv) {
-            auto result = grants.remove_private_entry(
-                reply.document, *token, options.get_bool("recursive"sv).value_or(false));
+        if (operation.is_one_of("removePrivateEntry"sv, "removeNativeEntry"sv)) {
+            auto recursive = options.get_bool("recursive"sv).value_or(false);
+            auto result = operation == "removePrivateEntry"sv
+                ? grants.remove_private_entry(reply.document, *token, recursive)
+                : grants.remove_native_entry(reply.document, *token, recursive);
             if (result.is_error())
                 permission.set("error"sv, file_access_error(result.error()));
             reply.send(move(permission));
@@ -1066,7 +1068,8 @@ void Bridge::Impl::initialize_file_access()
         bool creates_child
             = *operation == "child"sv && options.get_bool("create"sv).value_or(false);
         bool directory_mutation = creates_child || *operation == "remove"sv;
-        bool write_operation = directory_mutation || *operation == "beginWrite"sv;
+        bool write_operation = directory_mutation
+            || operation->bytes_as_string_view().is_one_of("beginWrite"sv, "removeNativeEntry"sv);
         if (write_operation || *operation == "requestPermission"sv) {
             auto token = options.get_string("token"sv);
             if (!token.has_value() || token->byte_count() != 36) {

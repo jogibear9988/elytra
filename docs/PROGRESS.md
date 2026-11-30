@@ -19346,6 +19346,22 @@ provider passed syntax checks. The browser fixture now requires native
 directory and file moves when the candidate move tests are enabled.
 Renderer and cross-platform runtime acceptance remain pending.
 
+## Remove picker-granted entries directly
+
+A writable picker-granted file or directory can now be removed through
+its own handle. The provider verifies the selected identity at its
+anchored parent and preflights descendant locks and protected profile
+paths before recursive removal. Native file aliases of removed entries
+are retired. The API guide documents the recursive option.
+
+The macOS ARM64 headless session fixture passed with permission refusal,
+source and descendant locks, sibling preservation, nonrecursive
+directory refusal, stale handle rejection, and protected profile
+checks. The browser IPC handler and refreshed LibWeb C++ adapter passed
+syntax checks. Rust Release checking with generated WebIDL bindings also
+passed. The candidate browser gate requires native direct removal.
+Browser runtime and Linux and Windows acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

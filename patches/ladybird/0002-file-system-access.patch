@@ -861,7 +861,7 @@ index b95ce27b00f085c490e36c228d09139f816725a2..557201cb59100cb1457061256f693457
 +    );
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
-index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4a98fc2a8 100644
+index 304339a02c676776bd41aef0933e2232593a583f..d9a703a58558e28937fa13de9214273a21c19b5d 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 @@ -7,31 +7,50 @@
@@ -1173,7 +1173,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
                      return Err(Some(FileSystemError::InvalidModification));
                  };
                  let destination = destination.unwrap_or_else(|| FileSystemLocator {
-@@ -279,8 +477,32 @@ impl FileSystemHandle {
+@@ -279,8 +477,24 @@ impl FileSystemHandle {
      }
  
      // https://github.com/whatwg/fs/pull/9
@@ -1186,14 +1186,6 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
          let result = create_promise(cx.vm(), self.realm);
 +
 +        if let Some(provider) = self.native() {
-+            if !self.is_provider_private() {
-+                return Err(Exception::Dom(
-+                    "NotSupportedError",
-+                    Utf16String::from_utf8(
-+                        "Removing an entry directly is only supported for private files",
-+                    ),
-+                ));
-+            }
 +            // SAFETY: The provider borrows the live lease and roots the promise across IPC.
 +            unsafe {
 +                web_provider_remove_entry(
@@ -1207,7 +1199,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
          enqueue_steps(
              cx.vm(),
              result,
-@@ -305,22 +527,47 @@ impl FileSystemHandle {
+@@ -305,22 +519,47 @@ impl FileSystemHandle {
      }
  
      /// The serialization steps of a FileSystemHandle, https://fs.spec.whatwg.org/#filesystemhandle
@@ -1259,7 +1251,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
      }
  
      /// The deserialization steps of a FileSystemHandle of the kind, https://fs.spec.whatwg.org/#filesystemhandle
-@@ -329,9 +576,12 @@ impl FileSystemHandle {
+@@ -329,9 +568,12 @@ impl FileSystemHandle {
          serialized: &mut SerializationReader,
          kind: Option<FileSystemHandleKind>,
      ) -> WebIdlResult<Self> {
@@ -1274,7 +1266,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
          };
  
          // 1. If serialized.[[Origin]] is not same origin with value's relevant settings object's origin, then throw a
-@@ -340,21 +590,63 @@ impl FileSystemHandle {
+@@ -340,21 +582,63 @@ impl FileSystemHandle {
          // NB: An environment that no storage key is obtained for, as one with an opaque origin, has no file system
          //     whose entries a handle could locate.
          let settings = relevant_settings_object(cx.realm().global_object());
@@ -1345,7 +1337,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
          let root = read_string(serialized)?;
          let path_size = serialized.read_u32()?;
          let mut path = Vec::new();
-@@ -362,7 +654,9 @@ impl FileSystemHandle {
+@@ -362,7 +646,9 @@ impl FileSystemHandle {
              path.push(read_string(serialized)?);
          }
          if path.is_empty() {
@@ -1356,7 +1348,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4
          }
          Ok(Self::new(
              cx.realm(),
-@@ -382,11 +676,63 @@ impl Serializable for FileSystemHandle {
+@@ -382,11 +668,63 @@ impl Serializable for FileSystemHandle {
          serialized: &mut SerializationWriter,
          _for_storage: bool,
      ) -> WebIdlResult<()> {
@@ -3450,10 +3442,10 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..6d927b942a70451399d8f33f28ab0091d788f5b3
+index 0000000000000000000000000000000000000000..0a31f7826601d84744bffc74c1049cd3aefc7976
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,727 @@
+@@ -0,0 +1,731 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4005,11 +3997,15 @@ index 0000000000000000000000000000000000000000..6d927b942a70451399d8f33f28ab0091
 +void FileSystemHandle::remove_entry(bool recursive, GC::Ref<WebIDL::Promise> promise)
 +{
 +    JsonObject options;
-+    options.set("operation"sv, "removePrivateEntry"sv);
++    options.set("operation"sv, is_origin_private() ? "removePrivateEntry"sv : "removeNativeEntry"sv);
 +    options.set("recursive"sv, recursive);
-+    request_handle(move(options), [promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
-+        if (!reject_if_failed(*promise, result))
-+            WebIDL::resolve_promise(*promise);
++    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++        self->notify_permission_observers(result);
++        if (reject_if_failed(*promise, result))
++            return;
++
++        self->m_native_reference.clear();
++        WebIDL::resolve_promise(*promise);
 +    });
 +}
 +

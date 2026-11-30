@@ -599,6 +599,41 @@ try {
     check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
   }
 
+  if (new URL(location.href).searchParams.has('check-native-removal')) {
+    const directory = await selectedDirectory.getDirectoryHandle('native-remove-directory', { create: true });
+    const target = await directory.getFileHandle('remove.txt', { create: true });
+    const alias = await directory.getFileHandle('remove.txt');
+    const neighbor = await directory.getFileHandle('neighbor.txt', { create: true });
+    const writer = await target.createWritable();
+    let locked;
+    try {
+      await target.remove();
+    } catch (error) {
+      locked = error.name === 'NoModificationAllowedError';
+    } finally {
+      await writer.abort();
+    }
+    check(locked, 'native removal respects an active writable stream');
+
+    await target.remove();
+    let aliasMissing;
+    try {
+      await alias.getFile();
+    } catch (error) {
+      aliasMissing = error.name === 'NotFoundError';
+    }
+    check(aliasMissing && (await neighbor.getFile()).name === 'neighbor.txt',
+      'direct removal retires aliases and preserves siblings');
+    await directory.remove({ recursive: true });
+    let directoryMissing;
+    try {
+      await selectedDirectory.getDirectoryHandle(directory.name);
+    } catch (error) {
+      directoryMissing = error.name === 'NotFoundError';
+    }
+    check(directoryMissing, 'direct recursive removal unlinks a picked directory');
+  }
+
   if (new URL(location.href).searchParams.has('check-native-move')) {
     const file = await selectedDirectory.getFileHandle('native-move-source.txt', { create: true });
     const destination = await selectedDirectory.getDirectoryHandle('native-move-destination', { create: true });
@@ -1178,8 +1213,9 @@ try {
     const directRemoval = process.env.ELYTRA_TEST_DIRECT_REMOVAL ? '&check-direct-removal' : '';
     const privateMove = process.env.ELYTRA_TEST_PRIVATE_MOVE ? '&check-private-move' : '';
     const nativeMove = process.env.ELYTRA_TEST_NATIVE_MOVE ? '&check-native-move' : '';
+    const nativeRemoval = process.env.ELYTRA_TEST_NATIVE_REMOVAL ? '&check-native-removal' : '';
     await window.loadURL(
-      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}`
+      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}`
     );
     let title;
     for (let i = 0; i < 1000; i++) {

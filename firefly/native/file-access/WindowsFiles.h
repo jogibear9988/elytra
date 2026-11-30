@@ -13,7 +13,8 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_child(
 ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const&);
 
 ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
-    StringView protected_area, bool honor_file_locks = false);
+    StringView protected_area, bool honor_file_locks = false,
+    Core::File const* expected_source = nullptr);
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
     Core::File const& directory, StringView name, bool create);

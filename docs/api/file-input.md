@@ -346,6 +346,12 @@ directory. To rename in place, keep a write grant to the containing
 directory. Moves stay on one filesystem. A directory cannot replace
 an existing entry or move into its own subtree.
 
+Use `await handle.remove()` with a write grant to remove the selected
+file or an empty directory. Use `await directory.remove({ recursive: true })`
+for a populated directory. The provider checks live file locks and
+protected profile paths before recursing. A picker-granted file handle
+cannot delete a different file that replaces its selected path.
+
 ### Remaining compatibility
 
 The accepted pin supports one active staged writer per handle. A staged

@@ -109,6 +109,8 @@ public:
 
     ErrorOr<void> remove_private_entry(Document, String const& token, bool recursive);
 
+    ErrorOr<void> remove_native_entry(Document, String const& token, bool recursive);
+
     ErrorOr<Handle> move_private_entry(Document, String const& token,
         Optional<String> const& directory, Optional<String> const& name);
 
@@ -202,8 +204,8 @@ private:
         Core::File const& destination, ByteString const& name,
         Core::File const* expected_source = nullptr);
 
-    ErrorOr<void> remove_child(
-        Core::File const& directory, StringView name, bool recursive, bool private_entry) const;
+    ErrorOr<void> remove_child(Core::File const& directory, StringView name, bool recursive,
+        bool private_entry, Core::File const* expected_source = nullptr) const;
 
     ErrorOr<void> check_public_directory(int fd) const;
 

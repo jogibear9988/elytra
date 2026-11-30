@@ -64,6 +64,11 @@ def main():
         action="store_true",
         help="require FileSystemHandle.move() for picker-granted files and directories",
     )
+    parser.add_argument(
+        "--check-native-removal",
+        action="store_true",
+        help="require FileSystemHandle.remove() for picker-granted files and directories",
+    )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
@@ -75,12 +80,15 @@ def main():
             os.environ["ELYTRA_TEST_PRIVATE_MOVE"] = "1"
         if args.check_native_move:
             os.environ["ELYTRA_TEST_NATIVE_MOVE"] = "1"
+        if args.check_native_removal:
+            os.environ["ELYTRA_TEST_NATIVE_REMOVAL"] = "1"
         try:
             check_trial(args.probe, fixture, profile, target)
         finally:
             os.environ.pop("ELYTRA_TEST_DIRECT_REMOVAL", None)
             os.environ.pop("ELYTRA_TEST_PRIVATE_MOVE", None)
             os.environ.pop("ELYTRA_TEST_NATIVE_MOVE", None)
+            os.environ.pop("ELYTRA_TEST_NATIVE_REMOVAL", None)
         if args.previous_probe:
             profile, target = prepare_trial(root / "previous")
             port_file = root / "origin-port"

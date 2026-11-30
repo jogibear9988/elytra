@@ -319,6 +319,71 @@ int main(int argc, char** argv)
         for (auto const* grant : { &reopened_tree, &reopened_branch, &reopened_leaf })
             worker_grants.release(worker, grant->token);
 
+        auto delete_tree = MUST(page_grants.child(
+            page, move_destination.token, "delete-tree"sv, Grants::Kind::Directory, true));
+        auto delete_file = MUST(
+            page_grants.child(page, delete_tree.token, "remove.txt"sv, Grants::Kind::File, true));
+        auto sibling_file = MUST(
+            page_grants.child(page, delete_tree.token, "keep.txt"sv, Grants::Kind::File, true));
+        auto delete_path
+            = fixture_directory.filePath("native-destination/delete-tree/remove.txt").toUtf8();
+        auto delete_alias
+            = MUST(worker_grants.admit(worker, view(delete_path), Grants::Kind::File));
+        require(worker_grants.remove_native_entry(worker, delete_alias.token, false).is_error(),
+            "a read-only picker grant cannot remove a native file");
+        require(page_grants.remove_native_entry(worker, delete_file.token, false).is_error(),
+            "another document cannot remove a native grant by token");
+
+        auto delete_writer = MUST(page_grants.begin_write(page, delete_file.token, false));
+        auto locked_file_remove = page_grants.remove_native_entry(page, delete_file.token, false);
+        require(locked_file_remove.is_error() && locked_file_remove.error().code() == ENOLCK,
+            "a native file handle cannot remove a live writer's destination");
+        auto locked_tree_remove = page_grants.remove_native_entry(page, delete_tree.token, true);
+        require(locked_tree_remove.is_error() && locked_tree_remove.error().code() == ENOLCK
+                && !page_grants.read(page, sibling_file.token, 0, 1).is_error(),
+            "a recursive native remove checks locks before deleting any siblings");
+        MUST(page_grants.finish_write(page, delete_writer, false));
+
+        MUST(page_grants.remove_native_entry(page, delete_file.token, false));
+        auto missing_file = worker_grants.read(worker, delete_alias.token, 0, 1);
+        require(missing_file.is_error() && missing_file.error().code() == ENOENT
+                && !QFileInfo::exists(QString::fromUtf8(delete_path))
+                && !page_grants.read(page, sibling_file.token, 0, 1).is_error(),
+            "removing a native file retires its aliases and leaves neighboring entries alone");
+
+        auto nonrecursive = page_grants.remove_native_entry(page, delete_tree.token, false);
+        require(nonrecursive.is_error() && nonrecursive.error().code() == ENOTEMPTY,
+            "removing a populated native directory requires recursive mode");
+        MUST(page_grants.remove_native_entry(page, delete_tree.token, true));
+        auto missing_child = page_grants.read(page, sibling_file.token, 0, 1);
+        require(missing_child.is_error() && missing_child.error().code() == ENOENT,
+            "removing a native directory retires its descendants' file grants");
+
+        auto old_native_path
+            = fixture_directory.filePath("native-destination/stale-unlink.txt").toUtf8();
+        auto old_native_grant = MUST(page_grants.admit_save(page, view(old_native_path)));
+        QFile displaced_native(QString::fromUtf8(old_native_path));
+        require(displaced_native.rename(
+                    fixture_directory.filePath("native-destination/displaced-unlink.txt")),
+            "move the selected file away before testing replacement removal");
+        QFile replacement_native(QString::fromUtf8(old_native_path));
+        require(replacement_native.open(QIODevice::WriteOnly)
+                && replacement_native.write("replacement") == 11,
+            "create a different file at the old selected path");
+        replacement_native.close();
+        auto refused_old = page_grants.remove_native_entry(page, old_native_grant.token, false);
+        require(refused_old.is_error() && refused_old.error().code() == ENOENT
+                && QFileInfo::exists(QString::fromUtf8(old_native_path)),
+            "a stale selected handle cannot delete an unrelated replacement");
+
+        auto protected_root
+            = MUST(page_grants.admit(page, view(canonical), Grants::Kind::Directory, true));
+        auto protected_remove = page_grants.remove_native_entry(page, protected_root.token, true);
+        require(protected_remove.is_error() && protected_remove.error().code() == EACCES
+                && QFileInfo::exists(QString::fromUtf8(protected_tree))
+                && QFileInfo::exists(QString::fromUtf8(old_native_path)),
+            "recursive removal refuses protected profile data before mutating neighboring files");
+
         auto root = MUST(page_grants.admit_private(page, view(first_profile), origin));
         auto file
             = MUST(page_grants.child(page, root.token, "private.txt"sv, Grants::Kind::File, true));

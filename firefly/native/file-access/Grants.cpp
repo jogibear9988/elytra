@@ -94,10 +94,12 @@ struct FileAccessGrants::EntryFile : RefCounted<EntryFile> {
     }
 
     static ErrorOr<NonnullRefPtr<EntryFile>> acquire(NonnullOwnPtr<Core::File>, bool native_file);
+    static ErrorOr<Vector<NonnullRefPtr<EntryFile>>> entries_under(Core::File const& directory);
 
     NonnullOwnPtr<Core::File> descriptor;
     OwnPtr<Core::File> parent;
     ByteString name;
+    bool removed { false };
 
 private:
     // These are live file capabilities on the browser application thread.
@@ -247,6 +249,8 @@ ErrorOr<FileAccessGrants::Entry const*> FileAccessGrants::lookup(
     auto it = m_entries.find(token);
     if (it == m_entries.end() || it->value.owner != owner || (require_read && !it->value.readable))
         return Error::from_errno(EACCES);
+    if (it->value.file->removed)
+        return Error::from_errno(ENOENT);
     return &it->value;
 }
 
@@ -939,17 +943,21 @@ static ErrorOr<String> descriptor_path(int fd)
 
 static ErrorOr<void> remove_entry(int parent, char const* name, bool recursive, dev_t volume,
     size_t remaining_depth, size_t& remaining_entries,
-    Function<ErrorOr<void>(int)> const& can_enter, bool honor_file_locks)
+    Function<ErrorOr<void>(int)> const& can_enter, bool honor_file_locks,
+    Core::File const* expected_source = nullptr)
 {
     if (!remaining_depth || !remaining_entries)
         return Error::from_errno(E2BIG);
     --remaining_entries;
     struct stat metadata {};
     if (fstatat(parent, name, &metadata, AT_SYMLINK_NOFOLLOW) < 0) {
-        if (errno == ENOENT)
+        if (!expected_source && errno == ENOENT)
             return {};
         return Error::from_errno(errno);
     }
+
+    if (expected_source && !identical(metadata, TRY(Core::System::fstat(expected_source->fd()))))
+        return Error::from_errno(ENOENT);
 
     if (metadata.st_dev != volume)
         return Error::from_errno(EXDEV);
@@ -1327,7 +1335,7 @@ ErrorOr<void> FileAccessGrants::remove_private_entry(
 }
 
 #ifndef AK_OS_WINDOWS
-static ErrorOr<void> lock_move_subtree(Core::File const& directory, Core::File const& destination,
+static ErrorOr<void> lock_subtree(Core::File const& directory, Core::File const* destination,
     dev_t volume, size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks,
     Function<ErrorOr<void>(int)> const& authorize)
 {
@@ -1335,7 +1343,8 @@ static ErrorOr<void> lock_move_subtree(Core::File const& directory, Core::File c
         TRY(authorize(directory.fd()));
 
     auto metadata = TRY(Core::System::fstat(directory.fd()));
-    if (metadata.st_dev != volume || TRY(same_file_descriptor(directory, destination)))
+    if (metadata.st_dev != volume
+        || (destination && TRY(same_file_descriptor(directory, *destination))))
         return Error::from_errno(EXDEV);
 
     auto iterator = TRY(open_entry(directory.fd(), "."sv, FileAccessGrants::Kind::Directory));
@@ -1378,8 +1387,7 @@ static ErrorOr<void> lock_move_subtree(Core::File const& directory, Core::File c
         if (!identical(metadata, TRY(Core::System::fstat(opened->fd()))))
             return Error::from_errno(EAGAIN);
         if (kind == FileAccessGrants::Kind::Directory) {
-            TRY(lock_move_subtree(
-                *opened, destination, volume, depth - 1, remaining, locks, authorize));
+            TRY(lock_subtree(*opened, destination, volume, depth - 1, remaining, locks, authorize));
         } else {
             if (flock(opened->fd(), LOCK_EX | LOCK_NB) < 0)
                 return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
@@ -1399,7 +1407,7 @@ static ErrorOr<void> move_directory(Core::File const& source_parent, ByteString 
     auto metadata = TRY(Core::System::fstat(source->fd()));
     size_t remaining_entries = 4095;
     Vector<NonnullOwnPtr<Core::File>> locks;
-    TRY(lock_move_subtree(*source, destination, metadata.st_dev, remaining_depth, remaining_entries,
+    TRY(lock_subtree(*source, &destination, metadata.st_dev, remaining_depth, remaining_entries,
         locks, authorize));
 
     struct stat current {};
@@ -1554,6 +1562,96 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
     return result;
 }
 
+struct NativeDirectoryLocation {
+    NonnullOwnPtr<Core::File> parent;
+    ByteString name;
+};
+
+static ErrorOr<NativeDirectoryLocation> native_directory_location(Core::File const& directory)
+{
+    using Kind = FileAccessGrants::Kind;
+#ifdef AK_OS_WINDOWS
+    auto path = TRY(WindowsFileAccess::path(directory));
+    auto bytes = path.bytes_as_string_view();
+    auto separator = bytes.find_last('/');
+    if (!separator.has_value() || *separator + 1 == bytes.length())
+        return Error::from_errno(EXDEV);
+    auto parent = TRY(WindowsFileAccess::open_absolute(
+        bytes.substring_view(0, max(*separator, size_t { 3 })), Kind::Directory));
+    return NativeDirectoryLocation { move(parent),
+        ByteString { bytes.substring_view(*separator + 1) } };
+#else
+    auto path = TRY(descriptor_path(directory.fd()));
+    auto bytes = path.bytes_as_string_view();
+    if (bytes == "/"sv)
+        return Error::from_errno(EXDEV);
+    auto parent_path = LexicalPath::dirname(bytes);
+    auto parent = TRY(open_entry(AT_FDCWD, parent_path.view(), Kind::Directory));
+    return NativeDirectoryLocation { move(parent), LexicalPath::basename(bytes) };
+#endif
+}
+
+ErrorOr<Vector<NonnullRefPtr<FileAccessGrants::EntryFile>>>
+FileAccessGrants::EntryFile::entries_under(Core::File const& directory)
+{
+    Vector<NonnullRefPtr<EntryFile>> entries;
+#ifdef AK_OS_WINDOWS
+    auto directory_path = TRY(WindowsFileAccess::path(directory));
+#else
+    auto directory_path = TRY(descriptor_path(directory.fd()));
+#endif
+
+    auto prefix = directory_path.bytes_as_string_view();
+    for (auto& entry : native_files()) {
+        if (entry.removed)
+            continue;
+#ifdef AK_OS_WINDOWS
+        auto within = WindowsFileAccess::is_within(*entry.parent, prefix);
+        if (!within.is_error() && within.value())
+            TRY(entries.try_append(NonnullRefPtr { entry }));
+#else
+        auto path = descriptor_path(entry.parent->fd());
+        if (!path.is_error()) {
+            auto bytes = path.value().bytes_as_string_view();
+            if (bytes == prefix || (bytes.starts_with(prefix) && bytes[prefix.length()] == '/'))
+                TRY(entries.try_append(NonnullRefPtr { entry }));
+        }
+#endif
+    }
+
+    return entries;
+}
+
+ErrorOr<void> FileAccessGrants::remove_native_entry(
+    Document owner, String const& token, bool recursive)
+{
+    auto entry = TRY(lookup(owner, token));
+    if (entry->private_bucket)
+        return Error::from_errno(ENOTSUP);
+    if (!entry->writable)
+        return Error::from_errno(EACCES);
+
+    if (entry->kind == Kind::Directory) {
+        auto location = TRY(native_directory_location(entry->descriptor()));
+        Vector<NonnullRefPtr<EntryFile>> descendants;
+        if (recursive)
+            descendants = TRY(EntryFile::entries_under(entry->descriptor()));
+        TRY(remove_child(
+            *location.parent, location.name.view(), recursive, false, &entry->descriptor()));
+        for (auto const& descendant : descendants)
+            descendant->removed = true;
+    } else {
+        auto save_target = m_save_targets.find(token);
+        if (save_target == m_save_targets.end())
+            return Error::from_errno(EACCES);
+        TRY(remove_child(*save_target->value->parent, save_target->value->name.view(), false, false,
+            &entry->descriptor()));
+    }
+
+    entry->file->removed = true;
+    return {};
+}
+
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_entry(Document owner,
     String const& token, Optional<String> const& directory_token,
     Optional<String> const& requested_name)
@@ -1573,24 +1671,9 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_entry(Document o
         source_parent = save_target->value->parent.ptr();
         source_name = save_target->value->name;
     } else {
-#ifdef AK_OS_WINDOWS
-        auto path = TRY(WindowsFileAccess::path(source->descriptor()));
-        auto bytes = path.bytes_as_string_view();
-        auto separator = bytes.find_last('/');
-        if (!separator.has_value() || *separator + 1 == bytes.length())
-            return Error::from_errno(EXDEV);
-        source_name = ByteString { bytes.substring_view(*separator + 1) };
-        directory_parent = TRY(WindowsFileAccess::open_absolute(
-            bytes.substring_view(0, max(*separator, size_t { 3 })), Kind::Directory));
-#else
-        auto path = TRY(descriptor_path(source->descriptor().fd()));
-        auto bytes = path.bytes_as_string_view();
-        if (bytes == "/"sv)
-            return Error::from_errno(EXDEV);
-        source_name = LexicalPath::basename(bytes);
-        auto parent_path = LexicalPath::dirname(bytes);
-        directory_parent = TRY(open_entry(AT_FDCWD, parent_path.view(), Kind::Directory));
-#endif
+        auto location = TRY(native_directory_location(source->descriptor()));
+        source_name = move(location.name);
+        directory_parent = move(location.parent);
         source_parent = directory_parent.ptr();
     }
 
@@ -1686,13 +1769,13 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_entry(Document o
     return Handle { token, move(name), kind, {}, move(reply_reference) };
 }
 
-ErrorOr<void> FileAccessGrants::remove_child(
-    Core::File const& directory, StringView name, bool recursive, bool private_entry) const
+ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, StringView name,
+    bool recursive, bool private_entry, Core::File const* expected_source) const
 {
 #ifdef AK_OS_WINDOWS
     auto protected_area = private_entry ? StringView {} : m_private_area.bytes_as_string_view();
     return WindowsFileAccess::remove_entry(
-        directory, name, recursive, protected_area, private_entry);
+        directory, name, recursive, protected_area, private_entry, expected_source);
 #else
     if (!is_entry_name(name) || !Utf8View { name }.validate())
         return Error::from_errno(EINVAL);
@@ -1708,8 +1791,26 @@ ErrorOr<void> FileAccessGrants::remove_child(
     };
 
     TRY(can_enter(fd));
+    OwnPtr<Core::File> removed_file_lock;
+    Vector<NonnullOwnPtr<Core::File>> locks;
+    if (expected_source) {
+        auto metadata = TRY(Core::System::fstat(expected_source->fd()));
+        auto kind = S_ISDIR(metadata.st_mode) ? Kind::Directory : Kind::File;
+        auto opened = TRY(open_entry(fd, name, kind));
+        if (!TRY(same_file_descriptor(*opened, *expected_source)))
+            return Error::from_errno(ENOENT);
+
+        if (kind == Kind::Directory && recursive) {
+            size_t remaining = 4095;
+            TRY(lock_subtree(*opened, nullptr, volume, 64, remaining, locks, can_enter));
+        } else if (kind == Kind::File) {
+            TRY(WriteSequence::lock(*opened, WriterLock::Exclusive));
+            removed_file_lock = move(opened);
+        }
+    }
+
     return remove_entry(fd, basename.characters(), recursive, volume, 64, remaining_entries,
-        can_enter, private_entry);
+        can_enter, private_entry && !expected_source, expected_source);
 #endif
 }
 
@@ -2202,7 +2303,8 @@ ErrorOr<NonnullRefPtr<FileAccessGrants::EntryFile>> FileAccessGrants::EntryFile:
     for (auto& entry : native_files()) {
         // An external replacement at this pathname has a different identity.
         // Match both the location and the file already granted to the caller.
-        if (entry.name == name && TRY(same_file_descriptor(*entry.parent, *parent))
+        if (!entry.removed && entry.name == name
+            && TRY(same_file_descriptor(*entry.parent, *parent))
             && TRY(same_file_descriptor(*entry.descriptor, *file)))
             return NonnullRefPtr { entry };
     }
