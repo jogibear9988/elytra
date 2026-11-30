@@ -19140,6 +19140,19 @@ composer also passed against the refreshed checkout with the filesystem
 patch applied. The macOS renderer still needs to finish linking and run
 the filesystem acceptance test.
 
+## Verify fresh and migrated filesystem profiles independently
+
+The renderer acceptance command always runs the native picker, save, and
+isolation fixture on the current binary with a fresh profile. With an
+older binary supplied, a separate profile is seeded by that build and
+then reopened by the current binary, including worker access to the
+restored bytes. This keeps the migration check from masking regressions
+on newly created profiles.
+
+A non-GUI harness check verified standalone and cross-version invocation
+order, separate fixture state, saved bytes and profile handoff. The
+refreshed renderer still needs to run both paths with linked binaries.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
