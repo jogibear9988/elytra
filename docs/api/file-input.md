@@ -89,6 +89,13 @@ document. A successful selection renews transient user activation. You can use
 that activation to call `requestPermission()` on a handle immediately after the
 picker resolves. Cancelling rejects the promise with `AbortError`.
 
+File type filters may supply an extension such as `.tar.gz` or a MIME
+pattern such as `image/*`. Extensions start with a dot, use at most 16
+characters, and contain only ASCII letters, digits, dots, and plus signs.
+An extension ending in a dot is invalid. On the November 30 candidate,
+MIME-only wildcard filters use the native Qt MIME database even when the
+extension list is empty.
+
 The [local text editor example](../examples/file-system-access.md) shows all three
 pickers, directory iteration, write permission, and staged saves together.
 

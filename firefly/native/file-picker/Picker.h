@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QStringList>
 class QFileDialog;
+class QMimeDatabase;
 class QMessageBox;
 class QWidget;
 
@@ -18,6 +19,9 @@ public:
     static constexpr size_t max_files = FileSelectionPolicy::max_files;
     static constexpr size_t max_file_bytes = FileSelectionPolicy::max_file_bytes;
     static constexpr size_t max_total_bytes = FileSelectionPolicy::max_total_bytes;
+
+    static QStringList mime_patterns(QMimeDatabase const&, QString const& mime, qsizetype limit);
+
     enum class Mode { OpenFile, OpenFiles, SaveFile, Directory };
 
     struct Selection {

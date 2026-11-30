@@ -2345,7 +2345,7 @@ index 000000000..fdc041d68
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Pickers.cpp b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 new file mode 100644
-index 000000000..bb6af4c11
+index 000000000..5aea3194b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 @@ -0,0 +1,237 @@
@@ -2455,7 +2455,7 @@ index 000000000..bb6af4c11
 +                            return invalid();
 +                        for (auto character : extension) {
 +                            if (!is_ascii_alphanumeric(character) && character != '.'
-+                                && character != '+' && character != '-' && character != '_')
++                                && character != '+')
 +                                return invalid();
 +                        }
 +                        if (extensions.size() >= 32)

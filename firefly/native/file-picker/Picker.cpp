@@ -30,19 +30,14 @@ namespace {
                         patterns.append("*." + text(item.value));
                 },
                 [&](Web::HTML::FileFilter::MimeType const& item) {
-                    if (item.value.length_in_code_units() <= 256) {
-                        auto mime = database.mimeTypeForName(text(item.value));
-                        if (mime.isValid())
-                            patterns.append(mime.globPatterns());
-                    }
+                    if (item.value.length_in_code_units() <= 256)
+                        patterns.append(FilePicker::mime_patterns(database, text(item.value), 64));
                 },
                 [&](Web::HTML::FileFilter::FileType item) {
-                    auto prefix = item == Web::HTML::FileFilter::FileType::Audio ? "audio/"
-                        : item == Web::HTML::FileFilter::FileType::Image         ? "image/"
-                                                                                 : "video/";
-                    for (auto const& mime : database.allMimeTypes())
-                        if (mime.name().startsWith(prefix) && patterns.size() < 64)
-                            patterns.append(mime.globPatterns());
+                    auto mime = item == Web::HTML::FileFilter::FileType::Audio ? "audio/*"
+                        : item == Web::HTML::FileFilter::FileType::Image       ? "image/*"
+                                                                               : "video/*";
+                    patterns.append(FilePicker::mime_patterns(database, mime, 64));
                 });
         }
 
@@ -50,6 +45,27 @@ namespace {
             return "All files (*)";
         return "Accepted files (" + patterns.mid(0, 64).join(' ') + ");;All files (*)";
     }
+}
+
+QStringList FilePicker::mime_patterns(
+    QMimeDatabase const& database, QString const& mime, qsizetype limit)
+{
+    if (mime == "*/*")
+        return { "*" };
+    if (!mime.endsWith("/*"))
+        return database.mimeTypeForName(mime).globPatterns().mid(0, limit);
+
+    // Qt resolves concrete MIME names. For a wildcard, combine the native glob patterns for its
+    // media type before building the chooser filter.
+    auto prefix = mime.chopped(1);
+    QStringList patterns;
+    for (auto const& type : database.allMimeTypes()) {
+        if (type.name().startsWith(prefix))
+            patterns.append(type.globPatterns());
+    }
+
+    patterns.removeDuplicates();
+    return patterns.mid(0, limit);
 }
 
 FilePicker::FilePicker(QWidget& parent, Completion complete, Factory factory)

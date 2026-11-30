@@ -171,8 +171,17 @@ let restoredReadStatus;
 let selectedWriteStatus;
 const operations = [
   async () => {
+    for (const suffix of ['.foo_bar', '.foo-bar']) {
+      let rejected = false;
+      try { await showOpenFilePicker({ types: [{ accept: { 'text/plain': [suffix] } }] }); }
+      catch (error) { rejected = error.name === 'TypeError'; }
+      check(rejected, 'picker rejects unsupported suffix characters');
+    }
     const pending = showOpenFilePicker({
-      types: [{ description: 'Text', accept: { 'text/plain': ['.txt'] } }],
+      types: [
+        { description: 'Text', accept: { 'text/plain': ['.txt'] } },
+        { description: 'Images', accept: { 'image/*': [] } },
+      ],
       excludeAcceptAllOption: true,
       startIn: 'documents',
     });

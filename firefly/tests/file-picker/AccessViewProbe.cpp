@@ -83,6 +83,11 @@ public:
 
                 switch (index) {
                 case 1:
+                    if (dialog->nameFilters().size() != 2
+                        || !dialog->nameFilters().at(1).contains("*.png")) {
+                        qFatal("The native image wildcard did not produce a PNG filter");
+                    }
+
                     dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE"));
                     break;
                 case 2:

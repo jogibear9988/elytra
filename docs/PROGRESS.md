@@ -18423,6 +18423,22 @@ verification and now reports the legacy custom-protocol and request
 interception transport split into LibFetch as the next blocker. The
 linked candidate must still run the renderer isolation and filesystem tests.
 
+## Match MIME wildcard filters in native file choosers
+
+The November 30 File System Access patch rejects hyphens and underscores
+in extension filters at the JavaScript entry point. The browser validates
+the same characters before opening a native chooser. The Qt picker
+expands MIME-only wildcards with its native database, removes duplicate
+patterns, and bounds each filter group. The HTML file-input chooser uses
+the same native MIME matching.
+
+The patched picker binding compiled with candidate headers. The native
+bridge and updated browser fixture compiled against the accepted SDK.
+A headless Qt probe matched PNG for concrete and wildcard image types,
+excluded text from the wildcard image filter, and checked the all-types
+wildcard and pattern limits. The exact candidate patch stack applies.
+The end-to-end dialog assertions await the candidate renderer build.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

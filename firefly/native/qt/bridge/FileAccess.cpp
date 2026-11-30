@@ -245,8 +245,7 @@ namespace {
                     || extension.ends_with('.'))
                     return Error::from_errno(EINVAL);
                 for (auto character : extension) {
-                    if (!is_ascii_alphanumeric(character) && character != '.' && character != '+'
-                        && character != '-' && character != '_')
+                    if (!is_ascii_alphanumeric(character) && character != '.' && character != '+')
                         return Error::from_errno(EINVAL);
                 }
 
@@ -261,15 +260,15 @@ namespace {
                     = Web::MimeSniff::MimeType::parse(mime.as_string().bytes_as_string_view());
                 if (!parsed.has_value() || !parsed->parameters().is_empty())
                     return Error::from_errno(EINVAL);
-                patterns.append(database.mimeTypeForName(qt_string(parsed->essence()))
-                        .globPatterns()
-                        .mid(0, 16));
+                patterns.append(FilePicker::mime_patterns(
+                    database, qt_string(parsed->essence()), parsed->subtype() == "*"sv ? 128 : 16));
             }
 
             if (patterns.isEmpty())
                 continue;
 
             patterns.removeDuplicates();
+            patterns = patterns.mid(0, 256);
             auto label = qt_string(*description).simplified();
             label.replace('(', '[').replace(')', ']').replace(';', ',').replace(
                 QChar::Null, QChar('?'));
