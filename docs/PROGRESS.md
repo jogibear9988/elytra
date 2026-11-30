@@ -18811,6 +18811,21 @@ coordination across file replacement and distinguish another authorized
 stream's commit from external file changes. Service-worker storage
 also remains unavailable in the current upstream engine.
 
+## Read through EOF near the native offset limit
+
+The synchronous OPFS reader now validates the starting offset
+independently of the requested buffer's end. At a valid offset past
+EOF it returns zero, including when the buffer would extend beyond
+the signed native range. Unsupported starting offsets still produce
+a TypeError. Empty reads avoid a native seek.
+
+The candidate Release sources passed syntax checks. The extended
+session probe passed on macOS ARM64 after relinking the updated
+native sources against the accepted runtime libraries. Both the
+browser fixture and its worker module passed syntax checks. The
+updated engine's Release build will relink these changes before its
+hidden browser run. Windows and Linux runtime results remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

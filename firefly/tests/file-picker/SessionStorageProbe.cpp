@@ -115,6 +115,16 @@ int main(int argc, char** argv)
             "a declared write extent cannot be smaller than its first chunk");
         require(MUST(worker_grants.sync_write(worker, sync, 0, "session"sv.bytes(), 13)) == 7,
             "sync write returns the native byte count");
+        constexpr u64 first_unsupported_offset = u64 { 1 } << 63;
+        require(MUST(worker_grants.sync_read(worker, sync, first_unsupported_offset - 1, 16))
+                    .is_empty(),
+            "sync read returns EOF when the requested range crosses the native offset limit");
+        require(MUST(worker_grants.sync_read(worker, sync, first_unsupported_offset - 1, 0))
+                    .is_empty(),
+            "empty sync reads at a valid starting offset do not need to seek");
+        auto invalid_read = worker_grants.sync_read(worker, sync, first_unsupported_offset, 1);
+        require(invalid_read.is_error() && invalid_read.error().code() == EINVAL,
+            "sync read rejects a starting offset outside the native range");
         worker_grants.close_sync(worker, sync);
 
         constexpr u64 last_byte = 16 * 1024 * 1024;

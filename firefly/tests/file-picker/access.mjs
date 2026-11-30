@@ -61,6 +61,15 @@ try {
     'multi-chunk read preserves untouched buffer bytes'
   );
   access.truncate(9);
+  const nearLimit = new Uint8Array(4096).fill(255);
+  check(
+    access.read(nearLimit, { at: 2 ** 63 - 1024 }) === 0 && nearLimit.every(value => value === 255),
+    'read at a valid offset beyond EOF leaves the buffer untouched'
+  );
+  let invalidOffset;
+  try { access.read(nearLimit, { at: 2 ** 63 }); }
+  catch (error) { invalidOffset = error.name; }
+  check(invalidOffset === 'TypeError', 'read rejects an unsupported starting offset');
   const eofRead = new Uint8Array([255]);
   check(access.read(eofRead, { at: 30 }) === 0 && eofRead[0] === 255, 'past EOF leaves the buffer untouched');
   check(access.write(new Uint8Array([65])) === 1 && access.getSize() === 10, 'a write after a past-EOF read appends at EOF');

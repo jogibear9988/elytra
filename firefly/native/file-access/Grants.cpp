@@ -887,16 +887,32 @@ ErrorOr<ByteBuffer> FileAccessGrants::sync_read(
 {
     auto handle = TRY(lookup_sync(owner, token));
 #ifdef AK_OS_WINDOWS
-    if (count > max_read_size || offset > static_cast<u64>(NumericLimits<i64>::max()) - count)
+    using Offset = i64;
+#else
+    using Offset = off_t;
+#endif
+    constexpr auto maximum_offset = static_cast<u64>(NumericLimits<Offset>::max());
+    if (count > max_read_size || offset > maximum_offset)
         return Error::from_errno(EINVAL);
+    if (!count)
+        return ByteBuffer {};
+
+    // The requested buffer may extend past the native offset range even though
+    // the read starts at a valid offset. Check for EOF before asking the OS to seek.
+    if (count > maximum_offset - offset) {
+        auto size = TRY(sync_size(owner, token));
+        if (offset >= size)
+            return ByteBuffer {};
+        count = min<u64>(count, size - offset);
+    }
+
+#ifdef AK_OS_WINDOWS
     return WindowsFileAccess::read(*handle->file, offset, count);
 #else
-    if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
-        return Error::from_errno(EINVAL);
     auto bytes = TRY(ByteBuffer::create_uninitialized(count));
     ssize_t amount;
     do {
-        amount = pread(handle->file->fd(), bytes.data(), count, static_cast<off_t>(offset));
+        amount = pread(handle->file->fd(), bytes.data(), count, static_cast<Offset>(offset));
     } while (amount < 0 && errno == EINTR);
     if (amount < 0)
         return Error::from_errno(errno);
