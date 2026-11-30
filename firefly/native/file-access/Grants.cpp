@@ -15,6 +15,8 @@
 
 #ifdef AK_OS_WINDOWS
 #include "WindowsFiles.h"
+#include <AK/Hex.h>
+#include <LibCrypto/Hash/Hash.h>
 #else
 #include <AK/Time.h>
 #include <dirent.h>
@@ -962,8 +964,11 @@ void FileAccessGrants::close_sync(Document owner, String const& token)
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     Document owner, String const& token, StringView name, Kind kind, bool create)
 {
-#ifdef AK_OS_WINDOWS
     auto parent = TRY(lookup(owner, token, Kind::Directory));
+#ifndef AK_OS_WINDOWS
+    if (!is_entry_name(name) || !Utf8View { name }.validate())
+        return Error::from_errno(EINVAL);
+#endif
     if (create && !parent->writable)
         return Error::from_errno(EACCES);
     if (m_entries.size() >= max_grants)
@@ -972,6 +977,21 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     auto bucket = parent->private_bucket;
     auto private_path = parent->private_path;
     OwnPtr<Core::File> current_parent;
+
+    auto native_reference = parent->native_reference;
+    if (native_reference.has_value()) {
+        if (native_reference->components.size() >= 64)
+            return Error::from_errno(E2BIG);
+        TRY(native_reference->components.try_append(TRY(String::from_utf8(name))));
+    }
+
+    auto attach_reference = [&](Handle handle) {
+        m_entries.find(handle.token)->value.native_reference = native_reference;
+        handle.native_reference = move(native_reference);
+        return handle;
+    };
+
+#ifdef AK_OS_WINDOWS
     if (bucket) {
         if (private_path->size() >= 64)
             return Error::from_errno(E2BIG);
@@ -993,7 +1013,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
         TRY(check_public_directory(file->fd()));
     auto writable = parent->writable;
     if (!writable || kind == Kind::Directory)
-        return remember(owner, name, kind, move(file), writable, move(bucket), move(private_path));
+        return attach_reference(TRY(
+            remember(owner, name, kind, move(file), writable, move(bucket), move(private_path))));
 
     auto parent_copy = TRY(WindowsFileAccess::duplicate(parent_file));
     auto target = TRY(adopt_nonnull_own_or_enomem(
@@ -1006,19 +1027,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
         return stored.release_error();
     }
 
-    return handle;
+    return attach_reference(move(handle));
 #else
-    auto parent = TRY(lookup(owner, token, Kind::Directory));
-    if (!is_entry_name(name) || !Utf8View { name }.validate())
-        return Error::from_errno(EINVAL);
-    if (create && !parent->writable)
-        return Error::from_errno(EACCES);
-    if (m_entries.size() >= max_grants)
-        return Error::from_errno(ENOSPC);
-
-    auto bucket = parent->private_bucket;
-    auto private_path = parent->private_path;
-    OwnPtr<Core::File> current_parent;
     if (bucket)
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
     auto fd = current_parent ? current_parent->fd() : parent->descriptor->fd();
@@ -1027,19 +1037,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
             return Error::from_errno(E2BIG);
         TRY(private_path->try_append(TRY(String::from_utf8(name))));
     }
-
-    auto native_reference = parent->native_reference;
-    if (native_reference.has_value()) {
-        if (native_reference->components.size() >= 64)
-            return Error::from_errno(E2BIG);
-        TRY(native_reference->components.try_append(TRY(String::from_utf8(name))));
-    }
-
-    auto attach_reference = [&](Handle handle) {
-        m_entries.find(handle.token)->value.native_reference = native_reference;
-        handle.native_reference = move(native_reference);
-        return handle;
-    };
 
     if (!bucket)
         TRY(check_public_directory(fd));
@@ -1266,11 +1263,14 @@ ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth) const
 }
 
 #ifndef AK_OS_WINDOWS
-static ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(int parent, StringView name)
+static ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
+    int parent, StringView name, bool create = true)
 {
-    auto basename = ByteString { name };
-    if (mkdirat(parent, basename.characters(), 0700) < 0 && errno != EEXIST)
-        return Error::from_errno(errno);
+    if (create) {
+        auto basename = ByteString { name };
+        if (mkdirat(parent, basename.characters(), 0700) < 0 && errno != EEXIST)
+            return Error::from_errno(errno);
+    }
 
     auto directory = TRY(open_entry(parent, name, FileAccessGrants::Kind::Directory));
     auto status = TRY(Core::System::fstat(directory->fd()));
@@ -1366,16 +1366,46 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_private(Document owne
     return current;
 }
 
-#ifndef AK_OS_WINDOWS
-static ErrorOr<NonnullOwnPtr<Core::File>> native_reference_directory(
-    StringView profile_data, StringView origin_key)
+static constexpr size_t max_reference_record_size = 64 * 1024;
+
+static ErrorOr<NonnullOwnPtr<Core::File>> reference_subdirectory(
+    Core::File const& parent, StringView name, bool create)
 {
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::open_private_directory(parent, name, create);
+#else
+    return open_private_directory(parent.fd(), name, create);
+#endif
+}
+
+static ErrorOr<NonnullOwnPtr<Core::File>> permission_subdirectory(
+    Core::File const& parent, String const& component, bool create)
+{
+#ifdef AK_OS_WINDOWS
+    // NTFS directories can be case-sensitive even though the browser's metadata
+    // directory is not. Keep approvals for differently spelled entries distinct.
+    auto digest = Crypto::Hash::digest(Crypto::Hash::HashKind::SHA256, component.bytes());
+    auto key = encode_hex(digest.bytes());
+    return reference_subdirectory(parent, key.view(), create);
+#else
+    return reference_subdirectory(parent, component.bytes_as_string_view(), create);
+#endif
+}
+
+static ErrorOr<NonnullOwnPtr<Core::File>> native_reference_directory(
+    StringView profile_data, StringView origin_key, bool create)
+{
+    using Kind = FileAccessGrants::Kind;
+#ifdef AK_OS_WINDOWS
+    auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
+#else
     if (!is_entry_name(origin_key))
         return Error::from_errno(EINVAL);
-    auto profile = TRY(open_entry(AT_FDCWD, profile_data, FileAccessGrants::Kind::Directory));
-    auto area = TRY(open_private_directory(profile->fd(), "ElytraOriginFiles"sv));
-    auto references = TRY(open_private_directory(area->fd(), ".native-references"sv));
-    return open_private_directory(references->fd(), origin_key);
+    auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
+#endif
+    auto area = TRY(reference_subdirectory(*profile, "ElytraOriginFiles"sv, create));
+    auto references = TRY(reference_subdirectory(*area, ".native-references"sv, create));
+    return reference_subdirectory(*references, origin_key, create);
 }
 
 static bool valid_reference_ticket(StringView value)
@@ -1401,35 +1431,82 @@ enum class RememberedAccess : u8 {
     Write,
 };
 
-static ErrorOr<bool> permission_marker(int directory, StringView name)
+static ErrorOr<NonnullOwnPtr<Core::File>> open_reference_metadata(
+    Core::File const& directory, StringView name)
 {
-    struct stat metadata {};
-    auto basename = ByteString { name };
-    if (fstatat(directory, basename.characters(), &metadata, AT_SYMLINK_NOFOLLOW) < 0) {
-        if (errno == ENOENT)
-            return false;
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::open_metadata(directory, name, false);
+#else
+    return open_entry(directory.fd(), name, FileAccessGrants::Kind::File);
+#endif
+}
+
+static ErrorOr<u64> reference_metadata_size(Core::File const& file)
+{
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::size(file);
+#else
+    auto metadata = TRY(Core::System::fstat(file.fd()));
+    if (metadata.st_uid != geteuid() || (metadata.st_mode & 0077) || metadata.st_size < 0)
+        return Error::from_errno(EACCES);
+    return static_cast<u64>(metadata.st_size);
+#endif
+}
+
+static ErrorOr<void> write_reference_metadata(
+    Core::File const& directory, StringView name, ReadonlyBytes bytes)
+{
+#ifdef AK_OS_WINDOWS
+    auto file = TRY(WindowsFileAccess::open_metadata(directory, name, true));
+    ArmedScopeGuard rollback = [&] { (void)WindowsFileAccess::discard_stage(*file); };
+    if (!bytes.is_empty())
+        TRY(file->write_until_depleted(bytes));
+    TRY(WindowsFileAccess::flush(*file));
+#else
+    auto filename = ByteString { name };
+    auto fd = openat(directory.fd(), filename.characters(),
+        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
         return Error::from_errno(errno);
+    ArmedScopeGuard rollback = [&] { (void)unlinkat(directory.fd(), filename.characters(), 0); };
+    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
+    auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Write));
+    close.disarm();
+    if (!bytes.is_empty())
+        TRY(file->write_until_depleted(bytes));
+    if (fsync(file->fd()) < 0)
+        return Error::from_errno(errno);
+#endif
+    rollback.disarm();
+    return {};
+}
+
+static ErrorOr<bool> permission_marker(Core::File const& directory, StringView name)
+{
+    auto file = open_reference_metadata(directory, name);
+    if (file.is_error()) {
+        if (file.error().is_errno() && file.error().code() == ENOENT)
+            return false;
+        return file.release_error();
     }
 
-    if (!S_ISREG(metadata.st_mode) || metadata.st_uid != geteuid() || (metadata.st_mode & 0077)
-        || metadata.st_size != 0)
+    if (TRY(reference_metadata_size(*file.value())) != 0)
         return Error::from_errno(EACCES);
     return true;
 }
 
 static ErrorOr<RememberedAccess> remembered_access(
-    int origin_directory, FileAccessGrants::NativeReference const& reference)
+    Core::File const& origin_directory, FileAccessGrants::NativeReference const& reference)
 {
-    using Kind = FileAccessGrants::Kind;
-    auto permissions = open_entry(origin_directory, ".permissions"sv, Kind::Directory);
+    auto permissions = reference_subdirectory(origin_directory, ".permissions"sv, false);
     if (permissions.is_error()) {
         if (permissions.error().is_errno() && permissions.error().code() == ENOENT)
             return RememberedAccess::None;
         return permissions.release_error();
     }
 
-    auto current = open_entry(
-        permissions.value()->fd(), reference.ticket.bytes_as_string_view(), Kind::Directory);
+    auto current = reference_subdirectory(
+        *permissions.value(), reference.ticket.bytes_as_string_view(), false);
     auto access = RememberedAccess::None;
     for (size_t depth = 0;; ++depth) {
         if (current.is_error()) {
@@ -1438,104 +1515,105 @@ static ErrorOr<RememberedAccess> remembered_access(
             return current.release_error();
         }
 
-        auto fd = current.value()->fd();
-        if (TRY(permission_marker(fd, ".elytra-file-write"sv)))
+        auto const& directory = *current.value();
+        if (TRY(permission_marker(directory, ".elytra-file-write"sv)))
             return RememberedAccess::Write;
-        if (TRY(permission_marker(fd, ".elytra-file-read"sv)))
+        if (TRY(permission_marker(directory, ".elytra-file-read"sv)))
             access = RememberedAccess::Read;
         if (depth == reference.components.size())
             return access;
-        current
-            = open_entry(fd, reference.components[depth].bytes_as_string_view(), Kind::Directory);
+        current = permission_subdirectory(directory, reference.components[depth], false);
     }
 }
+
+// A file picker records the identity of the containing directory and the
+// selected basename. Atomic saves may replace that file, but a different
+// directory at the same path must never inherit the approval.
+static ErrorOr<NonnullOwnPtr<Core::File>> native_reference_anchor(
+    Core::File const& file, StringView path, FileAccessGrants::Kind kind)
+{
+    using Kind = FileAccessGrants::Kind;
+#ifdef AK_OS_WINDOWS
+    if (kind == Kind::Directory)
+        return WindowsFileAccess::duplicate(file);
+
+    auto separator = path.find_last('/');
+    if (!separator.has_value() || *separator < 2 || *separator + 1 == path.length())
+        return Error::from_errno(EINVAL);
+    auto parent = TRY(WindowsFileAccess::open_absolute(
+        path.substring_view(0, max(*separator, size_t { 3 })), Kind::Directory));
+    auto reopened = TRY(
+        WindowsFileAccess::open_child(*parent, path.substring_view(*separator + 1), Kind::File));
+    if (!TRY(WindowsFileAccess::is_same_entry(*reopened, file)))
+        return Error::from_errno(EAGAIN);
+#else
+    if (kind == Kind::Directory)
+        return open_entry(file.fd(), "."sv, Kind::Directory);
+
+    auto dirname = LexicalPath::dirname(path);
+    auto basename = LexicalPath::basename(path);
+    auto parent = TRY(open_entry(AT_FDCWD, dirname.view(), Kind::Directory));
+    auto reopened = TRY(open_entry(parent->fd(), basename.view(), Kind::File));
+    if (!identical(TRY(Core::System::fstat(reopened->fd())), TRY(Core::System::fstat(file.fd()))))
+        return Error::from_errno(EAGAIN);
 #endif
+    return parent;
+}
 
 ErrorOr<void> FileAccessGrants::issue_native_reference(
     Document owner, Handle& handle, StringView profile_data, StringView origin_key)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)handle;
-    (void)profile_data;
-    (void)origin_key;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, handle.token));
     if (entry->private_bucket || entry->native_reference.has_value())
         return Error::from_errno(EINVAL);
-    auto path = TRY(descriptor_path(entry->descriptor->fd()));
     TRY(check_public_directory(entry->descriptor->fd()));
-    auto anchor = entry->descriptor->fd();
-    OwnPtr<Core::File> parent;
-    if (entry->kind == Kind::File) {
-        auto dirname = LexicalPath::dirname(path.to_byte_string());
-        parent = TRY(open_entry(AT_FDCWD, dirname.view(), Kind::Directory));
-        auto reopened
-            = TRY(open_entry(parent->fd(), entry->name.bytes_as_string_view(), Kind::File));
-        if (!identical(TRY(Core::System::fstat(reopened->fd())), TRY(Core::System::fstat(anchor))))
-            return Error::from_errno(EAGAIN);
-        anchor = parent->fd();
-    }
-
-    auto identity = TRY(Core::System::fstat(anchor));
-    auto directory = TRY(native_reference_directory(profile_data, origin_key));
+#ifdef AK_OS_WINDOWS
+    auto path = TRY(WindowsFileAccess::path(*entry->descriptor));
+#else
+    auto path = TRY(descriptor_path(entry->descriptor->fd()));
+#endif
+    auto anchor = TRY(
+        native_reference_anchor(*entry->descriptor, path.bytes_as_string_view(), entry->kind));
+    TRY(check_public_directory(anchor->fd()));
+    auto directory = TRY(native_reference_directory(profile_data, origin_key, true));
     auto ticket = AK::generate_random_uuid();
-    auto filename = ticket.to_byte_string();
-    auto fd = openat(directory->fd(), filename.characters(),
-        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0)
-        return Error::from_errno(errno);
-    ArmedScopeGuard remove_on_failure
-        = [&] { (void)unlinkat(directory->fd(), filename.characters(), 0); };
-    ArmedScopeGuard close_on_failure = [&] { (void)Core::System::close(fd); };
-    auto record = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Write));
-    close_on_failure.disarm();
 
     JsonObject metadata;
     metadata.set("version"sv, 1u);
     metadata.set("path"sv, path);
     metadata.set("kind"sv, entry->kind == Kind::File ? "file"sv : "directory"sv);
+#ifdef AK_OS_WINDOWS
+    metadata.set("identity"sv, TRY(WindowsFileAccess::persistent_identity(*anchor)));
+#else
+    auto identity = TRY(Core::System::fstat(anchor->fd()));
     metadata.set("device"sv, static_cast<u64>(identity.st_dev));
     metadata.set("inode"sv, static_cast<u64>(identity.st_ino));
+#endif
     auto serialized = metadata.serialized();
-    TRY(record->write_until_depleted(serialized.bytes()));
-    if (fsync(record->fd()) < 0)
-        return Error::from_errno(errno);
+    if (serialized.byte_count() > max_reference_record_size)
+        return Error::from_errno(E2BIG);
+    TRY(write_reference_metadata(*directory, ticket.bytes_as_string_view(), serialized.bytes()));
 
     NativeReference reference { move(ticket), {} };
     m_entries.find(handle.token)->value.native_reference = reference;
     handle.native_reference = move(reference);
-    remove_on_failure.disarm();
     return {};
-#endif
 }
 
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner,
     StringView profile_data, StringView origin_key, NativeReference const& reference, Kind kind)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)profile_data;
-    (void)origin_key;
-    (void)reference;
-    (void)kind;
-    return Error::from_errno(ENOTSUP);
-#else
     if (!valid_reference_ticket(reference.ticket.bytes_as_string_view())
         || reference.components.size() > 64)
         return Error::from_errno(EINVAL);
 
-    auto directory = TRY(native_reference_directory(profile_data, origin_key));
-    auto record
-        = TRY(open_entry(directory->fd(), reference.ticket.bytes_as_string_view(), Kind::File));
-    auto file_metadata = TRY(Core::System::fstat(record->fd()));
-    constexpr size_t max_record_size = 64 * 1024;
-    if (file_metadata.st_uid != geteuid() || (file_metadata.st_mode & 0077)
-        || file_metadata.st_size <= 0 || static_cast<u64>(file_metadata.st_size) > max_record_size)
+    auto directory = TRY(native_reference_directory(profile_data, origin_key, false));
+    auto record = TRY(open_reference_metadata(*directory, reference.ticket.bytes_as_string_view()));
+    auto length = TRY(reference_metadata_size(*record));
+    if (!length || length > max_reference_record_size)
         return Error::from_errno(EACCES);
 
-    auto bytes = TRY(ByteBuffer::create_uninitialized(static_cast<size_t>(file_metadata.st_size)));
+    auto bytes = TRY(ByteBuffer::create_uninitialized(static_cast<size_t>(length)));
     TRY(record->read_until_filled(bytes.bytes()));
     auto parsed = TRY(JsonValue::from_string(StringView(bytes.bytes())));
     if (!parsed.is_object())
@@ -1543,12 +1621,9 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner
     auto const& metadata = parsed.as_object();
     auto path = metadata.get_string("path"sv);
     auto encoded_kind = metadata.get_string("kind"sv);
-    auto device = metadata.get_u64("device"sv);
-    auto inode = metadata.get_u64("inode"sv);
     if (metadata.get_u32("version"sv).value_or(0) != 1 || !path.has_value()
         || !encoded_kind.has_value()
-        || (!encoded_kind->bytes_as_string_view().is_one_of("file"sv, "directory"sv))
-        || !device.has_value() || !inode.has_value())
+        || (!encoded_kind->bytes_as_string_view().is_one_of("file"sv, "directory"sv)))
         return Error::from_errno(EINVAL);
 
     auto root_kind = *encoded_kind == "file"sv ? Kind::File : Kind::Directory;
@@ -1559,21 +1634,21 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner
     auto current = TRY(admit(owner, path->bytes_as_string_view(), root_kind));
     ArmedScopeGuard release_current = [&] { release(owner, current.token); };
     auto entry = TRY(lookup(owner, current.token));
-    auto anchor = entry->descriptor->fd();
-    OwnPtr<Core::File> parent;
-    if (root_kind == Kind::File) {
-        auto dirname = LexicalPath::dirname(path->to_byte_string());
-        parent = TRY(open_entry(AT_FDCWD, dirname.view(), Kind::Directory));
-        auto reopened
-            = TRY(open_entry(parent->fd(), entry->name.bytes_as_string_view(), Kind::File));
-        if (!identical(TRY(Core::System::fstat(reopened->fd())), TRY(Core::System::fstat(anchor))))
-            return Error::from_errno(EAGAIN);
-        anchor = parent->fd();
-    }
-
-    auto identity = TRY(Core::System::fstat(anchor));
-    if (static_cast<u64>(identity.st_dev) != *device || static_cast<u64>(identity.st_ino) != *inode)
+    auto anchor
+        = TRY(native_reference_anchor(*entry->descriptor, path->bytes_as_string_view(), root_kind));
+    TRY(check_public_directory(anchor->fd()));
+#ifdef AK_OS_WINDOWS
+    auto identity = metadata.get_string("identity"sv);
+    if (!identity.has_value() || *identity != TRY(WindowsFileAccess::persistent_identity(*anchor)))
         return Error::from_errno(EACCES);
+#else
+    auto device = metadata.get_u64("device"sv);
+    auto inode = metadata.get_u64("inode"sv);
+    auto identity = TRY(Core::System::fstat(anchor->fd()));
+    if (!device.has_value() || !inode.has_value() || static_cast<u64>(identity.st_dev) != *device
+        || static_cast<u64>(identity.st_ino) != *inode)
+        return Error::from_errno(EACCES);
+#endif
 
     for (size_t i = 0; i < reference.components.size(); ++i) {
         auto next = TRY(child(owner, current.token, reference.components[i].bytes_as_string_view(),
@@ -1584,7 +1659,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner
 
     // Only an explicit browser decision can survive navigation. The opaque
     // serialized reference itself carries no authority to read or change files.
-    auto access = TRY(remembered_access(directory->fd(), reference));
+    auto access = TRY(remembered_access(*directory, reference));
     auto& restored = m_entries.find(current.token)->value;
     restored.readable = access != RememberedAccess::None;
     restored.native_reference = reference;
@@ -1593,7 +1668,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner
         TRY(set_write_permission(owner, current.token, true));
     release_current.disarm();
     return current;
-#endif
 }
 
 bool FileAccessGrants::in_private_area(StringView path) const
@@ -1663,36 +1737,27 @@ bool FileAccessGrants::has_native_reference(Document owner, String const& token)
 ErrorOr<void> FileAccessGrants::remember_permission(Document owner, String const& token,
     StringView profile_data, StringView origin_key, bool writable)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)profile_data;
-    (void)origin_key;
-    (void)writable;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token));
     if (!entry->native_reference.has_value() || (writable && !entry->writable))
         return Error::from_errno(EACCES);
 
     auto const& reference = *entry->native_reference;
-    auto origin = TRY(native_reference_directory(profile_data, origin_key));
-    auto permissions = TRY(open_private_directory(origin->fd(), ".permissions"sv));
+    auto origin = TRY(native_reference_directory(profile_data, origin_key, false));
+    auto record = TRY(open_reference_metadata(*origin, reference.ticket.bytes_as_string_view()));
+    if (!TRY(reference_metadata_size(*record)))
+        return Error::from_errno(EACCES);
+    auto permissions = TRY(reference_subdirectory(*origin, ".permissions"sv, true));
     auto current
-        = TRY(open_private_directory(permissions->fd(), reference.ticket.bytes_as_string_view()));
+        = TRY(reference_subdirectory(*permissions, reference.ticket.bytes_as_string_view(), true));
     for (auto const& component : reference.components)
-        current = TRY(open_private_directory(current->fd(), component.bytes_as_string_view()));
+        current = TRY(permission_subdirectory(*current, component, true));
 
     auto mode = writable ? ".elytra-file-write"sv : ".elytra-file-read"sv;
-    auto marker = ByteString { mode };
-    auto fd = openat(current->fd(), marker.characters(),
-        O_RDONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd >= 0)
-        return Core::System::close(fd);
-    if (errno == EEXIST && TRY(permission_marker(current->fd(), mode)))
+    auto result = write_reference_metadata(*current, mode, {});
+    if (result.is_error() && result.error().is_errno() && result.error().code() == EEXIST
+        && TRY(permission_marker(*current, mode)))
         return {};
-    return Error::from_errno(errno);
-#endif
+    return result;
 }
 
 ErrorOr<void> FileAccessGrants::set_read_permission(

@@ -17851,6 +17851,24 @@ cross-broker locking and identity, quota, staged publication, and
 deletion. Hosted Windows runtime verification, private browsing,
 service-worker startup and durable native handle references remain open.
 
+## Restore Windows native picker handles and remembered permissions
+
+The browser stores origin-bound native picker tickets in protected profile
+directories. Restoration checks the full Windows volume and file ID of the
+containing directory, or of the selection itself for a directory handle.
+A ticket for a file survives a staged save to the same directory entry.
+Restoration starts in prompt state unless the user explicitly remembered
+read or readwrite access. Child handles retain their parent ticket, and
+remembered child decisions stay separate from the parent.
+
+The Windows backend and grants broker cross-compiled to x64 COFF. The
+macOS Release build, native picker probe, and hidden production WebIDL
+fixture passed. The Windows native fixture now covers origin isolation,
+restoration across broker instances, inherited permissions, a staged save,
+and refusal of a replaced directory. Native Windows and Linux runtime
+verification are pending. Private browsing and service-worker startup
+remain unavailable in this integration.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

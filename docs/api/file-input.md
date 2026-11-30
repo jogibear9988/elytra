@@ -250,12 +250,16 @@ profile storage.
 Windows implements origin-private storage, usage reporting, restoration
 of origin-private handles, and dedicated-worker synchronous access.
 The browser creates a protected per-user backing directory and applies the
-same 64 MiB per-origin quota, including staged bytes. Native picker handles
-stored in IndexedDB still require Windows restoration support.
+same 64 MiB per-origin quota, including staged bytes.
 
-The Windows renderer workflow exercises the native picker, grants, saves,
-directory operations, and private storage. Full Windows desktop acceptance
-remains open.
+Windows also restores native picker handles from IndexedDB. The browser keeps
+each reference in its origin's profile storage and verifies the selected
+directory's identity when reopening it. Restored handles prompt for access
+unless the user explicitly remembered a read or readwrite decision.
+
+The Windows renderer workflow includes native tests for the picker, staged
+writes, directory operations, private storage, and restored grants. Full
+Windows desktop acceptance remains open.
 
 ### Remaining compatibility
 

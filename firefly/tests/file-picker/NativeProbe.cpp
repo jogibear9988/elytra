@@ -495,7 +495,105 @@ int main(int argc, char** argv)
         require(worker.read(foreign, same_location.token, 0, 8).is_error(),
             "Windows retained locators detect deletion across brokers");
 
-        std::puts("PASS native Windows file grants, staged saves, and private filesystem");
+        QTemporaryDir saved_selection;
+        require(saved_selection.isValid(), "create a directory for saved Windows handles");
+        auto saved_root = QDir(saved_selection.path());
+        require(saved_root.mkdir("selected"), "create the selected Windows directory");
+        auto selected_path = saved_root.filePath("selected");
+        auto selected_utf8 = selected_path.toUtf8();
+        auto selected
+            = MUST(grants.admit(owner, StringView(selected_utf8.constData(), selected_utf8.size()),
+                Grants::Kind::Directory, true));
+        auto selected_file
+            = MUST(grants.child(owner, selected.token, "picked.txt"sv, Grants::Kind::File, true));
+        MUST(grants.issue_native_reference(owner, selected_file, profile_path, "bucket"sv));
+        auto file_reference = *selected_file.native_reference;
+        require(file_reference.components.is_empty()
+                && !file_reference.ticket.bytes_as_string_view().contains('/'),
+            "saved Windows file handles carry an opaque ticket");
+        require(worker
+                    .reopen_native(
+                        foreign, profile_path, "other-bucket"sv, file_reference, Grants::Kind::File)
+                    .is_error(),
+            "another origin cannot restore a Windows picker ticket");
+        auto restored = MUST(worker.reopen_native(
+            foreign, profile_path, "bucket"sv, file_reference, Grants::Kind::File));
+        require(MUST(worker.permission(foreign, restored.token, false)) == "prompt"sv
+                && worker.read(foreign, restored.token, 0, 1).is_error(),
+            "restoring a Windows picker ticket alone grants no access");
+        MUST(worker.set_read_permission(foreign, restored.token, true));
+        MUST(worker.remember_permission(foreign, restored.token, profile_path, "bucket"sv, false));
+        MUST(worker.remember_permission(foreign, restored.token, profile_path, "bucket"sv, false));
+
+        Grants restarted;
+        auto after_read = MUST(restarted.reopen_native(
+            foreign, profile_path, "bucket"sv, file_reference, Grants::Kind::File));
+        require(MUST(restarted.permission(foreign, after_read.token, false)) == "granted"sv
+                && MUST(restarted.permission(foreign, after_read.token, true)) == "prompt"sv
+                && restarted.begin_write(foreign, after_read.token, false).is_error(),
+            "Windows read approval survives a broker restart independently of write approval");
+        MUST(restarted.set_write_permission(foreign, after_read.token, true));
+        MUST(restarted.remember_permission(
+            foreign, after_read.token, profile_path, "bucket"sv, true));
+        auto after_write = MUST(worker.reopen_native(
+            foreign, profile_path, "bucket"sv, file_reference, Grants::Kind::File));
+        auto saved_writer = MUST(worker.begin_write(foreign, after_write.token, false));
+        MUST(worker.write(foreign, saved_writer, 0, "saved"sv.bytes()));
+        MUST(worker.finish_write(foreign, saved_writer, true));
+        auto after_save = MUST(restarted.reopen_native(
+            foreign, profile_path, "bucket"sv, file_reference, Grants::Kind::File));
+        require(MUST(restarted.read(foreign, after_save.token, 0, 5)).bytes() == "saved"sv.bytes(),
+            "Windows picker tickets survive a staged save to the approved entry");
+
+        MUST(grants.issue_native_reference(owner, selected, profile_path, "bucket"sv));
+        auto directory_reference = *selected.native_reference;
+        auto descendant
+            = MUST(grants.child(owner, selected.token, "picked.txt"sv, Grants::Kind::File));
+        auto descendant_reference = *descendant.native_reference;
+        require(descendant_reference.ticket == directory_reference.ticket
+                && descendant_reference.components.size() == 1,
+            "Windows child handles retain the originating directory ticket");
+        MUST(grants.remember_permission(owner, descendant.token, profile_path, "bucket"sv, false));
+        auto child_read = MUST(restarted.reopen_native(
+            foreign, profile_path, "bucket"sv, descendant_reference, Grants::Kind::File));
+        auto parent_without_approval = MUST(restarted.reopen_native(
+            foreign, profile_path, "bucket"sv, directory_reference, Grants::Kind::Directory));
+        require(MUST(restarted.permission(foreign, child_read.token, false)) == "granted"sv
+                && MUST(restarted.permission(foreign, parent_without_approval.token, false))
+                    == "prompt"sv,
+            "remembering a Windows child approval does not grant access to its parent");
+        MUST(grants.remember_permission(owner, selected.token, profile_path, "bucket"sv, true));
+        auto child_write = MUST(restarted.reopen_native(
+            foreign, profile_path, "bucket"sv, descendant_reference, Grants::Kind::File));
+        require(MUST(restarted.permission(foreign, child_write.token, true)) == "granted"sv,
+            "remembered Windows directory approval applies to its descendants");
+        auto outside_reference = directory_reference;
+        outside_reference.components.append(".."_string);
+        require(restarted
+                    .reopen_native(foreign, profile_path, "bucket"sv, outside_reference,
+                        Grants::Kind::Directory)
+                    .is_error(),
+            "Windows saved directory references refuse parent traversal");
+
+        grants.revoke_all();
+        worker.revoke_all();
+        restarted.revoke_all();
+        require(saved_root.rename("selected", "moved") && saved_root.mkdir("selected"),
+            "replace the approved directory with a different Windows directory");
+        QFile replacement(QDir(selected_path).filePath("picked.txt"));
+        require(replacement.open(QIODevice::WriteOnly), "create file in the replacement directory");
+        replacement.close();
+        require(restarted
+                    .reopen_native(
+                        foreign, profile_path, "bucket"sv, file_reference, Grants::Kind::File)
+                    .is_error()
+                && restarted
+                    .reopen_native(foreign, profile_path, "bucket"sv, directory_reference,
+                        Grants::Kind::Directory)
+                    .is_error(),
+            "Windows picker tickets refuse a replacement directory at the same path");
+
+        std::puts("PASS native Windows file grants, staged saves, private storage, and references");
     }
 #else
     {

@@ -145,7 +145,7 @@ add_library(
 if(WIN32)
     target_sources(firefly-file-picker
                    PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../file-access/WindowsFiles.cpp")
-    target_link_libraries(firefly-file-picker PRIVATE advapi32)
+    target_link_libraries(firefly-file-picker PRIVATE advapi32 LibCrypto)
 endif()
 target_link_libraries(firefly-file-picker PUBLIC LibUnicode Qt::Widgets LibWebCommon LibCore LibIPC
                                                  AK)

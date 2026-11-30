@@ -18,6 +18,9 @@ ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool re
 ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
     Core::File const& directory, StringView name, bool create);
 
+ErrorOr<NonnullOwnPtr<Core::File>> open_metadata(
+    Core::File const& directory, StringView name, bool create_exclusive);
+
 ErrorOr<void> measure_bucket(Core::File const&, size_t depth, size_t& entries, u64& bytes);
 
 ErrorOr<void> lock_private(Core::File const&, bool exclusive);
@@ -44,6 +47,8 @@ ErrorOr<String> path(Core::File const&);
 ErrorOr<bool> is_within(Core::File const&, StringView directory);
 
 ErrorOr<bool> child_is_within(Core::File const&, StringView name, StringView directory);
+
+ErrorOr<String> persistent_identity(Core::File const&);
 
 ErrorOr<bool> is_same_entry(Core::File const&, Core::File const&);
 

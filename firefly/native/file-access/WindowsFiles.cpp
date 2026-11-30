@@ -15,7 +15,19 @@ namespace {
     constexpr DWORD share_access = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     constexpr DWORD metadata_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
 
-    enum class Access { Read, Traverse, Create, Write, Save, Stage, Remove, RemoveLocked, Private };
+    enum class Access {
+        Read,
+        Traverse,
+        Create,
+        Write,
+        Save,
+        Stage,
+        Remove,
+        RemoveLocked,
+        Private,
+        Metadata,
+        CreateMetadata
+    };
 
     Error win32_error(DWORD error)
     {
@@ -77,10 +89,10 @@ namespace {
         }
     }
 
-    bool valid_name(StringView name, bool stage = false)
+    bool valid_name(StringView name, bool internal = false)
     {
         if (name.is_empty() || name.length() > 1020 || name.ends_with(' ') || name.ends_with('.')
-            || name.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive) != stage
+            || name.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive) != internal
             || !Utf8View { name }.validate())
             return false;
 
@@ -132,7 +144,10 @@ namespace {
     ErrorOr<NonnullOwnPtr<Core::File>> open_relative(Core::File const& directory, StringView name,
         Kind kind, Access type = Access::Read, SECURITY_DESCRIPTOR* security = nullptr)
     {
-        if (!valid_name(name, type == Access::Stage))
+        bool metadata = type == Access::Metadata || type == Access::CreateMetadata;
+        bool internal = type == Access::Stage
+            || (metadata && name.is_one_of(".elytra-file-read"sv, ".elytra-file-write"sv));
+        if (!valid_name(name, internal))
             return Error::from_errno(EINVAL);
         auto wide = TRY(to_wide_string(name));
         auto units = wide.size() - 1;
@@ -147,7 +162,8 @@ namespace {
         InitializeObjectAttributes(
             &attributes, &component, OBJ_CASE_INSENSITIVE, AK::to_handle(directory.fd()), security);
         DWORD access = metadata_access;
-        bool writable = type == Access::Write || type == Access::Save || type == Access::Stage;
+        bool writable = type == Access::Write || type == Access::Save || type == Access::Stage
+            || type == Access::CreateMetadata;
         if (type == Access::Remove || type == Access::RemoveLocked) {
             access |= DELETE;
             if (type == Access::RemoveLocked && kind == Kind::File)
@@ -163,13 +179,15 @@ namespace {
             access |= FILE_WRITE_DATA | READ_CONTROL;
         if (type == Access::Stage)
             access |= DELETE | WRITE_DAC;
+        if (type == Access::CreateMetadata)
+            access |= DELETE;
         if (type == Access::Private)
             access |= READ_CONTROL;
 
         auto disposition = FILE_OPEN;
         if (type == Access::Save || type == Access::Create || security)
             disposition = FILE_OPEN_IF;
-        else if (type == Access::Stage)
+        else if (type == Access::Stage || type == Access::CreateMetadata)
             disposition = FILE_CREATE;
         auto options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
             | (kind == Kind::Directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE);
@@ -181,7 +199,7 @@ namespace {
             return status_error(status);
         return adopt(handle, kind,
             writable ? Core::File::OpenMode::ReadWrite : Core::File::OpenMode::Read,
-            type == Access::Stage);
+            type == Access::Stage || type == Access::CreateMetadata);
     }
 
     ErrorOr<String> from_wide(wchar_t const* data, size_t length)
@@ -327,6 +345,13 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
         directory, name, Kind::Directory, Access::Private, create ? &descriptor : nullptr));
     TRY(check_private_acl(*private_directory, sid, default_owner));
     return private_directory;
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> open_metadata(
+    Core::File const& directory, StringView name, bool create_exclusive)
+{
+    return open_relative(
+        directory, name, Kind::File, create_exclusive ? Access::CreateMetadata : Access::Metadata);
 }
 
 ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const& file)
@@ -584,6 +609,13 @@ ErrorOr<bool> child_is_within(Core::File const& parent, StringView name, StringV
     auto candidate = TRY(
         String::formatted("{}{}{}", parent_path, parent_path.ends_with('/') ? ""sv : "/"sv, name));
     return TRY(relative_path(candidate.bytes_as_string_view(), directory)).has_value();
+}
+
+ErrorOr<String> persistent_identity(Core::File const& file)
+{
+    auto id = TRY(identity(file));
+    return String::formatted("{}:{:hex-dump}", id.VolumeSerialNumber,
+        ReadonlyBytes { id.FileId.Identifier, sizeof(id.FileId.Identifier) });
 }
 
 ErrorOr<bool> is_same_entry(Core::File const& first, Core::File const& second)
