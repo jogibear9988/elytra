@@ -19362,6 +19362,30 @@ syntax checks. Rust Release checking with generated WebIDL bindings also
 passed. The candidate browser gate requires native direct removal.
 Browser runtime and Linux and Windows acceptance remain pending.
 
+## Refresh Ladybird to `f5ebd838d`
+
+The pin candidate advances from `2ac1a9e62` to upstream
+`f5ebd838d9f1001b5d229d37fd51d1d9a8e19692`, including LibJS JIT updates, the
+form-owner migration to Rust, LibFetch navigation changes and Linux D-Bus
+wake locks. The pristine gitlink and manifest agree. The two existing
+patches apply in order without changes and include the latest file access
+IPC and WebIDL work. The upstream Cargo lock, Rust toolchain and vcpkg
+manifest are unchanged. The Linux renderer already selects the pinned
+D-Bus package through the upstream manifest.
+
+Elytra's Rust source routing now includes the eight upstream form modules.
+The owned canvas, permission, scoped file read, IPC and autoplay generators
+keep their existing seams while preserving upstream form handling and wake
+lock behavior. The revised source routes passed the native Rust driver,
+canvas and file adapters, permission and IPC composition, and autoplay
+source tests.
+
+The seven upstream guard tests, Mite Rust lock inventory check and ordered
+patch preflight passed. Native macOS ARM64 Release configure passed for Mite
+and Firefly, including Firefly's generated adapter checks. Native builds and
+renderer acceptance are required before promotion, including the file
+access browser fixture and Linux ELF packaging.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -5,11 +5,11 @@ import argparse
 import hashlib
 from pathlib import Path
 
-# Reviewed 55a562cf: a restarted MediaStream still consults is_allowed_to_play,
-# and manual play, load, adoption, and audible changes keep their existing seams.
+# Reviewed f5ebd838d: wake lock visibility and adoption update after the existing hooks.
+# Restarted MediaStreams still consult is_allowed_to_play.
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Libraries/LibWeb/HTML/HTMLMediaElement.cpp"
-DIGEST = "1b283d8a348fa483e3133b17073eefa169fb2f4eac8a8b99467298ad2da8f5ae"
+DIGEST = "7b74ded746f3a2ad70bb90f43f34590f01aa72a9e69a1df7a0b742cea418a4ae"
 PREFIX = '#include "autoplay/Media.h"\n'
 SEAMS = [
     (
