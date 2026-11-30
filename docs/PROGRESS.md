@@ -18126,6 +18126,31 @@ accepted pin is unchanged. The local review checkout at
 and `build/ladybird-review/0001-geometry-utils-55a562cf.patch` records the
 candidate patch for the next step.
 
+## Validate the current Release build and port the second candidate patch
+
+The fresh macOS ARM64 Release build of the current pin passed. Both
+Firefly and the owned WebContent helper linked. The headless session and
+renderer replacement tests passed, followed by the hidden production
+File System Access regression. This run used the current checked-in
+patch stack, without the candidate source or library overlays.
+
+The local November 30 candidate now carries the File System Access port
+at `6ab2ba26c56`. Native drop tickets are carried by the Rust drag data
+store and copied during read-only drop dispatch. The bridge redeems each
+ticket through the existing browser provider. Clipboard and script
+items have no native ticket, and directory items can return a filesystem
+handle without manufacturing a browser File. The port keeps upstream's
+storage bucket behavior and updates the writable stream construction
+and garbage-collection annotations to the new binding ABI.
+
+Both candidate patches reconstruct the reviewed tree when applied in
+order. Candidate WebIDL generation and the complete Rust binding crate
+type check passed. Focused candidate C++ syntax checks passed for
+GeometryUtils, the drag/drop bridge, the File System Access sources,
+StorageManager, and Worker PageHost. Full Elytra adapter integration,
+linking, runtime verification, and native Linux and Windows acceptance
+remain open. The accepted gitlink and manifest are unchanged.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
