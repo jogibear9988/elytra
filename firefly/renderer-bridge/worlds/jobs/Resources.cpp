@@ -115,8 +115,9 @@ void WorldJobGuard::State::add_timer(Web::HTML::WindowOrWorkerGlobalScopeMixin& 
     });
     if (!origin)
         vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
-            if (context.realm && realms.contains(*context.realm)) {
-                origin = context.realm.ptr();
+            auto frame_realm = context.realm();
+            if (frame_realm && realms.contains(*frame_realm)) {
+                origin = frame_realm.ptr();
                 return false;
             }
 

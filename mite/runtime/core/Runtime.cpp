@@ -341,7 +341,7 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     }
 
     auto context = context_result.release_value();
-    auto& realm = *context->realm;
+    auto& realm = *context->realm();
     GC::Root realm_root { realm };
     auto& global = realm.global_object();
 

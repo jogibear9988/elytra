@@ -11,8 +11,8 @@ bool WorldJobGuard::State::has_source_context()
 {
     bool found = false;
     vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
-        if (context.realm
-            && EventValues::activity(*context.realm) != EventValues::Activity::Unregistered) {
+        auto realm = context.realm();
+        if (realm && EventValues::activity(*realm) != EventValues::Activity::Unregistered) {
             found = true;
             return false;
         }
@@ -32,7 +32,7 @@ JS::Completion WorldJobGuard::State::in_principal(
     vm.save_execution_context_stack();
     ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
     auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-    context->realm = &realm;
+    context->set_realm(&realm);
     vm.push_execution_context(*context);
     ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
     return operation();

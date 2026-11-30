@@ -17,7 +17,7 @@ GC::Ref<JS::TypeError> error(JS::Realm& target, Utf16View message)
     vm.save_execution_context_stack();
     ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
     auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-    context->realm = &target;
+    context->set_realm(&target);
     vm.push_execution_context(*context);
     ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
     return JS::TypeError::create(target, message);
@@ -33,7 +33,7 @@ void settle(JS::PromiseCapability& capability, JS::Realm& target, JS::Value valu
     vm.save_execution_context_stack();
     ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
     auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-    context->realm = &target;
+    context->set_realm(&target);
     vm.push_execution_context(*context);
     ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
     auto function = reject ? capability.reject() : capability.resolve();
@@ -104,7 +104,7 @@ bool caller_is(JS::VM& vm, JS::Realm& realm)
     vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
         if (context.function && JS::NativeFunction::is_engine_class_of(*context.function))
             return true;
-        result = context.realm.ptr() == &realm;
+        result = context.realm().ptr() == &realm;
         return false;
     });
     return result;
@@ -119,7 +119,7 @@ JS::ThrowCompletionOr<JS::Value> in_realm(
     // Promise job callbacks need an incumbent principal settings object even
     // when no script frame remains after removing the privileged source stack.
     auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-    context->realm = &realm;
+    context->set_realm(&realm);
     vm.push_execution_context(*context);
     ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
     auto& settings = Web::HTML::principal_realm_settings_object(realm);

@@ -31,7 +31,7 @@ JS::Completion WorldJobGuard::State::invoke_webidl(Web::WebIDL::CallbackType& ca
     // Promise-returning and rethrowing operations need their own conversion
     // policy. This gate protects report-style function callbacks first.
     if (behavior != Web::WebIDL::ExceptionBehavior::Report
-        || callback.operation_returns_promise != Web::WebIDL::OperationReturnsPromise::No)
+        || callback.operation_returns_promise() != Web::WebIDL::OperationReturnsPromise::No)
         return delegate();
     auto& associated = callback.callback->shape().realm();
     GC::Ptr<JS::Realm> actual;
@@ -128,7 +128,8 @@ void WorldJobGuard::State::rejection(
     if (operation == JS::Promise::RejectionOperation::Reject) {
         if (!owned) {
             vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
-                if (context.realm && realms.contains(*context.realm)) {
+                auto frame_realm = context.realm();
+                if (frame_realm && realms.contains(*frame_realm)) {
                     owned = true;
                     return false;
                 }
@@ -192,8 +193,9 @@ void WorldJobGuard::State::enqueue(JS::PromiseJob job, GC::Ptr<JS::Realm> realm)
 {
     GC::Ptr<JS::Realm> origin;
     vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
-        if (context.realm && realms.contains(*context.realm)) {
-            origin = context.realm;
+        auto frame_realm = context.realm();
+        if (frame_realm && realms.contains(*frame_realm)) {
+            origin = frame_realm;
             return false;
         }
 
@@ -243,9 +245,9 @@ void WorldJobGuard::State::enqueue(JS::PromiseJob job, GC::Ptr<JS::Realm> realm)
                 auto& execution = Web::Bindings::principal_host_defined_environment_settings_object(
                     *execution_realm)
                                       .realm_execution_context();
-                auto previous = execution.script_or_module;
-                execution.script_or_module = script_or_module;
-                ScopeGuard restore([&] { execution.script_or_module = previous; });
+                auto previous = execution.script_or_module();
+                execution.set_script_or_module(script_or_module);
+                ScopeGuard restore([&] { execution.set_script_or_module(previous); });
                 auto result = self->run_owned(
                     move(origin_owner), move(realm_owner), [&] { return job.run(); });
                 // The ordinary reporter may dispatch an ErrorEvent with the raw

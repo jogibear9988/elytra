@@ -27,7 +27,7 @@ JS::ThrowCompletionOr<JS::Value> WorldJobGuard::State::read_filter(
         vm.save_execution_context_stack();
         ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
         auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-        context->realm = &reader;
+        context->set_realm(&reader);
         vm.push_execution_context(*context);
         ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
         return JS::throw_completion(
@@ -119,7 +119,7 @@ JS::ThrowCompletionOr<Web::DOM::NodeFilter::Result> WorldJobGuard::State::invoke
         vm.save_execution_context_stack();
         ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
         auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-        context->realm = &caller;
+        context->set_realm(&caller);
         vm.push_execution_context(*context);
         ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
         return JS::throw_completion(

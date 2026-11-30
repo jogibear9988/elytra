@@ -15,7 +15,7 @@ int main()
     auto owner = result.release_value();
     auto* address = owner.ptr();
     auto moved = move(owner);
-    if (moved.ptr() != address || !moved->realm)
+    if (moved.ptr() != address || !moved->realm())
         return 1;
     vm->pop_execution_context();
     puts("PASS null deallocation, real realm/context ownership and moved-from cleanup");

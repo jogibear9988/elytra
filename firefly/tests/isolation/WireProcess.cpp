@@ -35,7 +35,7 @@ ErrorOr<int> ladybird_main(Main::Arguments args)
         return Error::from_string_literal("Cannot initialize wire test VM");
     auto context = initialized.release_value();
     ScopeGuard pop([&] { vm->pop_execution_context(); });
-    auto& realm = *context->realm;
+    auto& realm = *context->realm();
     auto run = [&](Utf16View text) -> ErrorOr<JS::Value> {
         auto parsed = JS::Script::parse(Utf16String::from_utf16(text), realm);
         if (parsed.is_error())
@@ -53,9 +53,9 @@ ErrorOr<int> ladybird_main(Main::Arguments args)
             return Error::from_string_literal("Cannot initialize target wire realm");
         auto target_context = initialized_target.release_value();
         ScopeGuard pop_target([&] { vm->pop_execution_context(); });
-        TRY(check_bridge_wire(*vm, realm, *target_context->realm));
-        TRY(check_binary_wire(*vm, realm, *target_context->realm));
-        TRY(check_binary_views(*vm, realm, *target_context->realm));
+        TRY(check_bridge_wire(*vm, realm, *target_context->realm()));
+        TRY(check_binary_wire(*vm, realm, *target_context->realm()));
+        TRY(check_binary_views(*vm, realm, *target_context->realm()));
         return 0;
     }
 

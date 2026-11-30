@@ -174,7 +174,7 @@ JS::ThrowCompletionOr<JS::Value> ContextBridge::expose(JS::VM& vm)
     vm.for_each_execution_context_top_to_bottom([&](JS::ExecutionContext const& context) {
         if (context.function && JS::NativeFunction::is_engine_class_of(*context.function))
             return true;
-        caller_is_source = context.realm.ptr() == m_source->realm();
+        caller_is_source = context.realm().ptr() == m_source->realm();
         return false;
     });
     if (!caller_is_source)

@@ -83,7 +83,7 @@ JS::ThrowCompletionOr<JS::Value> WorldJobGuard::State::read_event_value(
         vm.save_execution_context_stack();
         ScopeGuard restore([&] { vm.restore_execution_context_stack(); });
         auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-        context->realm = &target;
+        context->set_realm(&target);
         vm.push_execution_context(*context);
         ScopeGuard pop([&] { VERIFY(vm.pop_execution_context() == context.ptr()); });
         return JS::throw_completion(

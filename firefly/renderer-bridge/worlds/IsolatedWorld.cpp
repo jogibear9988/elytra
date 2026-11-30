@@ -59,7 +59,7 @@ ErrorOr<NonnullRefPtr<IsolatedWorld>> IsolatedWorld::create(Web::HTML::Window& w
 IsolatedWorld::IsolatedWorld(JS::VM& vm, NonnullOwnPtr<JS::ExecutionContext> context,
     GC::Ref<Web::Bindings::WrapperWorld> world)
     : m_vm(vm)
-    , m_realm(*context->realm)
+    , m_realm(*context->realm())
     , m_world(world)
     , m_context(move(context))
 {
@@ -125,7 +125,7 @@ JS::ThrowCompletionOr<JS::Value> IsolatedWorld::call_from_callback(
     GC::Root protect_function { function };
     auto protect_receiver = GC::Root<JS::Value>::create(receiver, SourceLocation::current());
     auto context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-    context->realm = realm();
+    context->set_realm(realm());
     ++m_callback_depth;
     m_vm.push_execution_context(*context);
     ScopeGuard pop([&] {

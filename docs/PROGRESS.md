@@ -18826,6 +18826,22 @@ browser fixture and its worker module passed syntax checks. The
 updated engine's Release build will relink these changes before its
 hidden browser run. Windows and Linux runtime results remain open.
 
+## Use the current LibJS execution-context accessors
+
+The November 30 LibJS pin resolves an execution context's realm and
+script or module through accessors. Mite's host initialization and
+Firefly's bridge, isolated callbacks, and Promise jobs use those
+accessors. Synthetic frames still assign the intended realm before
+entering the VM. Job dispatch continues to restore the previous
+script or module when it leaves the job.
+
+The standalone macOS ARM64 Release build linked successfully.
+Execution-context ownership, embedding, host modules, spellcheck
+policy and zoom policy passed in CTest. The Firefly units, including
+the wire probe, compiled in syntax checks with the candidate Release
+headers. Linked isolation and desktop acceptance remain pending.
+The local build reused the installed SDK-versioned dependencies.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
