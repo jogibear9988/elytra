@@ -49,12 +49,22 @@ def main():
         type=Path,
         help="write origin-private files with this build before reopening them with --probe",
     )
+    parser.add_argument(
+        "--check-direct-removal",
+        action="store_true",
+        help="require FileSystemHandle.remove() support from --probe",
+    )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
         root = Path(temporary)
         profile, target = prepare_trial(root / "current")
-        check_trial(args.probe, fixture, profile, target)
+        if args.check_direct_removal:
+            os.environ["ELYTRA_TEST_DIRECT_REMOVAL"] = "1"
+        try:
+            check_trial(args.probe, fixture, profile, target)
+        finally:
+            os.environ.pop("ELYTRA_TEST_DIRECT_REMOVAL", None)
         if args.previous_probe:
             profile, target = prepare_trial(root / "previous")
             port_file = root / "origin-port"

@@ -540,6 +540,25 @@ try {
   try { await removedFile.getFile(); } catch (error) { missingFromExisting = error.name === 'NotFoundError'; }
   check(missingFromExisting, 'existing handle reports a removed private entry');
 
+  if (new URL(location.href).searchParams.has('check-direct-removal')) {
+    const directDirectory = await privateRoot.getDirectoryHandle('remove-by-handle', { create: true });
+    const directFile = await directDirectory.getFileHandle('file.txt', { create: true });
+    await directFile.remove();
+    let directFileMissing = false;
+    try {
+      await directDirectory.getFileHandle(directFile.name);
+    } catch (error) {
+      directFileMissing = error.name === 'NotFoundError';
+    }
+    check(directFileMissing, 'direct removal unlinks the selected private file');
+
+    await directDirectory.getFileHandle('other.txt', { create: true });
+    await directDirectory.remove({ recursive: true });
+    const remaining = [];
+    for await (const name of privateRoot.keys()) remaining.push(name);
+    check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
+  }
+
   const oldDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
   await privateRoot.removeEntry('recreated');
   const currentDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
@@ -1058,7 +1077,8 @@ try {
     await listen(otherOrigin, 0);
     const origin = `http://127.0.0.1:${otherOrigin.address().port}`;
     window = new BrowserWindow({ width: 640, height: 400 });
-    await window.loadURL(`${base}/?clone-origin=${origin}`);
+    const directRemoval = process.env.ELYTRA_TEST_DIRECT_REMOVAL ? '&check-direct-removal' : '';
+    await window.loadURL(`${base}/?clone-origin=${origin}${directRemoval}`);
     let title;
     for (let i = 0; i < 1000; i++) {
       title = window.webContents.getTitle();

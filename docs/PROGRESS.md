@@ -19153,6 +19153,20 @@ A non-GUI harness check verified standalone and cross-version invocation
 order, separate fixture state, saved bytes and profile handoff. The
 refreshed renderer still needs to run both paths with linked binaries.
 
+## Add browser acceptance for direct private removal
+
+The optional `--check-direct-removal` acceptance case requires the refreshed
+renderer to remove a private file by handle and recursively remove a
+populated directory. Checks reopen the file by name and enumerate the
+remaining root entries. An older probe used to seed a migration profile
+runs without this case.
+
+The browser fixture and its embedded script passed JavaScript syntax
+checks. A non-GUI harness check confirmed that only the current probe
+receives the new case. The renderer build is queued with the latest
+filesystem patch and the matching browser provider. Its runtime results
+are pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
