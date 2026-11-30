@@ -1,6 +1,10 @@
 /** Hidden Qt dialog acceptance plus real bounded regular-file snapshots, with no desktop
  * automation. */
 #include "native/file-picker/Picker.h"
+#include <AK/MemoryStream.h>
+#include <LibIPC/Decoder.h>
+#include <LibIPC/Encoder.h>
+#include <LibIPC/Message.h>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -24,6 +28,18 @@ static void require(bool condition, char const* message)
         std::fprintf(stderr, "FAIL %s\n", message);
         std::exit(1);
     }
+}
+
+static ErrorOr<Web::HTML::SelectedFile> round_trip_drop(Web::HTML::SelectedFile const& item)
+{
+    IPC::MessageBuffer message;
+    IPC::Encoder encoder { message };
+    TRY(encoder.encode(item));
+    auto wire = message.take_data();
+    FixedMemoryStream stream { wire.span() };
+    Queue<IPC::Attachment> attachments;
+    IPC::Decoder decoder { stream, attachments };
+    return decoder.decode<Web::HTML::SelectedFile>();
 }
 
 int main(int argc, char** argv)
@@ -911,12 +927,40 @@ int main(int argc, char** argv)
                 && !large_drop[0].is_dropped_directory() && large_drop[0].take_contents().is_empty()
                 && large_drop[1].has_file_snapshot() && large_drop[1].take_contents().is_empty(),
             "a large drop carries only its file handle while a real empty file keeps its snapshot");
+        auto decoded_large = MUST(round_trip_drop(large_drop[0]));
+        auto decoded_empty = MUST(round_trip_drop(large_drop[1]));
+        require(!decoded_large.has_file_snapshot() && decoded_empty.has_file_snapshot(),
+            "IPC preserves whether the item has a legacy snapshot");
         auto large_grant
-            = MUST(picker.redeem_drop(owner, *large_drop[0].drop_ticket(), profile_path, {}));
+            = MUST(picker.redeem_drop(owner, *decoded_large.drop_ticket(), profile_path, {}));
         require(MUST(grants.file_version(owner, large_grant.token)).size
                 == Firefly::FilePicker::max_file_bytes + 1,
             "a large drop grants the full file");
         grants.release(owner, large_grant.token);
+
+        Web::HTML::SelectedFile misleading_hover { "hover.txt"_utf16, ByteBuffer {} };
+        misleading_hover.set_drop_ticket({}, false, true);
+        require(round_trip_drop(misleading_hover).is_error(), "hover cannot carry a file snapshot");
+        Web::HTML::SelectedFile misleading_handle { "handle.txt"_utf16,
+            MUST(ByteBuffer::copy("payload"sv.bytes())) };
+        misleading_handle.set_drop_ticket(*decoded_large.drop_ticket(), false, false);
+        require(round_trip_drop(misleading_handle).is_error(),
+            "IPC refuses payload bytes on a handle-only item");
+
+        require(QFile::resize(large, Firefly::FilePicker::max_file_bytes),
+            "prepare files for the aggregate drop budget");
+        auto aggregate_drop = picker.capture_drop(owner, { large, large, large, large, moved });
+        require(aggregate_drop.size() == 5 && !aggregate_drop.last().has_file_snapshot(),
+            "an ordinary file still receives a handle after the aggregate budget is exhausted");
+        for (size_t i = 0; i < 4; ++i)
+            require(aggregate_drop[i].has_file_snapshot(),
+                "each file within the budget has a snapshot");
+        auto deferred = MUST(
+            picker.redeem_drop(owner, *aggregate_drop.last().drop_ticket(), profile_path, {}));
+        auto deferred_bytes = MUST(grants.read(owner, deferred.token, 0, 5));
+        require(deferred_bytes.bytes() == "hello"sv.bytes(),
+            "the handle granted after aggregate exhaustion still reads the source");
+        grants.release(owner, deferred.token);
 
         auto dropped = picker.capture_drop(owner, { moved, directory.path(), link });
         require(dropped.size() == 2 && !dropped[0].is_dropped_directory()

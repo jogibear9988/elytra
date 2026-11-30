@@ -5915,7 +5915,7 @@ index 2cd9f2524ad3f152da8424034aab7540bcd8aff4..c8888b023fdf90e5faebed74e3b8efff
  libweb_js_bindings(EventTiming/PerformanceEventTiming)
  libweb_js_bindings(Fetch/Body)
 diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.cpp b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
-index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d8382ae13ca83143fb34b212cb3375297fdea6cf 100644
+index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d6e0d3e935f35d47849ee3a871003fa473142697 100644
 --- a/Libraries/LibWebCommon/HTML/SelectedFile.cpp
 +++ b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
 @@ -37,6 +37,9 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const&
@@ -5948,7 +5948,7 @@ index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d8382ae13ca83143fb34b212cb337529
      return {};
  }
  
-@@ -72,8 +81,17 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+@@ -72,8 +81,19 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
      auto name = TRY(decoder.decode<Utf16String>());
      auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer>>()));
  
@@ -5956,7 +5956,9 @@ index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d8382ae13ca83143fb34b212cb337529
 +    auto directory = TRY(decoder.decode<bool>());
 +    auto has_snapshot = TRY(decoder.decode<bool>());
 +    // An empty ticket describes a protected hover item. It carries no grant.
-+    if ((ticket.has_value() && !ticket->is_empty() && ticket->byte_count() != 36) || ((directory || !has_snapshot) && !ticket.has_value()) || (directory && has_snapshot))
++    if ((!ticket.has_value() && (directory || !has_snapshot))
++        || (ticket.has_value() && (ticket->is_empty() ? has_snapshot : ticket->byte_count() != 36))
++        || (directory && has_snapshot))
 +        return Error::from_string_literal("Invalid native drop ticket");
 +
      ByteBuffer contents;
@@ -5966,7 +5968,7 @@ index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..d8382ae13ca83143fb34b212cb337529
      if (file_or_contents.has<IPC::File>()) {
          auto file = TRY(Core::File::adopt_fd(file_or_contents.get<IPC::File>().take_fd(), Core::File::OpenMode::Read));
          contents = TRY(file->read_until_eof());
-@@ -81,5 +99,8 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
+@@ -81,5 +101,8 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
          contents = move(file_or_contents.get<ByteBuffer>());
      }
  

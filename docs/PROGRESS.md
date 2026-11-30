@@ -19584,9 +19584,10 @@ require the linked `676a261e5` candidate.
 ## Retain handles for large native drops
 
 A drop that exceeds the eager file byte budget now carries a read
-ticket for the selected file. The page can redeem it synchronously
-during the trusted drop event and load the bytes through the usual
-asynchronous `getFile()` path. Large handle-only items return null
+ticket for the selected file. The page must call
+`getAsFileSystemHandle()` during the trusted drop event. It can await
+that promise and load the bytes through the usual asynchronous
+`getFile()` path after dispatch. Large handle-only items return null
 from `getAsFile()` and are omitted from `DataTransfer.files`.
 A real empty file still has its ordinary legacy File snapshot.
 
@@ -19609,6 +19610,20 @@ The existing macOS picker fixture reproduced the regression. It checks
 that a recursive removal deletes the link and its containing directory
 while preserving the target. The full native picker probe passed with
 the corrected provider using a hidden offscreen frontend.
+
+## Verify native drop IPC and aggregate snapshot limits
+
+The selected-file decoder rejects an eager snapshot on a hover
+placeholder and rejects byte contents on a handle-only item. The
+native picker probe round-trips both a real empty file and a large
+handle-only file through the production IPC codec. It also checks
+that a small file still receives a usable read grant when preceding
+items use the entire 16 MiB eager snapshot budget.
+
+The full macOS ARM64 picker probe passed offscreen with the updated
+production provider and IPC codec. Both Ladybird patches apply in
+order at `676a261e5`. Browser and other platform acceptance remain
+pending.
 
 ## Resume
 
