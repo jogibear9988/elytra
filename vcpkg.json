@@ -1,7 +1,7 @@
 {
   "name": "mite",
   "version-string": "0.1.0",
-  "builtin-baseline": "8f363bdc11359ede4bc51e5eb32a2617538049c8",
+  "builtin-baseline": "944dee83774536dd280cf459f41989584b9ef86a",
   "dependencies": [
     "fast-float",
     "icu",
@@ -42,7 +42,7 @@
     },
     {
       "name": "icu",
-      "version": "78.3#3"
+      "version": "78.3#4"
     },
     {
       "name": "llhttp",
@@ -70,7 +70,7 @@
     },
     {
       "name": "simdutf",
-      "version": "9.3.3#0"
+      "version": "9.5.0#0"
     },
     {
       "name": "sqlite3",

@@ -18151,6 +18151,23 @@ StorageManager, and Worker PageHost. Full Elytra adapter integration,
 linking, runtime verification, and native Linux and Windows acceptance
 remain open. The accepted gitlink and manifest are unchanged.
 
+## Prepare the November 30 Elytra integration checkout
+
+This candidate checkout pins Ladybird to `55a562cf3673c11cfd91a8a6aab862668157466a`
+and carries the two ports described above. The standalone Rust lock now
+resolves to 136 packages from that upstream lock. Mite and the renderer use
+vcpkg baseline `944dee83774536dd280cf459f41989584b9ef86a`. The new baseline's
+PCRE2 10.49 port revision 3 uses the official release tarball with its
+matching SLJIT sources. The old GitHub API cache preseed is retired.
+
+The upstream integrity check, patch stack preflight, Rust lock check, and
+workflow YAML parsing pass. A clean candidate renderer configure has
+started building the updated native dependencies. The upstream split of
+Fetch into LibFetch also moves the source targeted by the owned file and
+request adapters. Those adapters still need a port that preserves request
+admission and response ordering. The active production pin remains the
+preceding release until the candidate passes its compile and runtime gates.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

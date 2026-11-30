@@ -630,27 +630,10 @@ pixel gate because the source composition and native view state are shared.
 Do not accept merely matching main-process getters or refresh hashes without
 reviewing page/helper initialization and input/compositor zoom transport.
 
-## Hash-pinned GitHub API build assets
+## PCRE2 release archive
 
-The current PCRE2 port downloads an exact SLJIT gitlink API response. Anonymous
-hosted-runner API requests can return HTTP403 before renderer configuration.
-CI runs `python tooling/prefetch_native_assets.py` after bootstrap in a separate
-step. Only that step receives ELYTRA_DEPENDENCY_GITHUB_TOKEN; application builds
-and launches do not receive this credential. The downloader refuses redirects,
-checks the exact baseline/versioned port bytes and original upstream SHA512, then
-atomically publishes the validated original bytes into vcpkg's ordinary download
-cache. Authenticated CI can return the exact known 781-byte compact representation
-even with curl's Accept header. Only that separately pinned wire hash may be
-reformatted; the recovered 848 bytes must still match the original upstream
-SHA512 before publication. Unknown representations and metadata drift reject.
-No dependency source or port is changed. An existing verified cache needs no
-credential/network. A changed baseline, port or hash requires source review;
-never bypass the hash or disable PCRE2 features to hide a download failure.
-Local builds can normally use vcpkg's original fetch; this optional cache preseed
-requires the named environment credential on a cache miss. Do not put tokens in
-command arguments, URLs or checked-in files.
-
-The separate [native asset gate](https://github.com/jogibear9988/elytra/actions/runs/44070468436)
-at `2a1c6df` passes the actual authenticated fetch, original-hash publication,
-credential-free cache reuse and unchanged-upstream checks. This verifies the
-build download path; renderer and application-package acceptance remain separate.
+The November 30 vcpkg baseline selects PCRE2 10.49 port revision 3.
+That port downloads the official hash-pinned release archive, which includes
+the matching SLJIT sources. Automated builds use vcpkg's standard download and
+hash verification. Earlier PCRE2 port revisions that queried GitHub for the
+SLJIT gitlink needed a separate authenticated cache preseed.

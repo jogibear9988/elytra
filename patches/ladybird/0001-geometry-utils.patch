@@ -1,4 +1,4 @@
-From 21ce3c69f95f164d48154c541ea6251a0c4709d0 Mon Sep 17 00:00:00 2001
+From 950f7d7dff7abe63649c30152016aea3dd753ec0 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Jochen=20K=C3=BChner?= <jochen.kuehner@gmx.de>
 Date: Wed, 1 Jul 2026 08:58:12 +0200
 Subject: [PATCH] LibWeb: Implement CSSOM View GeometryUtils
@@ -9,14 +9,47 @@ Add narrow C++ handles for the Rust-backed DOMQuad and DOMRectReadOnly geometry 
 
 Import focused cssom-getBoxQuads WPT coverage and update the CSSOM View IDL expectation.
 
-Ported to Ladybird 759198723e8 using the Rust viewport mapping.
+Port to Ladybird 55a562cf367 using typed geometry bindings. Keep the
+implementation in a separate translation unit and preserve upstream's
+new IDL harness expectations outside GeometryUtils.
+
+Original-source-commit: 21ce3c69f95f164d48154c541ea6251a0c4709d0
 ---
+ .../Bindings/Rust/src/geometry/dom_quad.rs    |   5 +
+ .../Rust/src/geometry/dom_rect_read_only.rs   |   4 +
+ .../Bindings/Rust/src/geometry/exports.rs     |  32 ++
+ Libraries/LibWeb/CMakeLists.txt               |   2 +
+ Libraries/LibWeb/DOM/Document.h               |   1 +
+ Libraries/LibWeb/DOM/Node.h                   |  13 +
+ Libraries/LibWeb/Geometry/DOMQuad.cpp         |  24 ++
+ Libraries/LibWeb/Geometry/DOMQuad.h           |  25 ++
+ Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp |   8 +
+ Libraries/LibWeb/Geometry/DOMRectReadOnly.h   |   2 +
+ Libraries/LibWeb/Geometry/GeometryUtils.cpp   | 378 ++++++++++++++++++
+ Libraries/LibWeb/Geometry/GeometryUtils.idl   |  31 ++
+ .../src/layout/flex_formatting_context.rs     |  13 +-
+ Libraries/LibWeb/idl_files.cmake              |   1 +
+ Tests/LibWeb/TestConfig.ini                   |   2 +
+ .../css/cssom-view/cssom-getBoxQuads-001.txt  |  11 +
+ .../css/cssom-view/cssom-getBoxQuads-002.txt  |   6 +
+ .../wpt-import/css/cssom-view/idlharness.txt  | 108 ++---
+ .../css/cssom-view/cssom-getBoxQuads-001.html |  61 +++
+ .../css/cssom-view/cssom-getBoxQuads-002.html |  23 ++
+ 20 files changed, 695 insertions(+), 55 deletions(-)
+ create mode 100644 Libraries/LibWeb/Geometry/DOMQuad.cpp
+ create mode 100644 Libraries/LibWeb/Geometry/DOMQuad.h
+ create mode 100644 Libraries/LibWeb/Geometry/GeometryUtils.cpp
+ create mode 100644 Libraries/LibWeb/Geometry/GeometryUtils.idl
+ create mode 100644 Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/cssom-getBoxQuads-001.txt
+ create mode 100644 Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/cssom-getBoxQuads-002.txt
+ create mode 100644 Tests/LibWeb/Text/input/wpt-import/css/cssom-view/cssom-getBoxQuads-001.html
+ create mode 100644 Tests/LibWeb/Text/input/wpt-import/css/cssom-view/cssom-getBoxQuads-002.html
 
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_quad.rs b/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_quad.rs
-index 6ccd43733910cb69431b2571ed16075fca1338ef..01f15502918fbc87966b9229ef97b9e646569234 100644
+index 91921bb5e341588411864a9d371a6328bf1fe077..f0130478ffbd2f0a4ce9eb19c95b72adc567dc96 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_quad.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_quad.rs
-@@ -35,6 +35,11 @@ fn new_point(vm: &Vm, init: &DOMPointInit) -> Ref<DOMPoint> {
+@@ -34,6 +34,11 @@ fn new_point(vm: &Vm, init: &DOMPointInit) -> Ref<DOMPoint> {
  }
  
  impl DOMQuad {
@@ -29,10 +62,10 @@ index 6ccd43733910cb69431b2571ed16075fca1338ef..01f15502918fbc87966b9229ef97b9e6
      pub(crate) fn construct(
          cx: &mut CallContext,
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_rect_read_only.rs b/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_rect_read_only.rs
-index a4640f1fd041ab7755b885e74b4dbcb76bb85539..98d89ac13eed9a9fb675fce0188a7f215e33da5c 100644
+index 1aee6d67037aa8f8f63b3320e3482514643fc957..cd6554116e3917b4445864fbd35672b7c7311b94 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_rect_read_only.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/geometry/dom_rect_read_only.rs
-@@ -41,6 +41,10 @@ impl DOMRectReadOnly {
+@@ -40,6 +40,10 @@ impl DOMRectReadOnly {
          }
      }
  
@@ -44,7 +77,7 @@ index a4640f1fd041ab7755b885e74b4dbcb76bb85539..98d89ac13eed9a9fb675fce0188a7f21
      pub(crate) fn construct(_: &mut CallContext, x: f64, y: f64, width: f64, height: f64) -> WebIdlResult<Self> {
          // 1. Let rect be a new DOMRectReadOnly or DOMRect object as appropriate.
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/geometry/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/geometry/exports.rs
-index 92d26c8f6a4dc322fb54f7d766a68bcfa39bea34..e5b98a5995700a364fb8252f98f03259f98d3781 100644
+index 157bfa2fac97f8c7e629f79eb4db7926bf7cbee6..4476127de943235b319bd7b82bbf5e8d90494b80 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/geometry/exports.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/geometry/exports.rs
 @@ -16,6 +16,7 @@ use super::dom_matrix::DOMMatrix;
@@ -55,29 +88,22 @@ index 92d26c8f6a4dc322fb54f7d766a68bcfa39bea34..e5b98a5995700a364fb8252f98f03259
  use super::dom_rect::DOMRect;
  use super::dom_rect_list::DOMRectList;
  use super::dom_rect_read_only::DOMRectReadOnly;
-@@ -49,6 +50,21 @@ unsafe fn matrix_from_abi<'a>(cell: *mut c_void) -> &'a DOMMatrixReadOnly {
-     unsafe { object_from_abi::<DOMMatrix>(cell) }.parent()
+@@ -30,6 +31,14 @@ fn matrix_from_abi(cell: &InterfaceCell) -> &DOMMatrixReadOnly {
+     cell.implementation::<DOMMatrix>().parent()
  }
  
 +/// The rectangle of a DOMRectReadOnly or a DOMRect whose cell C++ lends.
-+///
-+/// # Safety
-+///
-+/// `cell` must be the live cell of a DOMRectReadOnly or a DOMRect, and it must outlive `'a`.
-+unsafe fn rect_from_abi<'a>(cell: *mut c_void) -> &'a DOMRectReadOnly {
-+    // SAFETY: The caller passes a live cell.
-+    if let Some(rect) = unsafe { cell_if_abi::<DOMRectReadOnly>(cell) } {
-+        // SAFETY: The caller keeps the cell alive for 'a.
-+        return unsafe { &*rect.as_ptr() };
++fn rect_from_abi(cell: &InterfaceCell) -> &DOMRectReadOnly {
++    if let Some(rect) = cell.implementation_if::<DOMRectReadOnly>() {
++        return rect;
 +    }
-+    // SAFETY: The caller passes the cell of a DOMRect, which it keeps alive for 'a.
-+    unsafe { object_from_abi::<DOMRect>(cell) }.parent()
++    cell.implementation::<DOMRect>().parent()
 +}
 +
  #[unsafe(no_mangle)]
  pub extern "C" fn web_dom_point_read_only_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
      cell_into_abi(allocate(vm, |_| DOMPointReadOnly::new(x, y, z, w)))
-@@ -81,11 +97,40 @@ pub extern "C" fn web_dom_point_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64)
+@@ -52,11 +61,34 @@ pub extern "C" fn web_dom_point_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64)
      cell_into_abi(allocate(vm, |_| DOMPoint::new(x, y, z, w)))
  }
  
@@ -104,25 +130,19 @@ index 92d26c8f6a4dc322fb54f7d766a68bcfa39bea34..e5b98a5995700a364fb8252f98f03259
  }
  
 +/// Stores the x coordinate, y coordinate, width dimension and height dimension of the rectangle, in that order.
-+///
-+/// # Safety
-+///
-+/// `rect` must be the live cell of a DOMRectReadOnly or a DOMRect.
 +#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn web_dom_rect_read_only_dimensions(rect: *mut c_void, out_dimensions: &mut [f64; 4]) {
-+    // SAFETY: The caller passes a live cell.
-+    let rect = unsafe { rect_from_abi(rect) };
-+    *out_dimensions = rect.dimensions();
++pub extern "C" fn web_dom_rect_read_only_dimensions(rect: &InterfaceCell, out_dimensions: &mut [f64; 4]) {
++    *out_dimensions = rect_from_abi(rect).dimensions();
 +}
 +
  #[unsafe(no_mangle)]
  pub extern "C" fn web_dom_rect_create(vm: &Vm, x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
      cell_into_abi(allocate(vm, |_| DOMRect::new(x, y, width, height)))
 diff --git a/Libraries/LibWeb/CMakeLists.txt b/Libraries/LibWeb/CMakeLists.txt
-index fdbd2110c5e2068488122ac9b237ce7b5b3445dd..d9b2b106a2a44925559185c0ad18c88b85ba8ccf 100644
+index 4c886677ca27b79d666277fc386a96bd1309a4ee..7c74a498a9f02a81bd7370779904bf96dbe666ad 100644
 --- a/Libraries/LibWeb/CMakeLists.txt
 +++ b/Libraries/LibWeb/CMakeLists.txt
-@@ -329,6 +329,7 @@ set(SOURCES
+@@ -297,9 +297,11 @@ set(SOURCES
      Geometry/DOMMatrixReadOnly.cpp
      Geometry/DOMPoint.cpp
      Geometry/DOMPointReadOnly.cpp
@@ -130,11 +150,15 @@ index fdbd2110c5e2068488122ac9b237ce7b5b3445dd..d9b2b106a2a44925559185c0ad18c88b
      Geometry/DOMRect.cpp
      Geometry/DOMRectList.cpp
      Geometry/DOMRectReadOnly.cpp
++    Geometry/GeometryUtils.cpp
+     GPC/GlobalPrivacyControl.cpp
+     HighResolutionTime/TimeOrigin.cpp
+     HTML/AbstractWorker.cpp
 diff --git a/Libraries/LibWeb/DOM/Document.h b/Libraries/LibWeb/DOM/Document.h
-index f7bdac780cbe1938cb74f0a7aef2c82ae6bdf60c..417233e3a17e3f74617a92bcdcd8ee62770ca595 100644
+index d0d143ac3efbc15317fa2a2c2b87b03d261f73e1..44f55d3153e4e6bfc2c3b5a449afe8d4d122d375 100644
 --- a/Libraries/LibWeb/DOM/Document.h
 +++ b/Libraries/LibWeb/DOM/Document.h
-@@ -209,6 +209,7 @@ enum class InvalidateLayoutTreeReason {
+@@ -228,6 +228,7 @@ enum class InvalidateLayoutTreeReason {
      X(EventHandlerShowContextMenu, false)           \
      X(EventHandlerTargetNodeAtPosition, false)      \
      X(FontFaceSetReady, false)                      \
@@ -142,36 +166,194 @@ index f7bdac780cbe1938cb74f0a7aef2c82ae6bdf60c..417233e3a17e3f74617a92bcdcd8ee62
      X(HTMLEmbedElement, false)                      \
      X(HTMLElementGetTheTextSteps, false)            \
      X(HTMLElementOffsetHeight, true)                \
-diff --git a/Libraries/LibWeb/DOM/Node.cpp b/Libraries/LibWeb/DOM/Node.cpp
-index cd12ff20c1652e46e9420201cd215dd6d0ef0c5c..22b1f0468d79b1533aa8fe8274f3ba2c336e057b 100644
---- a/Libraries/LibWeb/DOM/Node.cpp
-+++ b/Libraries/LibWeb/DOM/Node.cpp
-@@ -59,8 +59,13 @@
- #include <LibWeb/DOM/Slottable.h>
- #include <LibWeb/DOM/StaticNodeList.h>
- #include <LibWeb/DOM/SubtreeInsertionScope.h>
+diff --git a/Libraries/LibWeb/DOM/Node.h b/Libraries/LibWeb/DOM/Node.h
+index e39b61e6d61286bd49f9df13036bd73e72c20fdd..15cd1f9e6a1b5f1c17bb1d0e22e00564a886a0ff 100644
+--- a/Libraries/LibWeb/DOM/Node.h
++++ b/Libraries/LibWeb/DOM/Node.h
+@@ -16,9 +16,13 @@
+ #include <AK/Utf16String.h>
+ #include <AK/Utf16StringBuilder.h>
+ #include <AK/Utf16View.h>
++#include <AK/Variant.h>
+ #include <AK/Vector.h>
+ #include <LibGC/DeferGC.h>
+ #include <LibGC/Weak.h>
++#include <LibWeb/Bindings/DOMPointReadOnly.h>
++#include <LibWeb/Bindings/DOMQuad.h>
++#include <LibWeb/Bindings/GeometryUtils.h>
+ #include <LibWeb/Bindings/Node.h>
+ #include <LibWeb/DOM/EventTarget.h>
+ #include <LibWeb/DOM/FragmentSerializationMode.h>
+@@ -34,6 +38,8 @@
+ namespace Web::DOM {
+ 
+ class Document;
++class Element;
++class Text;
+ 
+ }
+ 
+@@ -58,6 +64,8 @@ struct SetHTMLOptions;
+ 
+ namespace Web::DOM {
+ 
++using GeometryNode = Variant<GC::Ref<Text>, GC::Ref<Element>, GC::Ref<Document>>;
++
+ enum class NameOrDescription {
+     Name,
+     Description
+@@ -544,6 +552,11 @@ public:
+ 
+     GC::Ref<Node> get_root_node(RootNodeComposed = RootNodeComposed::No);
+ 
++    WebIDL::ExceptionOr<Vector<GC::Ref<Geometry::DOMQuad>>> get_box_quads(Bindings::BoxQuadOptions const&);
++    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMQuad>> convert_quad_from_node(Bindings::DOMQuadInit const&, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
++    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMQuad>> convert_rect_from_node(GC::Ref<Geometry::DOMRectReadOnly>, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
++    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMPoint>> convert_point_from_node(Bindings::DOMPointInit const&, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
++
+     bool is_uninteresting_whitespace_node() const;
+ 
+     Utf16String debug_description() const;
+diff --git a/Libraries/LibWeb/Geometry/DOMQuad.cpp b/Libraries/LibWeb/Geometry/DOMQuad.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..552d1db9793f24f745f51f6b4f2582b9b1e52953
+--- /dev/null
++++ b/Libraries/LibWeb/Geometry/DOMQuad.cpp
+@@ -0,0 +1,24 @@
++/*
++ * Copyright (c) 2026-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include <LibJS/HostClassBuilder.h>
++#include <LibJS/Runtime/VM.h>
++#include <LibWeb/Geometry/DOMQuad.h>
++
++namespace Web::Geometry {
++
++extern "C" {
++
++// Defined in Bindings/Rust/src/geometry/exports.rs.
++void* web_dom_quad_create(JSVM*, double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4);
++}
++
++GC::Ref<DOMQuad> DOMQuad::create(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4)
++{
++    return GC::Ref { *static_cast<DOMQuad*>(web_dom_quad_create(JS::HostABI::vm_to_abi(JS::VM::the()), x1, y1, x2, y2, x3, y3, x4, y4)) };
++}
++
++}
+diff --git a/Libraries/LibWeb/Geometry/DOMQuad.h b/Libraries/LibWeb/Geometry/DOMQuad.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dc4de1a52f8c0722295cefa51524df3fff5fae1
+--- /dev/null
++++ b/Libraries/LibWeb/Geometry/DOMQuad.h
+@@ -0,0 +1,25 @@
++/*
++ * Copyright (c) 2026-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#pragma once
++
++#include <LibWeb/Bindings/DOMQuad.h>
++#include <LibWeb/Bindings/RustInterface.h>
++#include <LibWeb/Export.h>
++
++namespace Web::Geometry {
++
++// https://drafts.fxtf.org/geometry/#domquad
++// The C++ side of a DOMQuad, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/geometry): what C++
++// creates.
++class WEB_API DOMQuad final : public Bindings::RustInterfaceCell {
++    WEB_RUST_INTERFACE(DOMQuad, dom_quad)
++
++public:
++    static GC::Ref<DOMQuad> create(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4);
++};
++
++}
+diff --git a/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp b/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
+index ff42888ec402cf733e5e9db28534463fb9e01829..1b43f7036b63b269dcfb90dac6cb13875162153c 100644
+--- a/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
++++ b/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
+@@ -15,6 +15,7 @@ extern "C" {
+ 
+ // Defined in Bindings/Rust/src/geometry/exports.rs.
+ void* web_dom_rect_read_only_create(JSVM*, double x, double y, double width, double height);
++void web_dom_rect_read_only_dimensions(void const* rect, Array<double, 4>* out_dimensions);
+ }
+ 
+ GC::Ref<DOMRectReadOnly> DOMRectReadOnly::create(double x, double y, double width, double height)
+@@ -22,4 +23,11 @@ GC::Ref<DOMRectReadOnly> DOMRectReadOnly::create(double x, double y, double widt
+     return GC::Ref { *static_cast<DOMRectReadOnly*>(web_dom_rect_read_only_create(JS::HostABI::vm_to_abi(JS::VM::the()), x, y, width, height)) };
+ }
+ 
++Array<double, 4> DOMRectReadOnly::dimensions() const
++{
++    Array<double, 4> dimensions;
++    web_dom_rect_read_only_dimensions(this, &dimensions);
++    return dimensions;
++}
++
+ }
+diff --git a/Libraries/LibWeb/Geometry/DOMRectReadOnly.h b/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
+index edcd7dbc678d2264e8ea309cf1a0fb4bf7399352..3475c3f1140de25284f565a4b6a1540b148a25aa 100644
+--- a/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
++++ b/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
+@@ -7,6 +7,7 @@
+ 
+ #pragma once
+ 
++#include <AK/Array.h>
+ #include <LibWeb/Bindings/DOMRectReadOnly.h>
+ #include <LibWeb/Bindings/RustInterface.h>
+ #include <LibWeb/Export.h>
+@@ -21,6 +22,7 @@ class WEB_API DOMRectReadOnly final : public Bindings::RustInterfaceCell {
+ 
+ public:
+     static GC::Ref<DOMRectReadOnly> create(double x = 0, double y = 0, double width = 0, double height = 0);
++    Array<double, 4> dimensions() const;
+ };
+ 
+ }
+diff --git a/Libraries/LibWeb/Geometry/GeometryUtils.cpp b/Libraries/LibWeb/Geometry/GeometryUtils.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8695759e1af96bef37e8db367d3e21a74c5091ce
+--- /dev/null
++++ b/Libraries/LibWeb/Geometry/GeometryUtils.cpp
+@@ -0,0 +1,378 @@
++/*
++ * Copyright (c) 2026, Jochen Kühner <jochen.kuehner@gmx.de>
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include <AK/NumericLimits.h>
++#include <LibGfx/Matrix4x4.h>
++#include <LibGfx/Vector4.h>
++#include <LibWeb/DOM/Document.h>
++#include <LibWeb/DOM/Element.h>
++#include <LibWeb/DOM/Node.h>
++#include <LibWeb/DOM/Range.h>
 +#include <LibWeb/DOM/Text.h>
- #include <LibWeb/DOM/XMLDocument.h>
- #include <LibWeb/Editing/EditingHistory.h>
 +#include <LibWeb/Geometry/DOMPoint.h>
 +#include <LibWeb/Geometry/DOMQuad.h>
 +#include <LibWeb/Geometry/DOMRectList.h>
 +#include <LibWeb/Geometry/DOMRectReadOnly.h>
- #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
- #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
- #include <LibWeb/HTML/FormAssociatedElement.h>
-@@ -102,6 +107,7 @@
- #include <LibWeb/MathML/MathMLElement.h>
- #include <LibWeb/Namespace.h>
- #include <LibWeb/Page/Page.h>
-+#include <LibWeb/Layout/LayoutRustFFI.h>
- #include <LibWeb/Painting/BoxViews.h>
- #include <LibWeb/SVG/SVGElement.h>
- #include <LibWeb/SVG/SVGTitleElement.h>
-@@ -3902,6 +3908,354 @@ GC::Ref<Node> Node::get_root_node(Bindings::GetRootNodeOptions const& options)
-     return get_root_node(options.composed ? RootNodeComposed::Yes : RootNodeComposed::No);
- }
- 
++#include <LibWeb/HTML/LocalNavigable.h>
++#include <LibWeb/HTML/Scripting/Environments.h>
++#include <LibWeb/Layout/Node.h>
++#include <LibWeb/Layout/RenderDocument.h>
++#include <LibWeb/Page/Page.h>
++#include <LibWeb/Painting/BoxViews.h>
++#include <LibWeb/WebIDL/DOMException.h>
++#include <math.h>
++
++namespace Web::DOM {
++
 +static GC::Ref<Node> node_from_geometry_node(GeometryNode const& geometry_node)
 +{
 +    return geometry_node.visit(
@@ -520,159 +702,7 @@ index cd12ff20c1652e46e9420201cd215dd6d0ef0c5c..22b1f0468d79b1533aa8fe8274f3ba2c
 +    return convert_point_from_node_to_node(HTML::relevant_realm(*this), *this, point, *node_from_geometry_node(from), options);
 +}
 +
- Utf16String Node::debug_description() const
- {
-     Utf16StringBuilder builder;
-diff --git a/Libraries/LibWeb/DOM/Node.h b/Libraries/LibWeb/DOM/Node.h
-index 4a5ae34d53fbb3fd10600886cee456b3cb6b2e20..288477ea0a11a9028db6686b4ead1112dd92a681 100644
---- a/Libraries/LibWeb/DOM/Node.h
-+++ b/Libraries/LibWeb/DOM/Node.h
-@@ -18,6 +18,10 @@
- #include <AK/Utf16View.h>
- #include <AK/Vector.h>
- #include <LibGC/Weak.h>
-+#include <AK/Variant.h>
-+#include <LibWeb/Bindings/DOMPointReadOnly.h>
-+#include <LibWeb/Bindings/DOMQuad.h>
-+#include <LibWeb/Bindings/GeometryUtils.h>
- #include <LibWeb/Bindings/Node.h>
- #include <LibWeb/DOM/EventTarget.h>
- #include <LibWeb/DOM/FragmentSerializationMode.h>
-@@ -33,6 +37,8 @@
- namespace Web::DOM {
- 
- class Document;
-+class Element;
-+class Text;
- 
- }
- 
-@@ -58,6 +64,8 @@ struct SetHTMLOptions;
- 
- namespace Web::DOM {
- 
-+using GeometryNode = Variant<GC::Ref<Text>, GC::Ref<Element>, GC::Ref<Document>>;
-+
- enum class NameOrDescription {
-     Name,
-     Description
-@@ -560,6 +568,11 @@ public:
-     GC::Ref<Node> get_root_node(RootNodeComposed = RootNodeComposed::No);
-     GC::Ref<Node> get_root_node(Bindings::GetRootNodeOptions const&);
- 
-+    WebIDL::ExceptionOr<Vector<GC::Ref<Geometry::DOMQuad>>> get_box_quads(Bindings::BoxQuadOptions const&);
-+    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMQuad>> convert_quad_from_node(Bindings::DOMQuadInit const&, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
-+    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMQuad>> convert_rect_from_node(GC::Ref<Geometry::DOMRectReadOnly>, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
-+    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMPoint>> convert_point_from_node(Bindings::DOMPointInit const&, GeometryNode const&, Bindings::ConvertCoordinateOptions const&);
-+
-     bool is_uninteresting_whitespace_node() const;
- 
-     Utf16String debug_description() const;
-diff --git a/Libraries/LibWeb/Geometry/DOMQuad.cpp b/Libraries/LibWeb/Geometry/DOMQuad.cpp
-new file mode 100644
-index 0000000000000000000000000000000000000000..552d1db9793f24f745f51f6b4f2582b9b1e52953
---- /dev/null
-+++ b/Libraries/LibWeb/Geometry/DOMQuad.cpp
-@@ -0,0 +1,24 @@
-+/*
-+ * Copyright (c) 2026-present, the Ladybird developers.
-+ *
-+ * SPDX-License-Identifier: BSD-2-Clause
-+ */
-+
-+#include <LibJS/HostClassBuilder.h>
-+#include <LibJS/Runtime/VM.h>
-+#include <LibWeb/Geometry/DOMQuad.h>
-+
-+namespace Web::Geometry {
-+
-+extern "C" {
-+
-+// Defined in Bindings/Rust/src/geometry/exports.rs.
-+void* web_dom_quad_create(JSVM*, double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4);
 +}
-+
-+GC::Ref<DOMQuad> DOMQuad::create(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4)
-+{
-+    return GC::Ref { *static_cast<DOMQuad*>(web_dom_quad_create(JS::HostABI::vm_to_abi(JS::VM::the()), x1, y1, x2, y2, x3, y3, x4, y4)) };
-+}
-+
-+}
-diff --git a/Libraries/LibWeb/Geometry/DOMQuad.h b/Libraries/LibWeb/Geometry/DOMQuad.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..5dc4de1a52f8c0722295cefa51524df3fff5fae1
---- /dev/null
-+++ b/Libraries/LibWeb/Geometry/DOMQuad.h
-@@ -0,0 +1,25 @@
-+/*
-+ * Copyright (c) 2026-present, the Ladybird developers.
-+ *
-+ * SPDX-License-Identifier: BSD-2-Clause
-+ */
-+
-+#pragma once
-+
-+#include <LibWeb/Bindings/DOMQuad.h>
-+#include <LibWeb/Bindings/RustInterface.h>
-+#include <LibWeb/Export.h>
-+
-+namespace Web::Geometry {
-+
-+// https://drafts.fxtf.org/geometry/#domquad
-+// The C++ side of a DOMQuad, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/geometry): what C++
-+// creates.
-+class WEB_API DOMQuad final : public Bindings::RustInterfaceCell {
-+    WEB_RUST_INTERFACE(DOMQuad, dom_quad)
-+
-+public:
-+    static GC::Ref<DOMQuad> create(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4);
-+};
-+
-+}
-diff --git a/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp b/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
-index ff42888ec402cf733e5e9db28534463fb9e01829..1b43f7036b63b269dcfb90dac6cb13875162153c 100644
---- a/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
-+++ b/Libraries/LibWeb/Geometry/DOMRectReadOnly.cpp
-@@ -15,6 +15,7 @@ extern "C" {
- 
- // Defined in Bindings/Rust/src/geometry/exports.rs.
- void* web_dom_rect_read_only_create(JSVM*, double x, double y, double width, double height);
-+void web_dom_rect_read_only_dimensions(void const* rect, Array<double, 4>* out_dimensions);
- }
- 
- GC::Ref<DOMRectReadOnly> DOMRectReadOnly::create(double x, double y, double width, double height)
-@@ -22,4 +23,11 @@ GC::Ref<DOMRectReadOnly> DOMRectReadOnly::create(double x, double y, double widt
-     return GC::Ref { *static_cast<DOMRectReadOnly*>(web_dom_rect_read_only_create(JS::HostABI::vm_to_abi(JS::VM::the()), x, y, width, height)) };
- }
- 
-+Array<double, 4> DOMRectReadOnly::dimensions() const
-+{
-+    Array<double, 4> dimensions;
-+    web_dom_rect_read_only_dimensions(this, &dimensions);
-+    return dimensions;
-+}
-+
- }
-diff --git a/Libraries/LibWeb/Geometry/DOMRectReadOnly.h b/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
-index edcd7dbc678d2264e8ea309cf1a0fb4bf7399352..3475c3f1140de25284f565a4b6a1540b148a25aa 100644
---- a/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
-+++ b/Libraries/LibWeb/Geometry/DOMRectReadOnly.h
-@@ -7,6 +7,7 @@
- 
- #pragma once
- 
-+#include <AK/Array.h>
- #include <LibWeb/Bindings/DOMRectReadOnly.h>
- #include <LibWeb/Bindings/RustInterface.h>
- #include <LibWeb/Export.h>
-@@ -21,6 +22,7 @@ class WEB_API DOMRectReadOnly final : public Bindings::RustInterfaceCell {
- 
- public:
-     static GC::Ref<DOMRectReadOnly> create(double x = 0, double y = 0, double width = 0, double height = 0);
-+    Array<double, 4> dimensions() const;
- };
- 
- }
 diff --git a/Libraries/LibWeb/Geometry/GeometryUtils.idl b/Libraries/LibWeb/Geometry/GeometryUtils.idl
 new file mode 100644
 index 0000000000000000000000000000000000000000..60c2c4724a9efb8e33714114b456957130909eff
@@ -711,10 +741,10 @@ index 0000000000000000000000000000000000000000..60c2c4724a9efb8e33714114b4569571
 +// FIXME: CSSPseudoElement should include GeometryUtils and be part of GeometryNode once
 +//        https://drafts.csswg.org/css-pseudo-4/#csspseudoelement is exposed.
 diff --git a/Libraries/LibWeb/Rust/src/layout/flex_formatting_context.rs b/Libraries/LibWeb/Rust/src/layout/flex_formatting_context.rs
-index d2491d9cdb87b1e7c59cf16e2ce03946508a4bb1..cb456e24c5fe7de51080b0c3683f44f748c5c1b9 100644
+index 2c7869a91bc9a8f0bde441ceae427362340660e9..ac7b01ca6543840944dee11e8cc357b82896a02a 100644
 --- a/Libraries/LibWeb/Rust/src/layout/flex_formatting_context.rs
 +++ b/Libraries/LibWeb/Rust/src/layout/flex_formatting_context.rs
-@@ -3242,7 +3242,7 @@ impl<'pass> FlexFormattingContext<'pass> {
+@@ -3261,7 +3261,7 @@ impl<'pass> FlexFormattingContext<'pass> {
          container_content_inline_size: CssPixels,
      ) {
          {
@@ -723,7 +753,7 @@ index d2491d9cdb87b1e7c59cf16e2ce03946508a4bb1..cb456e24c5fe7de51080b0c3683f44f7
              // NB: An item whose transferred cross size grows to fit its content lays out that content against the
              //     transferred size, and grows to the used cross size in its own layout.
              let cross_size = if item.cross_size_was_resolved_from_aspect_ratio && main_axis_is_horizontal {
-@@ -3261,6 +3261,17 @@ impl<'pass> FlexFormattingContext<'pass> {
+@@ -3280,6 +3280,17 @@ impl<'pass> FlexFormattingContext<'pass> {
                  item.main_size,
                  Some(cross_size),
              );
@@ -742,7 +772,7 @@ index d2491d9cdb87b1e7c59cf16e2ce03946508a4bb1..cb456e24c5fe7de51080b0c3683f44f7
      }
  
 diff --git a/Libraries/LibWeb/idl_files.cmake b/Libraries/LibWeb/idl_files.cmake
-index 04fe87a558a36daab6d4972c1b62dfb6b15095ef..c466d9fde06e5e0a1116d744a4e43c2f2d4045f9 100644
+index 3928afa7e3d4bc7b9a0181487a2ede11bf4beb63..2ffbf7d3d3123501a679ffaf860df2b9a75abd79 100644
 --- a/Libraries/LibWeb/idl_files.cmake
 +++ b/Libraries/LibWeb/idl_files.cmake
 @@ -192,6 +192,7 @@ libweb_js_bindings(Geometry/DOMQuad)
@@ -754,10 +784,10 @@ index 04fe87a558a36daab6d4972c1b62dfb6b15095ef..c466d9fde06e5e0a1116d744a4e43c2f
  libweb_js_bindings(HighResolutionTime/DOMHighResTimeStamp)
  libweb_js_bindings(HighResolutionTime/EpochTimeStamp)
 diff --git a/Tests/LibWeb/TestConfig.ini b/Tests/LibWeb/TestConfig.ini
-index 673c95781e2e9bba35875a431536b01612bcc322..15ec4d1920a3d4fc872da45ee1252f7f5f6c0450 100644
+index 6877cd8e20806b95918b588fa247b576826c9721..88f10fc083fafba479954593824799816d153fae 100644
 --- a/Tests/LibWeb/TestConfig.ini
 +++ b/Tests/LibWeb/TestConfig.ini
-@@ -781,6 +781,8 @@ Text/input/wpt-import/css/css-values/calc-in-media-queries-with-mixed-units.html
+@@ -837,6 +837,8 @@ Text/input/wpt-import/css/css-values/calc-in-media-queries-with-mixed-units.html
  Text/input/wpt-import/css/cssom-view/elementsFromPoint-iframes.html
  Text/input/wpt-import/css/cssom-view/elementsFromPoint.html
  Text/input/wpt-import/css/cssom-view/cssom-getBoundingClientRect-003.html
@@ -798,17 +828,17 @@ index 0000000000000000000000000000000000000000..b730373df6e06c53c749c2754e860f46
 +Pass	CSSOM View - getBoxQuads() returns consistent box for SVG test
 \ No newline at end of file
 diff --git a/Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/idlharness.txt b/Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/idlharness.txt
-index 4854ba8c73411853882cba97c299111d10bfbfce..edc62370f5698ea700b4108c7336ebb031c97a56 100644
+index b00e5354544f8b149e2b5f1948c47ff3c9b90057..657098ba7c6058a22261ce4e1a2e0a66206d1ac6 100644
 --- a/Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/idlharness.txt
 +++ b/Tests/LibWeb/Text/expected/wpt-import/css/cssom-view/idlharness.txt
 @@ -2,8 +2,8 @@ Harness status: OK
  
  Found 400 tests
  
--343 Pass
--57 Fail
-+395 Pass
-+5 Fail
+-341 Pass
+-59 Fail
++393 Pass
++7 Fail
  Pass	idl_test setup
  Pass	idl_test validation
  Pass	Partial interface Window: original interface defined

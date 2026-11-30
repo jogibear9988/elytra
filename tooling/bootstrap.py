@@ -7,7 +7,7 @@ import subprocess
 from check_upstream import check
 
 ROOT = Path(__file__).resolve().parents[1]
-VCPKG_REVISION = "8f363bdc11359ede4bc51e5eb32a2617538049c8"
+VCPKG_REVISION = "944dee83774536dd280cf459f41989584b9ef86a"
 
 
 def run(*args, cwd=ROOT):

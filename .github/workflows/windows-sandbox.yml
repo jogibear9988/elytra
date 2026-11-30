@@ -11,8 +11,6 @@ on:
       - 'tooling/tests/test_windows_network_evidence_source.py'
       - 'tooling/tests/_windows_processes.py'
       - 'tooling/tests/test_windows_helper_source.py'
-      - 'tooling/tests/test_prefetch_native_assets.py'
-      - 'tooling/tests/fixtures/native-assets/**'
       - 'tooling/windows-sandbox/**'
       - 'tooling/check_uv_headers.py'
       - 'tooling/tests/test_uv_headers.py'
@@ -46,8 +44,6 @@ jobs:
         run: |
           python tooling/tests/test_uv_headers.py
           if ($LASTEXITCODE) { throw 'Owned socket boundary source contract failed' }
-          python tooling/tests/test_prefetch_native_assets.py
-          if ($LASTEXITCODE) { throw 'Native asset source contract failed' }
       - name: Physical Windows staging and upstream source ownership
         run: |
           python tooling/tests/test_windows_helper_source.py

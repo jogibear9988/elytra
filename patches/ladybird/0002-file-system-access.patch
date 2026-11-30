@@ -1,5 +1,345 @@
+From 6ab2ba26c56aff1439f58ce20ae10d4c9da6931d Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jochen=20K=C3=BChner?= <jochen.kuehner@gmx.de>
+Date: Mon, 30 Nov 2026 15:36:57 +0100
+Subject: [PATCH] LibWeb: Implement File System Access capabilities
+
+Port Elytra's existing Window, worker, and native picker filesystem
+interfaces to Ladybird 55a562cf367. Keep the native drop ticket in the
+Rust drag data store and redeem it only during read-only drop dispatch.
+Keep upstream storage bucket behavior and use the new typed stream
+constructor so inherited writable streams retain their identity.
+
+Validated with candidate WebIDL generation, Rust type checking against
+the generated bindings, and focused C++ syntax checks. A full Elytra
+build and native runtime acceptance remain pending.
+
+Elytra-source-patch-blob: ffb19d80e07e3f9f1bcf846623fd5c1d39c6eb35
+---
+ .../Bindings/Rust/src/html/data_transfer.rs   |   5 +-
+ .../Rust/src/html/data_transfer_item.rs       |  33 +-
+ .../Bindings/Rust/src/html/drag_data_store.rs |  84 ++-
+ .../Rust/src/html/structured_serialize/cpp.rs |  41 ++
+ .../Rust/src/html/structured_serialize/mod.rs |  13 +
+ .../html/structured_serialize/serializable.rs |   1 +
+ .../Rust/src/permissions_api/exports.rs       |  20 +-
+ .../src/permissions_api/permission_status.rs  | 112 +++-
+ .../Rust/src/permissions_api/permissions.rs   | 102 +++-
+ .../Rust/src/storage_api/storage_manager.rs   |  13 +-
+ .../Bindings/Rust/src/streams/exports.rs      |   2 +-
+ .../file_system_writable_file_stream.rs       |  84 +++
+ .../LibWeb/Bindings/Rust/src/streams/mod.rs   |   2 +
+ .../Rust/src/streams/readable_stream.rs       |  13 +-
+ .../Rust/src/streams/writable_stream.rs       |  75 ++-
+ .../streams/writable_stream_default_writer.rs |   9 +-
+ Libraries/LibWeb/CMakeLists.txt               |   6 +
+ .../FileSystemDirectoryHandle.h               |  35 ++
+ .../FileSystemDirectoryHandle.idl             |  20 +
+ ...FileSystemDirectoryHandleAsyncIterator.cpp | 173 ++++++
+ .../FileSystemDirectoryHandleAsyncIterator.h  |  40 ++
+ .../FileSystemAccess/FileSystemFileHandle.h   |  27 +
+ .../FileSystemAccess/FileSystemFileHandle.idl |  14 +
+ .../FileSystemAccess/FileSystemHandle.h       |  81 +++
+ .../FileSystemAccess/FileSystemHandle.idl     |  15 +
+ .../FileSystemPickerOptions.idl               |  26 +
+ .../FileSystemSyncAccessHandle.h              |  50 ++
+ .../FileSystemSyncAccessHandle.idl            |  13 +
+ Libraries/LibWeb/FileSystemAccess/Handles.cpp | 545 ++++++++++++++++++
+ Libraries/LibWeb/FileSystemAccess/Pickers.cpp | 233 ++++++++
+ .../LibWeb/FileSystemAccess/Provider.cpp      |  96 +++
+ Libraries/LibWeb/FileSystemAccess/Provider.h  |  33 ++
+ .../LibWeb/FileSystemAccess/SyncAccess.cpp    | 192 ++++++
+ .../LibWeb/FileSystemAccess/Writable.cpp      | 305 ++++++++++
+ Libraries/LibWeb/HTML/DataTransferItem.idl    |   1 +
+ Libraries/LibWeb/HTML/DragDataStore.cpp       |  60 +-
+ Libraries/LibWeb/HTML/DragDataStore.h         |   6 +-
+ .../StructuredSerializeRustIntegration.cpp    |  43 ++
+ Libraries/LibWeb/HTML/Window.h                |   4 +
+ Libraries/LibWeb/HTML/Window.idl              |   7 +
+ .../LibWeb/Page/DragAndDropEventHandler.cpp   |  27 +-
+ .../LibWeb/Page/DragAndDropEventHandler.h     |   2 +-
+ Libraries/LibWeb/Page/EventHandler.cpp        |   2 +-
+ Libraries/LibWeb/Page/Page.h                  |   6 +
+ .../LibWeb/StorageAPI/StorageManager.cpp      |  49 +-
+ .../LibWeb/StorageAPI/StorageManager.idl      |   4 +-
+ .../Streams/FileSystemWritableFileStream.h    |  16 +
+ .../Streams/FileSystemWritableFileStream.idl  |   6 +
+ Libraries/LibWeb/idl_files.cmake              |   6 +
+ Libraries/LibWebCommon/HTML/SelectedFile.cpp  |  17 +-
+ Libraries/LibWebCommon/HTML/SelectedFile.h    |  13 +
+ Libraries/LibWebView/StorageJar.cpp           |  20 +-
+ Libraries/LibWebView/StorageJar.h             |   2 +
+ Libraries/LibWebView/WebWorkerClient.cpp      |  37 ++
+ Libraries/LibWebView/WebWorkerClient.h        |  10 +
+ .../libweb_bindings/extended_attributes.py    |   7 +
+ .../libweb_bindings/interface_declaration.py  |   3 +
+ Meta/Generators/libweb_bindings/iterables.py  |  57 +-
+ .../rust_structured_serialize.py              |   7 +-
+ Services/WebContent/PageClient.h              |   2 +
+ Services/WebContent/WebWorkerClient.ipc       |   3 +
+ Services/WebContent/Worker/PageHost.cpp       |  10 +
+ Services/WebContent/Worker/PageHost.h         |   1 +
+ 63 files changed, 2817 insertions(+), 124 deletions(-)
+ create mode 100644 Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.cpp
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.idl
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemHandle.idl
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemPickerOptions.idl
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.idl
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/Handles.cpp
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/Pickers.cpp
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/Provider.cpp
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/Provider.h
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
+ create mode 100644 Libraries/LibWeb/FileSystemAccess/Writable.cpp
+ create mode 100644 Libraries/LibWeb/Streams/FileSystemWritableFileStream.h
+ create mode 100644 Libraries/LibWeb/Streams/FileSystemWritableFileStream.idl
+
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer.rs b/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer.rs
+index 17900552118e55492551138ac84760a4d116389b..81b9dc04b837cb4aeeaa1385fc647478ba662dad 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer.rs
+@@ -343,9 +343,8 @@ impl DataTransfer {
+         // 4. For each item in the drag data store item list whose kind is File, add the item's data (the file, in
+         //    particular its name and contents, as well as its type) to the list L.
+         for index in 0..store.len() {
+-            let (is_file, _, _) = store.item(index);
+-            if is_file {
+-                files.add_file(vm, store.create_file(vm, index));
++            if let Some(file) = store.create_file(vm, index) {
++                files.add_file(vm, file);
+             }
+         }
+ 
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer_item.rs b/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer_item.rs
+index 9417e682b665521bba5e4d007848e30aba5a6b4b..a9927fb09ef99bd27c8a0e1c2321b0748a21249e 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer_item.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/html/data_transfer_item.rs
+@@ -9,19 +9,25 @@
+ //! DataTransferItem, https://html.spec.whatwg.org/multipage/dnd.html#the-datatransferitem-interface
+ 
+ use core::cell::{self, Cell};
++use core::ffi::c_void;
+ 
+ use ak::Utf16String;
+-use libjs_rust::api::{PrimitiveString, Trace, Value, Vm};
++use libjs_rust::api::{Gc, PrimitiveString, Realm, Trace, Value, Vm};
+ 
+ use super::data_transfer::DataTransfer;
+ use super::drag_data_store::{DragDataStore, Mode};
+ use crate::bindings::callback::CallbackFunction;
+ use crate::bindings::conversions::CppInterface;
+ use crate::bindings::interface::{Ref, Wrappable, allocate};
+-use crate::bindings::promise::{TaskSource, queue_a_task};
++use crate::bindings::promise::{TaskSource, WebIdlPromise, create_resolved_promise, promise_from_abi, queue_a_task};
+ use crate::bindings::{CallContext, WebIdlResult};
+ use crate::file_api::file::File;
+ 
++unsafe extern "C" {
++    #[allow(improper_ctypes, reason = "Gc passes a pointer to the realm cell")]
++    fn web_drag_data_store_redeem_file_handle(realm: Gc<Realm>, ticket: Utf16String) -> *mut c_void;
++}
++
+ #[derive(Trace)]
+ pub(crate) struct DataTransferItem {
+     data_transfer: Ref<DataTransfer>,
+@@ -123,14 +129,23 @@ impl DataTransferItem {
+             return Ok(None);
+         };
+ 
+-        // 2. If the drag data item kind is not File, then return null.
+-        let (is_file, _, _) = store.item(index);
+-        if !is_file {
+-            return Ok(None);
+-        }
++        // A native directory is exposed through the handle API without manufacturing a File.
++        Ok(store.create_file(cx.vm(), index))
++    }
++
++    pub(crate) fn get_as_file_system_handle(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
++        // Copy the ticket before the drop event finishes and disconnects the DataTransfer.
++        let ticket = self.store_and_index().and_then(|(store, index)| {
++            (store.mode() == Mode::ReadOnly)
++                .then(|| store.drop_ticket(index))
++                .flatten()
++        });
++        let Some(ticket) = ticket else {
++            return Ok(create_resolved_promise(cx.vm(), cx.realm(), Value::NULL));
++        };
+ 
+-        // 3. Return a new File object representing the actual data of the item represented by the DataTransferItem object.
+-        Ok(Some(store.create_file(cx.vm(), index)))
++        // SAFETY: The realm is live, ownership of the ticket moves into LibWeb, and LibWeb returns a live promise.
++        Ok(unsafe { promise_from_abi(web_drag_data_store_redeem_file_handle(cx.realm(), ticket)) })
+     }
+ 
+     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs b/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
+index d5f93fccea43b8b1f99f9312acd9af556a0c0811..656068b9f7fd05c7e75a131358155ff576dbd7b9 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/html/drag_data_store.rs
+@@ -25,7 +25,11 @@ use crate::file_api::file::{File, FilePropertyBag};
+ 
+ unsafe extern "C" {
+     #[allow(improper_ctypes, reason = "Gc passes a pointer to the realm cell")]
+-    fn web_drag_data_store_create_file_entry(file_name: Utf16String, realm: Gc<Realm>) -> NonNull<c_void>;
++    fn web_drag_data_store_create_file_entry(
++        file_name: Utf16String,
++        realm: Gc<Realm>,
++        is_directory: bool,
++    ) -> NonNull<c_void>;
+     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
+     fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
+     fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>) -> *mut NativeDragImage;
+@@ -111,7 +115,12 @@ pub(super) enum Mode {
+ // https://html.spec.whatwg.org/multipage/dnd.html#the-drag-data-item-kind
+ enum DragDataStoreItemData {
+     Text(Utf16String),
+-    File { data: FileBytes, name: Utf16String },
++    File {
++        data: FileBytes,
++        name: Utf16String,
++        drop_ticket: Option<Utf16String>,
++        is_directory: bool,
++    },
+ }
+ 
+ struct DragDataStoreItem {
+@@ -199,10 +208,40 @@ impl DragDataStore {
+         });
+     }
+ 
+-    fn add_file_data(&self, type_string: Utf16FlyString, data: FileBytes, name: Utf16String) {
++    fn add_file_data(
++        &self,
++        type_string: Utf16FlyString,
++        data: FileBytes,
++        name: Utf16String,
++        drop_ticket: Option<Utf16String>,
++        is_directory: bool,
++    ) {
+         self.item_list.borrow_mut().push(DragDataStoreItem {
+             type_string,
+-            data: DragDataStoreItemData::File { data, name },
++            data: DragDataStoreItemData::File {
++                data,
++                name,
++                drop_ticket,
++                is_directory,
++            },
++        });
++    }
++
++    // During dragover, a native placeholder has an empty ticket and no capability.
++    pub(super) fn drop_ticket(&self, index: usize) -> Option<Utf16String> {
++        let items = self.item_list.borrow();
++        let DragDataStoreItemData::File { drop_ticket, .. } = &items.get(index)?.data else {
++            return None;
++        };
++        drop_ticket.as_ref().filter(|ticket| !ticket.is_empty()).cloned()
++    }
++
++    fn retire_native_drop_files(&self, has_fresh_files: bool) {
++        self.item_list.borrow_mut().retain(|item| match &item.data {
++            DragDataStoreItemData::Text(_) => true,
++            DragDataStoreItemData::File { drop_ticket, .. } => {
++                !has_fresh_files && !drop_ticket.as_ref().is_some_and(|ticket| ticket.is_empty())
++            }
+         });
+     }
+ 
+@@ -213,6 +252,8 @@ impl DragDataStore {
+             type_string,
+             FileBytes::Rust(blob.raw_bytes().to_vec()),
+             file.name_string().clone(),
++            None,
++            false,
+         );
+     }
+ 
+@@ -220,12 +261,18 @@ impl DragDataStore {
+         self.item_list.borrow_mut().remove(index);
+     }
+ 
+-    pub(super) fn create_file(&self, vm: &Vm, index: usize) -> Ref<File> {
++    pub(super) fn create_file(&self, vm: &Vm, index: usize) -> Option<Ref<File>> {
+         let file = {
+             let items = self.item_list.borrow();
+             let item = &items[index];
+-            let DragDataStoreItemData::File { data, name } = &item.data else {
+-                unreachable!("the item is a file");
++            let DragDataStoreItemData::File {
++                data,
++                name,
++                is_directory: false,
++                ..
++            } = &item.data
++            else {
++                return None;
+             };
+             let options = FilePropertyBag {
+                 parent: BlobPropertyBag {
+@@ -237,20 +284,20 @@ impl DragDataStore {
+             };
+             File::create(data.as_slice().to_vec(), name.clone(), &options)
+         };
+-        allocate(vm, |_| file)
++        Some(allocate(vm, |_| file))
+     }
+ 
+     pub(super) fn create_file_entry(&self, index: usize, realm: Gc<Realm>) -> CppInterface {
+-        let name = {
++        let (name, is_directory) = {
+             let items = self.item_list.borrow();
+-            let DragDataStoreItemData::File { name, .. } = &items[index].data else {
++            let DragDataStoreItemData::File { name, is_directory, .. } = &items[index].data else {
+                 unreachable!("the item is a file");
+             };
+-            name.clone()
++            (name.clone(), *is_directory)
+         };
+         // SAFETY: The realm is live. LibWeb takes ownership of the name and returns a live FileSystemEntry wrapper.
+         unsafe {
+-            let wrapper = web_drag_data_store_create_file_entry(name, realm);
++            let wrapper = web_drag_data_store_create_file_entry(name, realm, is_directory);
+             CppInterface::from_wrapper(Gc::from_non_null(wrapper.cast()))
+         }
+     }
+@@ -376,14 +423,27 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
+     type_string: LentUtf16FlyString<'_>,
+     data: NativeFileBytes,
+     name: LentUtf16String<'_>,
++    ticket: LentUtf16String<'_>,
++    has_ticket: bool,
++    is_directory: bool,
+ ) {
+     store.add_file_data(
+         type_string.to_utf16_fly_string(),
+         FileBytes::Native(data),
+         name.to_utf16_string(),
++        has_ticket.then(|| ticket.to_utf16_string()),
++        is_directory,
+     );
+ }
+ 
++#[unsafe(no_mangle)]
++pub(super) extern "C" fn web_rust_drag_data_store_retire_native_drop_files(
++    store: &DragDataStore,
++    has_fresh_files: bool,
++) {
++    store.retire_native_drop_files(has_fresh_files);
++}
++
+ #[unsafe(no_mangle)]
+ pub(super) extern "C" fn web_rust_drag_data_store_bitmap(store: &DragDataStore) -> DragImageView {
+     DragImageView::of(
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/cpp.rs b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/cpp.rs
-index 859547c0c7a..45422ba25f1 100644
+index 859547c0c7a148e4bc2f9f8c0a60a0f334d12e34..45422ba25f173da879d2ce42ec1fc55c9196838d 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/cpp.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/cpp.rs
 @@ -46,6 +46,16 @@ unsafe extern "C" {
@@ -55,10 +395,10 @@ index 859547c0c7a..45422ba25f1 100644
 +    }
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs
-index 92a6a3e7fa4..b9a458b754d 100644
+index 72276e1a783e3ca5f70e8e9598044ae42469f8f7..4c4d04510b9ca093c7e286983fa060d8b1f4d311 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs
-@@ -993,6 +993,11 @@ impl<'memory> Serializer<'_, '_, 'memory> {
+@@ -1042,6 +1042,11 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                      SerializableSteps::QuotaExceededError => {
                          quota_exceeded_error::serialization_steps(&QuotaExceededErrorFields::of(object), serialized);
                      }
@@ -70,7 +410,7 @@ index 92a6a3e7fa4..b9a458b754d 100644
                      SerializableSteps::RTCEncodedAudioFrame => {
                          crate::webrtc::rtc_encoded_audio_frame::serialization_steps(
                              object,
-@@ -1582,6 +1587,14 @@ impl Deserializer<'_, '_, '_> {
+@@ -1657,6 +1662,14 @@ impl Deserializer<'_, '_, '_> {
                          let fields = quota_exceeded_error::deserialization_steps(self.serialized)?;
                          Value::from_object(quota_exceeded_error::create(realm, &fields))
                      }
@@ -86,7 +426,7 @@ index 92a6a3e7fa4..b9a458b754d 100644
                          Value::from_object(crate::webrtc::rtc_encoded_audio_frame::deserialization_steps(
                              realm,
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/serializable.rs b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/serializable.rs
-index 8e7fb81267e..f33b19d7145 100644
+index 8e7fb81267ef5928f7d4691832b2e6ae98c3329a..f33b19d7145288beda76a78ba4be3ac5c38f4281 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/serializable.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/serializable.rs
 @@ -23,6 +23,7 @@ pub(crate) enum SerializableSteps {
@@ -98,7 +438,7 @@ index 8e7fb81267e..f33b19d7145 100644
  
  // The version after every serializable object's interface identifier in a storage record. Changing it requires
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
-index 5f3ae2d5b92..6bd1ef32dcb 100644
+index 15f58f47d9192cd4f59b9991f930822782e26fd8..939b00620e0a2db536987cf7b9881e5ce1763b49 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
 @@ -11,9 +11,10 @@ use core::ffi::c_void;
@@ -112,10 +452,10 @@ index 5f3ae2d5b92..6bd1ef32dcb 100644
 -use crate::permissions_api::permissions::Permissions;
 +use crate::permissions_api::permissions::{Permissions, permission_state_from};
  
- /// # Safety
- ///
-@@ -38,3 +39,18 @@ pub unsafe extern "C" fn web_rust_permissions_api_update_statuses_of_this_agent(
-     let vm = unsafe { &*vm.cast::<Vm>() };
+ #[unsafe(no_mangle)]
+ pub extern "C" fn web_rust_permissions_api_create_permissions(vm: &Vm) -> *mut c_void {
+@@ -28,3 +29,18 @@ pub extern "C" fn web_rust_permissions_api_update_statuses_of_this_agent(
+ ) -> bool {
      update_statuses_of_this_agent(vm, revision, store_changed)
  }
 +
@@ -134,7 +474,7 @@ index 5f3ae2d5b92..6bd1ef32dcb 100644
 +    PermissionStatus::update_file_system(status, vm, permission_state_from(read), permission_state_from(write));
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
-index 5dc930bab41..10626bb748d 100644
+index 6fc568b9881c0b1d868197ef0d9f84ac3b539ba2..fe81424a3ed13eeba81cb1a5bc232c80e74bf8c3 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
 @@ -12,7 +12,7 @@ use core::ffi::c_void;
@@ -146,7 +486,7 @@ index 5dc930bab41..10626bb748d 100644
  
  use crate::bindings::environment_settings_object::relevant_settings_object;
  use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
-@@ -49,13 +49,28 @@ pub(crate) struct PermissionStatus {
+@@ -48,13 +48,27 @@ pub(crate) struct PermissionStatus {
      #[gc(untraced)]
      name: Utf16String,
      #[gc(untraced)]
@@ -161,7 +501,6 @@ index 5dc930bab41..10626bb748d 100644
 +}
 +
 +#[derive(Trace)]
-+#[gc(crate = libjs_rust)]
 +enum PermissionQuery {
 +    Feature {
 +        #[gc(untraced)]
@@ -179,7 +518,7 @@ index 5dc930bab41..10626bb748d 100644
  }
  
  impl Wrappable for PermissionStatus {
-@@ -83,6 +98,39 @@ impl PermissionStatus {
+@@ -82,6 +96,39 @@ impl PermissionStatus {
          // 2. Assert: The feature identified by name is supported by the user agent.
          let permission_name = PermissionName::from_name(&name).expect("the name is supported");
  
@@ -219,7 +558,7 @@ index 5dc930bab41..10626bb748d 100644
          // 3. Let status be a new instance of the permission result type identified by name:
          // FIXME: A permission result type is a PermissionStatus or one of its subtypes.
          // If unspecified, this defaults to PermissionStatus. No subtypes exist yet in Ladybird.
-@@ -92,15 +140,12 @@ impl PermissionStatus {
+@@ -91,15 +138,12 @@ impl PermissionStatus {
              event_target: CppEventTarget::new(),
              realm,
              name,
@@ -237,7 +576,7 @@ index 5dc930bab41..10626bb748d 100644
          // SAFETY: The global object and the EventTarget are live.
          unsafe {
              web_html_window_or_worker_global_scope_register_permission_status(
-@@ -127,8 +172,25 @@ impl PermissionStatus {
+@@ -126,8 +170,25 @@ impl PermissionStatus {
          Ok(self.name.clone())
      }
  
@@ -265,7 +604,7 @@ index 5dc930bab41..10626bb748d 100644
      }
  
      // https://w3c.github.io/permissions/#PermissionStatus-update
-@@ -145,21 +207,32 @@ impl PermissionStatus {
+@@ -144,21 +205,32 @@ impl PermissionStatus {
          }
  
          // NB: The store tells every status of a change, and only those whose state it moved run these steps.
@@ -307,10 +646,10 @@ index 5dc930bab41..10626bb748d 100644
      }
  }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
-index 172dbfc793d..5fdf5de3f0d 100644
+index fec9fc1db256e7303c04952593c0917fc5a8c019..8113846eae7695348666aa90ae06a320dc9c209f 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
-@@ -13,22 +13,32 @@ use core::ptr::NonNull;
+@@ -14,22 +14,32 @@ use libjs_rust::api::ref_cell_for_trace;
  
  use ak::Utf16String;
  use libjs_rust::api::{
@@ -346,7 +685,7 @@ index 172dbfc793d..5fdf5de3f0d 100644
      fn web_permissions_api_permission_state(settings_object: *mut c_void, name: u8) -> u8;
      fn web_permissions_api_request_permission_to_use(
          settings_object: *mut c_void,
-@@ -65,7 +75,7 @@ pub(crate) fn permission_state(name: PermissionName, settings: &CppEnvironmentSe
+@@ -69,7 +79,7 @@ pub(crate) fn permission_state(name: PermissionName, settings: &CppEnvironmentSe
      permission_state_from(unsafe { web_permissions_api_permission_state(settings.as_ptr(), name as u8) })
  }
  
@@ -355,7 +694,7 @@ index 172dbfc793d..5fdf5de3f0d 100644
      match state {
          0 => PermissionState::Granted,
          1 => PermissionState::Denied,
-@@ -217,6 +227,13 @@ impl Permissions {
+@@ -221,6 +231,13 @@ impl Permissions {
              }
          };
  
@@ -369,7 +708,7 @@ index 172dbfc793d..5fdf5de3f0d 100644
          // 4. If rootDesc["name"] is not supported, return a promise rejected with a TypeError.
          if PermissionName::from_name(&root_desc.name).is_none() {
              let Err(error) = vm.throw_completion::<()>(
-@@ -244,7 +261,7 @@ impl Permissions {
+@@ -248,7 +265,7 @@ impl Permissions {
              let status = PermissionStatus::create(vm, relevant_realm, typed_descriptor);
  
              // 2. Let query be status's [[query]] internal slot.
@@ -378,7 +717,7 @@ index 172dbfc793d..5fdf5de3f0d 100644
  
              // 3. Run query's name's permission query algorithm, passing query and status.
              // FIXME: For now, only the base PermissionDescriptor is supported so there is only one permission query algorithm.
-@@ -272,6 +289,81 @@ impl Permissions {
+@@ -276,6 +293,81 @@ impl Permissions {
      }
  }
  
@@ -461,7 +800,7 @@ index 172dbfc793d..5fdf5de3f0d 100644
  pub(crate) fn permission_query_algorithm(
      permission_desc: &PermissionDescriptor,
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs b/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
-index ab6cf5e77de..a12c574353d 100644
+index b3e378c7fae8aa024d811290e905eaeacaed537d..a22c8814e1d1452c9067f70c41ea015c2eacc476 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
 @@ -8,6 +8,8 @@
@@ -499,55 +838,14 @@ index ab6cf5e77de..a12c574353d 100644
      pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<StorageManager> {
          allocate(vm, |_| StorageManager { realm })
      }
-diff --git a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_shelf.rs b/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_shelf.rs
-index 6307a9efeee..66cd02c52bd 100644
---- a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_shelf.rs
-+++ b/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_shelf.rs
-@@ -12,6 +12,7 @@ use core::ffi::c_void;
- use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Vm};
- 
- use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-+use crate::bindings::global_object::window_from_global_object;
- use crate::storage_api::storage_bottle::{StorageBucket, StorageType};
- use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key};
- 
-@@ -47,10 +48,16 @@ impl StorageShelf {
-         // 1. Let shelf be a new storage shelf.
-         STORAGE_SHELF_CLASS.allocate(vm, |_| {
-             // 2. Set shelf’s bucket map["default"] to the result of running create a storage bucket with type.
--            let bucket_map = vec![(
--                "default".to_owned(),
--                StorageBucket::create(vm, environment, key, storage_type),
--            )];
-+            // A worker estimates usage through the same browser storage jar,
-+            // without constructing a Window-only localStorage mirror.
-+            let bucket_map = if window_from_global_object(environment.global_object()).is_some() {
-+                vec![(
-+                    "default".to_owned(),
-+                    StorageBucket::create(vm, environment, key, storage_type),
-+                )]
-+            } else {
-+                Vec::new()
-+            };
-             // 3. Return shelf.
-             StorageShelf {
-                 environment: environment.clone(),
-@@ -88,7 +95,6 @@ pub(crate) fn obtain_a_local_storage_shelf(
-     // To obtain a local storage shelf, given an environment settings object environment, return the result of running
-     // obtain a storage shelf with the user agent’s storage shed, environment, and "local".
- 
--    // FIXME: This should be implemented in a way that works for Workers.
-     let key = obtain_a_storage_key(environment)?;
- 
-     // AD-HOC: The user agent's storage shed is kept by the browser process, in a StorageJar. This shelf is a transient
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/exports.rs
-index d99bebc362f..3b1471ea6a2 100644
+index c323f5b1c7d7ac6507ee113f11df1f2fde0c4542..030a30349fa53bce23d89ed1b960bbc60a0c246d 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/streams/exports.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/exports.rs
-@@ -528,7 +528,7 @@ pub unsafe extern "C" fn web_rust_readable_stream_default_reader_closed_promise_
- pub unsafe extern "C" fn web_rust_writable_stream_create(vm: *mut c_void, realm: *mut c_void) -> *mut c_void {
-     // SAFETY: The caller passes the VM and a live realm.
-     let (vm, realm) = unsafe { realm_arguments(vm, realm) };
+@@ -338,7 +338,7 @@ pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_realm(r
+ /// A new WritableStream in the realm.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn web_rust_writable_stream_create(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
 -    cell_into_abi(allocate(vm, |defer_gc| WritableStream::new(defer_gc, realm)))
 +    cell_into_abi(WritableStream::create(vm, realm))
  }
@@ -555,10 +853,10 @@ index d99bebc362f..3b1471ea6a2 100644
  /// Sets the stream up with the writeAlgorithm that C++ gives, https://streams.spec.whatwg.org/#writablestream-set-up
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs
 new file mode 100644
-index 00000000000..bf2adcb41e4
+index 0000000000000000000000000000000000000000..ffaf4b83bf2c25741bede0e58e792a72b75abf01
 --- /dev/null
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,84 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +use core::ffi::c_void;
@@ -572,7 +870,6 @@ index 00000000000..bf2adcb41e4
 +use crate::streams::writable_stream_default_writer::WritableStreamDefaultWriter;
 +
 +#[derive(Trace)]
-+#[gc(crate = libjs_rust)]
 +pub(crate) struct FileSystemWritableFileStream {
 +    stream: Ref<WritableStream>,
 +}
@@ -645,7 +942,7 @@ index 00000000000..bf2adcb41e4
 +    cell_into_abi(stream)
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/mod.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/mod.rs
-index 55ebf752aa5..9a4dc9a6174 100644
+index 55ebf752aa5af65b70114a1d71bbe26647864578..9a4dc9a6174de17ef9cde1ff2b4d4312cba91f99 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/streams/mod.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/mod.rs
 @@ -21,6 +21,8 @@ pub(crate) mod cross_realm_transform;
@@ -658,7 +955,7 @@ index 55ebf752aa5..9a4dc9a6174 100644
  #[cfg(not(test))]
  pub(crate) mod queue_with_sizes;
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream.rs
-index eb597450acb..6d771ead2cf 100644
+index 156a549a75ceed3592e67290c1d43367d117c530..3435537469e043cb10f035f799f1e5a05e505510 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream.rs
 @@ -56,7 +56,7 @@ use crate::streams::readable_stream_pipe_to::readable_stream_pipe_to;
@@ -679,7 +976,7 @@ index eb597450acb..6d771ead2cf 100644
  }
  
  /// The dictionary StreamPipeOptions of Streams/ReadableStream.idl, whose members the bindings convert.
-@@ -342,7 +342,7 @@ impl ReadableStream {
+@@ -340,7 +340,7 @@ impl ReadableStream {
          }
  
          // 2. If ! IsWritableStreamLocked(transform["writable"]) is true, throw a TypeError exception.
@@ -688,7 +985,7 @@ index eb597450acb..6d771ead2cf 100644
              return Err(Exception::type_error(
                  "Failed to execute 'pipeThrough' on 'ReadableStream': parameter 1's 'writable' is locked",
              ));
-@@ -356,7 +356,7 @@ impl ReadableStream {
+@@ -354,7 +354,7 @@ impl ReadableStream {
          let promise = readable_stream_pipe_to(
              cx,
              *this,
@@ -697,7 +994,7 @@ index eb597450acb..6d771ead2cf 100644
              options.prevent_close,
              options.prevent_abort,
              options.prevent_cancel,
-@@ -374,10 +374,11 @@ impl ReadableStream {
+@@ -372,10 +372,11 @@ impl ReadableStream {
      pub(crate) fn pipe_to(
          this: &Ref<Self>,
          cx: &mut CallContext,
@@ -710,7 +1007,7 @@ index eb597450acb..6d771ead2cf 100644
  
          // 1. If ! IsReadableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
          if is_readable_stream_locked(*this) {
-@@ -575,7 +576,7 @@ impl Transferable for ReadableStream {
+@@ -572,7 +573,7 @@ impl Transferable for ReadableStream {
              let (port1, port2) = create_entangled_ports(cx);
  
              // 5. Let writable be a new WritableStream in the current Realm.
@@ -720,7 +1017,7 @@ index eb597450acb..6d771ead2cf 100644
              // 6. Perform ! SetUpCrossRealmTransformWritable(writable, port1).
              set_up_cross_realm_transform_writable(cx, writable, port1);
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream.rs
-index bd6beeb21b9..7f1c1dc7b75 100644
+index 21e37caa5474aad47bc83878ae88b3fd310a9b1e..66478079c9994e5bdd73747162aeb563932e1adf 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream.rs
 @@ -28,6 +28,7 @@ use crate::streams::cross_realm_transform::{
@@ -731,22 +1028,21 @@ index bd6beeb21b9..7f1c1dc7b75 100644
  use crate::streams::queuing_strategy::{QueuingStrategy, extract_high_water_mark, extract_size_algorithm};
  use crate::streams::readable_stream::ReadableStream;
  use crate::streams::readable_stream_pipe_to::readable_stream_pipe_to;
-@@ -66,6 +67,8 @@ pub(crate) struct PendingAbortRequest {
+@@ -64,6 +65,8 @@ pub(crate) struct PendingAbortRequest {
+ // https://streams.spec.whatwg.org/#writablestream
  #[derive(Trace)]
- #[gc(crate = libjs_rust)]
  pub(crate) struct WritableStream {
 +    // The generated receiver delegates through &WritableStream for inherited methods.
 +    identity: Cell<Option<Ref<Self>>>,
      /// The realm of the stream, which its promises and the results of its operations are created in.
      realm: Cell<Gc<Realm>>,
      // https://streams.spec.whatwg.org/#writablestream-backpressure
-@@ -95,10 +98,38 @@ pub(crate) struct WritableStream {
+@@ -93,10 +96,37 @@ pub(crate) struct WritableStream {
  
  impl Wrappable for WritableStream {}
  
 +/// IDL arguments can carry the base interface or its filesystem specialization.
 +#[derive(Clone, Trace)]
-+#[gc(crate = libjs_rust)]
 +pub(crate) enum AnyWritableStream {
 +    WritableStream(Ref<WritableStream>),
 +    FileSystemWritableFileStream(Ref<FileSystemWritableFileStream>),
@@ -780,7 +1076,7 @@ index bd6beeb21b9..7f1c1dc7b75 100644
              realm: Cell::new(realm),
              backpressure: Cell::new(false),
              close_request: Cell::new(None),
-@@ -179,7 +210,7 @@ impl WritableStream {
+@@ -177,7 +207,7 @@ impl WritableStream {
          }
  
          // 4. Perform ! InitializeWritableStream(this).
@@ -789,7 +1085,7 @@ index bd6beeb21b9..7f1c1dc7b75 100644
  
          // 5. Let sizeAlgorithm be ! ExtractSizeAlgorithm(strategy).
          let size_algorithm = extract_size_algorithm(&strategy);
-@@ -200,6 +231,19 @@ impl WritableStream {
+@@ -198,6 +228,19 @@ impl WritableStream {
          Ok(this)
      }
  
@@ -809,7 +1105,7 @@ index bd6beeb21b9..7f1c1dc7b75 100644
      // https://streams.spec.whatwg.org/#writablestream-set-up
      pub(crate) fn set_up(this: Ref<Self>, cx: &CallContext, write_algorithm: WriteAlgorithm, high_water_mark: f64) {
          // 1. Let startAlgorithm be an algorithm that returns undefined.
-@@ -239,46 +283,50 @@ impl WritableStream {
+@@ -237,46 +280,50 @@ impl WritableStream {
      }
  
      // https://streams.spec.whatwg.org/#ws-locked
@@ -871,7 +1167,7 @@ index bd6beeb21b9..7f1c1dc7b75 100644
      }
  }
  
-@@ -375,7 +423,7 @@ pub(crate) fn create_writable_stream(
+@@ -373,7 +420,7 @@ pub(crate) fn create_writable_stream(
      assert!(is_non_negative_number(Value::from_f64(high_water_mark)));
  
      // 2. Let stream be a new WritableStream.
@@ -881,7 +1177,7 @@ index bd6beeb21b9..7f1c1dc7b75 100644
      // 3. Perform ! InitializeWritableStream(stream).
      initialize_writable_stream(cx.vm(), stream);
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream_default_writer.rs b/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream_default_writer.rs
-index eac2dd4ea55..f1df59f1522 100644
+index b10a6c6b6fe25aa283fd1ac1f7a1cd3a7ee2203a..6d9412676b2bffe497b5cf7a0b24c9aa3fa0690b 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream_default_writer.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream_default_writer.rs
 @@ -18,8 +18,9 @@ use crate::bindings::promise::{
@@ -896,7 +1192,7 @@ index eac2dd4ea55..f1df59f1522 100644
  };
  use crate::streams::writable_stream_default_controller::{
      writable_stream_default_controller_get_chunk_size, writable_stream_default_controller_get_desired_size,
-@@ -92,11 +93,11 @@ impl WritableStreamDefaultWriter {
+@@ -91,11 +92,11 @@ impl WritableStreamDefaultWriter {
      }
  
      // https://streams.spec.whatwg.org/#default-writer-constructor
@@ -911,10 +1207,10 @@ index eac2dd4ea55..f1df59f1522 100644
      }
  
 diff --git a/Libraries/LibWeb/CMakeLists.txt b/Libraries/LibWeb/CMakeLists.txt
-index d9b2b106a2a..7ecd8a3a10a 100644
+index 7c74a498a9f02a81bd7370779904bf96dbe666ad..732dbed55c818a3b0a330bf544c4450f58f2aaaf 100644
 --- a/Libraries/LibWeb/CMakeLists.txt
 +++ b/Libraries/LibWeb/CMakeLists.txt
-@@ -270,6 +270,12 @@ set(SOURCES
+@@ -264,6 +264,12 @@ set(SOURCES
      Editing/VisiblePosition.cpp
      Editing/ReplaceSelection.cpp
      EntriesAPI/FileSystemEntry.cpp
@@ -929,7 +1225,7 @@ index d9b2b106a2a..7ecd8a3a10a 100644
      Fetch/BodyInit.cpp
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h
 new file mode 100644
-index 00000000000..95822516350
+index 0000000000000000000000000000000000000000..95822516350ce189c46b6d65d01dded2403b9943
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h
 @@ -0,0 +1,35 @@
@@ -970,7 +1266,7 @@ index 00000000000..95822516350
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl
 new file mode 100644
-index 00000000000..3ca01f8d8dc
+index 0000000000000000000000000000000000000000..3ca01f8d8dc2a8b509a622bd9f295867a2c6c345
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl
 @@ -0,0 +1,20 @@
@@ -996,7 +1292,7 @@ index 00000000000..3ca01f8d8dc
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.cpp b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.cpp
 new file mode 100644
-index 00000000000..c3322021c98
+index 0000000000000000000000000000000000000000..c3322021c98162c96ad7fa16783ca3103c7b66d8
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.cpp
 @@ -0,0 +1,173 @@
@@ -1175,7 +1471,7 @@ index 00000000000..c3322021c98
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.h b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.h
 new file mode 100644
-index 00000000000..9fc53c1b643
+index 0000000000000000000000000000000000000000..9fc53c1b64372e218bfb2b4d4ff07252cd817f87
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandleAsyncIterator.h
 @@ -0,0 +1,40 @@
@@ -1221,7 +1517,7 @@ index 00000000000..9fc53c1b643
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.h
 new file mode 100644
-index 00000000000..51b63503e11
+index 0000000000000000000000000000000000000000..51b63503e116b97e18c607384c32ff853db2850f
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.h
 @@ -0,0 +1,27 @@
@@ -1254,7 +1550,7 @@ index 00000000000..51b63503e11
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.idl b/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.idl
 new file mode 100644
-index 00000000000..d08eaf47dd9
+index 0000000000000000000000000000000000000000..d08eaf47dd9411324cb4be651662daff36e6a652
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemFileHandle.idl
 @@ -0,0 +1,14 @@
@@ -1274,7 +1570,7 @@ index 00000000000..d08eaf47dd9
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 00000000000..beab3fb96b5
+index 0000000000000000000000000000000000000000..beab3fb96b525903f567e36b7e56a4a76aeabb71
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 @@ -0,0 +1,81 @@
@@ -1361,7 +1657,7 @@ index 00000000000..beab3fb96b5
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.idl b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.idl
 new file mode 100644
-index 00000000000..c46aa681f58
+index 0000000000000000000000000000000000000000..c46aa681f5827d26dc6dd6c4e2778f305f6f7bb1
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.idl
 @@ -0,0 +1,15 @@
@@ -1382,7 +1678,7 @@ index 00000000000..c46aa681f58
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemPickerOptions.idl b/Libraries/LibWeb/FileSystemAccess/FileSystemPickerOptions.idl
 new file mode 100644
-index 00000000000..3ec81472887
+index 0000000000000000000000000000000000000000..3ec81472887bdca42b2e5ec2734cdc681ae028e3
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemPickerOptions.idl
 @@ -0,0 +1,26 @@
@@ -1414,7 +1710,7 @@ index 00000000000..3ec81472887
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.h
 new file mode 100644
-index 00000000000..797edb9011f
+index 0000000000000000000000000000000000000000..797edb9011fc0669306e96191739b8d84d398d82
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.h
 @@ -0,0 +1,50 @@
@@ -1470,7 +1766,7 @@ index 00000000000..797edb9011f
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.idl b/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.idl
 new file mode 100644
-index 00000000000..31e2eaea85b
+index 0000000000000000000000000000000000000000..31e2eaea85b22f42b6b54ec80795e33d70d8f631
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.idl
 @@ -0,0 +1,13 @@
@@ -1489,7 +1785,7 @@ index 00000000000..31e2eaea85b
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 00000000000..97e348aac69
+index 0000000000000000000000000000000000000000..97e348aac6942ec75536470553aeb8fe7feabb38
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 @@ -0,0 +1,545 @@
@@ -2040,7 +2336,7 @@ index 00000000000..97e348aac69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Pickers.cpp b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 new file mode 100644
-index 00000000000..ef4a097f05a
+index 0000000000000000000000000000000000000000..ef4a097f05a8a04ac3ac5f969ab728090ad967a3
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 @@ -0,0 +1,233 @@
@@ -2279,7 +2575,7 @@ index 00000000000..ef4a097f05a
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Provider.cpp b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
 new file mode 100644
-index 00000000000..0180381a548
+index 0000000000000000000000000000000000000000..0180381a5481559f1dde032d391c7bf4caa0e3a5
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
 @@ -0,0 +1,96 @@
@@ -2381,7 +2677,7 @@ index 00000000000..0180381a548
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Provider.h b/Libraries/LibWeb/FileSystemAccess/Provider.h
 new file mode 100644
-index 00000000000..229da3f2a0d
+index 0000000000000000000000000000000000000000..229da3f2a0dddfcaccf505d68f90a106f6ee0b60
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Provider.h
 @@ -0,0 +1,33 @@
@@ -2420,7 +2716,7 @@ index 00000000000..229da3f2a0d
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 00000000000..aad95967fcd
+index 0000000000000000000000000000000000000000..045dad54f23af3f85f604980fe43983d552b61c1
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 @@ -0,0 +1,192 @@
@@ -2618,7 +2914,7 @@ index 00000000000..aad95967fcd
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 00000000000..1c53da4cb3f
+index 0000000000000000000000000000000000000000..c44a11b5f245c256f71d704eb8abd9c7396cdecc
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 @@ -0,0 +1,305 @@
@@ -2927,65 +3223,111 @@ index 00000000000..1c53da4cb3f
 +}
 +
 +}
-diff --git a/Libraries/LibWeb/HTML/DataTransferItem.cpp b/Libraries/LibWeb/HTML/DataTransferItem.cpp
-index 0e0d64d7419..23093eb0049 100644
---- a/Libraries/LibWeb/HTML/DataTransferItem.cpp
-+++ b/Libraries/LibWeb/HTML/DataTransferItem.cpp
-@@ -7,11 +7,19 @@
+diff --git a/Libraries/LibWeb/HTML/DataTransferItem.idl b/Libraries/LibWeb/HTML/DataTransferItem.idl
+index aac155597270746fa645c3341116f406b252688c..e1d2904d0ed8d0e36fd299ebbd81a4a82c54bf64 100644
+--- a/Libraries/LibWeb/HTML/DataTransferItem.idl
++++ b/Libraries/LibWeb/HTML/DataTransferItem.idl
+@@ -7,6 +7,7 @@ interface DataTransferItem {
+     readonly attribute DOMString type;
+     undefined getAsString(FunctionStringCallback? _callback);
+     File? getAsFile();
++    [SecureContext] Promise<FileSystemHandle?> getAsFileSystemHandle();
  
- #include <AK/ByteBuffer.h>
- #include <LibGC/Heap.h>
+     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
+     FileSystemEntry? webkitGetAsEntry();
+diff --git a/Libraries/LibWeb/HTML/DragDataStore.cpp b/Libraries/LibWeb/HTML/DragDataStore.cpp
+index bf7e67a0f847efe1a5778aac11897a688b56351d..9dc45b427dd9b77df4c4a8bf656cb6763be080ec 100644
+--- a/Libraries/LibWeb/HTML/DragDataStore.cpp
++++ b/Libraries/LibWeb/HTML/DragDataStore.cpp
+@@ -5,18 +5,24 @@
+  */
+ 
+ #include <AK/Base64.h>
 +#include <LibGC/Root.h>
+ #include <LibJS/HostClassBuilder.h>
+ #include <LibJS/Runtime/Realm.h>
 +#include <LibWeb/Bindings/FileSystemHandle.h>
-+#include <LibWeb/Bindings/WrapperWorld.h>
-+#include <LibWeb/DOM/Document.h>
- #include <LibJS/Runtime/PrimitiveString.h>
- #include <LibWeb/FileAPI/File.h>
+ #include <LibWeb/Bindings/Wrappable.h>
+ #include <LibWeb/Bindings/WrapperWorld.h>
+ #include <LibWeb/DOM/Document.h>
+ #include <LibWeb/DOM/Element.h>
+ #include <LibWeb/EntriesAPI/FileSystemEntry.h>
 +#include <LibWeb/FileSystemAccess/FileSystemHandle.h>
 +#include <LibWeb/FileSystemAccess/Provider.h>
- #include <LibWeb/HTML/DataTransfer.h>
- #include <LibWeb/HTML/DataTransferItem.h>
- #include <LibWeb/HTML/EventLoop/EventLoop.h>
-+#include <LibWeb/HTML/Scripting/Environments.h>
+ #include <LibWeb/HTML/DragDataStore.h>
+ #include <LibWeb/HTML/HTMLCanvasElement.h>
+ #include <LibWeb/HTML/HTMLImageElement.h>
 +#include <LibWeb/HTML/Window.h>
- #include <LibWeb/WebIDL/AbstractOperations.h>
- #include <LibWeb/WebIDL/CallbackType.h>
+ #include <LibWeb/Page/Page.h>
+ #include <LibWeb/Painting/PaintingRustBridge.h>
++#include <LibWeb/WebIDL/AbstractOperations.h>
  
-@@ -130,7 +138,7 @@ GC::Ptr<FileAPI::File> DataTransferItem::get_as_file() const
-     auto const& item = m_data_transfer->drag_data(*m_item_index);
+ namespace Web::HTML {
  
-     // 2. If the drag data item kind is not File, then return null.
--    if (item.kind != DragDataStoreItem::Kind::File)
-+    if (item.kind != DragDataStoreItem::Kind::File || item.dropped_directory)
-         return nullptr;
+@@ -49,10 +55,12 @@ bool web_rust_drag_data_store_has_text_item(RustDragDataStore const*);
+ DragDataStoreItemView web_rust_drag_data_store_item(RustDragDataStore const*, size_t index);
+ void web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
+ void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_string, FlatPtr data);
+-void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
++void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name, FlatPtr ticket, bool has_ticket, bool is_directory);
++void web_rust_drag_data_store_retire_native_drop_files(RustDragDataStore const*, bool has_fresh_files);
+ DragImageView web_rust_drag_data_store_bitmap(RustDragDataStore const*);
  
-     // 3. Return a new File object representing the actual data of the item represented by the DataTransferItem object.
-@@ -138,6 +146,46 @@ GC::Ptr<FileAPI::File> DataTransferItem::get_as_file() const
-     return FileAPI::File::create(item.file_data, item.file_name, item.type_string.to_utf16_string());
+-JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm*);
++JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm*, bool is_directory);
++WebIDL::Promise* web_drag_data_store_redeem_file_handle(JS::Realm*, FlatPtr ticket);
+ void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
+ void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
+ DragImage* web_drag_data_store_generate_drag_image(JS::Object* element_wrapper);
+@@ -98,11 +106,18 @@ void DragDataStore::add_text(Utf16FlyString const& type_string, Utf16String cons
+     web_rust_drag_data_store_add_text(m_store, type_string.raw_identity(), data.raw_identity());
  }
  
-+WebIDL::ExceptionOr<void> DataTransferItem::get_as_file_system_handle(GC::Ref<WebIDL::Promise> promise) const
-+{
-+    // Copy the ticket during trusted drop dispatch. DataTransfer disables the
-+    // item as soon as that event returns, even while the IPC reply is pending.
-+    if (mode() != DragDataStore::Mode::ReadOnly) {
-+        WebIDL::resolve_promise(*promise, JS::js_null());
-+        return {};
-+    }
+-void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name)
++void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name,
++    Optional<String> const& drop_ticket, bool is_directory)
+ {
+     auto* owner = new ByteBuffer(move(data));
+     auto bytes = owner->bytes();
+-    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity());
++    auto ticket = drop_ticket.has_value() ? Utf16String::from_utf8(drop_ticket->bytes_as_string_view()) : Utf16String {};
++    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity(), ticket.raw_identity(), drop_ticket.has_value(), is_directory);
++}
 +
-+    auto const& item = m_data_transfer->drag_data(*m_item_index);
-+    auto& realm = WebIDL::promise_realm(*promise);
-+    auto* window = window_from_global_object(realm.global_object());
-+    if (!window || item.kind != DragDataStoreItem::Kind::File
-+        || !item.drop_ticket.has_value() || item.drop_ticket->is_empty()) {
++void DragDataStore::retire_native_drop_files(bool has_fresh_files)
++{
++    web_rust_drag_data_store_retire_native_drop_files(m_store, has_fresh_files);
+ }
+ 
+ static Optional<DragFeedback> drag_feedback_of(DragImageView view)
+@@ -182,11 +197,44 @@ void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>*
+     *result = AK::encode_base64(bytes);
+ }
+ 
+-JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm* realm)
++JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm* realm, bool is_directory)
+ {
+     auto name = Utf16String::adopt_raw(file_name);
+-    auto entry = EntriesAPI::FileSystemEntry::create(EntriesAPI::EntryType::File, name.to_utf8().to_byte_string());
++    auto type = is_directory ? EntriesAPI::EntryType::Directory : EntriesAPI::EntryType::File;
++    auto entry = EntriesAPI::FileSystemEntry::create(type, name.to_utf8().to_byte_string());
+     return JS::HostABI::object_to_abi(Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, entry).ptr());
+ }
+ 
++WebIDL::Promise* web_drag_data_store_redeem_file_handle(JS::Realm* realm, FlatPtr raw_ticket)
++{
++    auto ticket = Utf16String::adopt_raw(raw_ticket);
++    auto promise = WebIDL::create_promise(*realm);
++    auto* window = window_from_global_object(realm->global_object());
++    if (!window) {
 +        WebIDL::resolve_promise(*promise, JS::js_null());
-+        return {};
++        return promise.ptr();
 +    }
 +
 +    auto& document = window->associated_document();
 +    JsonObject options;
 +    options.set("operation"sv, "redeemDrop"sv);
-+    options.set("token"sv, *item.drop_ticket);
++    options.set("token"sv, ticket.to_well_formed_utf8());
 +    FileSystemAccess::request(document, move(options),
 +        [document = GC::Root { document }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
 +            if (FileSystemAccess::reject_if_failed(*promise, result))
@@ -3001,79 +3343,37 @@ index 0e0d64d7419..23093eb0049 100644
 +            WebIDL::resolve_promise(*promise,
 +                Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *handle }));
 +        });
-+    return {};
++    return promise.ptr();
 +}
 +
- // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
- GC::Ptr<EntriesAPI::FileSystemEntry> DataTransferItem::webkit_get_as_entry() const
- {
-@@ -155,7 +203,8 @@ GC::Ptr<EntriesAPI::FileSystemEntry> DataTransferItem::webkit_get_as_entry() con
-         return nullptr;
- 
-     // 5. Return a new FileSystemEntry object representing the entry.
--    return EntriesAPI::FileSystemEntry::create(EntriesAPI::EntryType::File, item.file_name.to_utf8().to_byte_string());
-+    auto type = item.dropped_directory ? EntriesAPI::EntryType::Directory : EntriesAPI::EntryType::File;
-+    return EntriesAPI::FileSystemEntry::create(type, item.file_name.to_utf8().to_byte_string());
  }
- 
- }
-diff --git a/Libraries/LibWeb/HTML/DataTransferItem.h b/Libraries/LibWeb/HTML/DataTransferItem.h
-index 6676c414e47..24077067bc8 100644
---- a/Libraries/LibWeb/HTML/DataTransferItem.h
-+++ b/Libraries/LibWeb/HTML/DataTransferItem.h
-@@ -11,6 +11,7 @@
- #include <LibWeb/EntriesAPI/FileSystemEntry.h>
- #include <LibWeb/Export.h>
- #include <LibWeb/HTML/DragDataStore.h>
-+#include <LibWeb/WebIDL/Promise.h>
- 
- namespace Web::WebIDL {
- 
-@@ -37,6 +38,8 @@ public:
-     void get_as_string(GC::Ptr<WebIDL::CallbackType>) const;
-     GC::Ptr<FileAPI::File> get_as_file() const;
- 
-+    WebIDL::ExceptionOr<void> get_as_file_system_handle(GC::Ref<WebIDL::Promise>) const;
-+
-     GC::Ptr<EntriesAPI::FileSystemEntry> webkit_get_as_entry() const;
- 
- private:
-diff --git a/Libraries/LibWeb/HTML/DataTransferItem.idl b/Libraries/LibWeb/HTML/DataTransferItem.idl
-index 87e4cadf117..d6735ab4a15 100644
---- a/Libraries/LibWeb/HTML/DataTransferItem.idl
-+++ b/Libraries/LibWeb/HTML/DataTransferItem.idl
-@@ -7,6 +7,7 @@ interface DataTransferItem {
-     readonly attribute DOMString type;
-     undefined getAsString(FunctionStringCallback? _callback);
-     File? getAsFile();
-+    [SecureContext, CreatesPromise] Promise<FileSystemHandle?> getAsFileSystemHandle();
- 
-     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
-     FileSystemEntry? webkitGetAsEntry();
 diff --git a/Libraries/LibWeb/HTML/DragDataStore.h b/Libraries/LibWeb/HTML/DragDataStore.h
-index 8d40c960733..3d59b50d986 100644
+index f275f5756cc6ebfb982ca223075408a5a0f2266d..ba000e0926bf1ec177bae9a08c37d1c493f07f7e 100644
 --- a/Libraries/LibWeb/HTML/DragDataStore.h
 +++ b/Libraries/LibWeb/HTML/DragDataStore.h
-@@ -8,6 +8,8 @@
+@@ -8,7 +8,9 @@
  
  #include <AK/ByteBuffer.h>
  #include <AK/NonnullRefPtr.h>
 +#include <AK/Optional.h>
-+#include <AK/String.h>
  #include <AK/RefCounted.h>
++#include <AK/String.h>
  #include <AK/Utf16FlyString.h>
  #include <AK/Utf16String.h>
-@@ -32,6 +34,8 @@ struct DragDataStoreItem {
-     Utf16String data;
-     ByteBuffer file_data;
-     Utf16String file_name;
-+    Optional<String> drop_ticket {};
-+    bool dropped_directory { false };
- };
+ #include <AK/kmalloc.h>
+@@ -49,7 +51,9 @@ public:
+     ~DragDataStore();
  
- // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store
+     void add_text(Utf16FlyString const& type_string, Utf16String const& data);
+-    void add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name);
++    void add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name,
++        Optional<String> const& drop_ticket = {}, bool is_directory = false);
++    void retire_native_drop_files(bool has_fresh_files);
+ 
+     Item item_at(size_t index) const;
+     ErrorOr<String> file_data_as_base64(size_t index) const;
 diff --git a/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp b/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp
-index 840d0f6e639..187d29937a2 100644
+index 840d0f6e63969dcdc170e279f05bf7e3782595e1..187d29937a251b0517bed149c1832cf044562202 100644
 --- a/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp
 +++ b/Libraries/LibWeb/HTML/StructuredSerializeRustIntegration.cpp
 @@ -21,6 +21,9 @@
@@ -3141,10 +3441,10 @@ index 840d0f6e639..187d29937a2 100644
  {
      return Bindings::is_exposed(static_cast<Bindings::InterfaceName>(interface_name), realm_from_abi(realm));
 diff --git a/Libraries/LibWeb/HTML/Window.h b/Libraries/LibWeb/HTML/Window.h
-index d5ab5df6866..ef2627ef998 100644
+index 8badce6941836bc1c72456cd2a6b394901b08985..36acfdf2a13077be50ba91aed7a2554b674c7dc0 100644
 --- a/Libraries/LibWeb/HTML/Window.h
 +++ b/Libraries/LibWeb/HTML/Window.h
-@@ -214,6 +214,10 @@ public:
+@@ -209,6 +209,10 @@ public:
      WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features);
  
      [[nodiscard]] GC::Ref<Navigator> navigator();
@@ -3156,7 +3456,7 @@ index d5ab5df6866..ef2627ef998 100644
      [[nodiscard]] GC::Ref<CloseWatcherManager> close_watcher_manager();
      [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
 diff --git a/Libraries/LibWeb/HTML/Window.idl b/Libraries/LibWeb/HTML/Window.idl
-index d19afde0707..f7a672f3b46 100644
+index d19afde07077499ec301e658d2c28c14ba1ae7ed..f7a672f3b460ef5deb316b5d083a0a10d1e98fb4 100644
 --- a/Libraries/LibWeb/HTML/Window.idl
 +++ b/Libraries/LibWeb/HTML/Window.idl
 @@ -75,6 +75,13 @@ partial interface Window {
@@ -3174,10 +3474,10 @@ index d19afde0707..f7a672f3b46 100644
  Window includes GlobalEventHandlers;
  Window includes WindowEventHandlers;
 diff --git a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
-index da890375042..ff243b8ea8d 100644
+index b9c7d45608d46f8a307b5d521a2b31b5e8c9845d..2172bab4eccf7df681c68a224e30b8e89f8f734b 100644
 --- a/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
 +++ b/Libraries/LibWeb/Page/DragAndDropEventHandler.cpp
-@@ -47,6 +47,24 @@ GC::Ptr<HTML::HTMLElement> DragAndDropEventHandler::first_draggable_inclusive_an
+@@ -49,6 +49,17 @@ GC::Ptr<HTML::HTMLElement> DragAndDropEventHandler::first_draggable_inclusive_an
      return draggable_element;
  }
  
@@ -3187,22 +3487,15 @@ index da890375042..ff243b8ea8d 100644
 +        auto contents = file.take_contents();
 +        auto mime_type = MimeSniff::Resource::sniff(contents);
 +
-+        store.add_item({
-+            .kind = HTML::DragDataStoreItem::Kind::File,
-+            .type_string = Utf16String::from_utf8(mime_type.essence()),
-+            .data = {},
-+            .file_data = move(contents),
-+            .file_name = file.name(),
-+            .drop_ticket = file.drop_ticket(),
-+            .dropped_directory = file.is_dropped_directory(),
-+        });
++        store.add_file(Utf16FlyString::from_utf8(mime_type.essence()), move(contents), file.name(),
++            file.drop_ticket(), file.is_dropped_directory());
 +    }
 +}
 +
  EventResult DragAndDropEventHandler::handle_drag_start(
      JS::Object const& relevant_global_object,
      GC::Ptr<DOM::Node> drag_target,
-@@ -129,18 +147,7 @@ EventResult DragAndDropEventHandler::handle_drag_start(
+@@ -132,12 +143,7 @@ EventResult DragAndDropEventHandler::handle_drag_start(
      //        File
      //    The actual data
      //        The file's contents and name.
@@ -3210,19 +3503,13 @@ index da890375042..ff243b8ea8d 100644
 -        auto contents = file.take_contents();
 -        auto mime_type = MimeSniff::Resource::sniff(contents);
 -
--        m_drag_data_store->add_item({
--            .kind = HTML::DragDataStoreItem::Kind::File,
--            .type_string = Utf16String::from_utf8(mime_type.essence()),
--            .data = {},
--            .file_data = move(contents),
--            .file_name = file.name(),
--        });
+-        m_drag_data_store->add_file(Utf16FlyString::from_utf8(mime_type.essence()), move(contents), file.name());
 -    }
 +    append_drag_files(*m_drag_data_store, files);
  
      // FIXME: 6. If the list of dragged nodes is not empty, then extract the microdata from those nodes into a JSON form, and
      //           add one item to the drag data store item list, with its properties set as follows:
-@@ -407,8 +414,20 @@ EventResult DragAndDropEventHandler::handle_drop(
+@@ -390,8 +396,15 @@ EventResult DragAndDropEventHandler::handle_drop(
      CSSPixelPoint offset,
      unsigned button,
      unsigned buttons,
@@ -3233,19 +3520,14 @@ index da890375042..ff243b8ea8d 100644
 +    // The browser supplies a fresh, bounded snapshot with capabilities only
 +    // once the user drops the files. In-page drags keep their original data.
 +    if (m_drag_data_store && !m_source_node) {
-+        for (size_t index = m_drag_data_store->size(); index > 0; --index) {
-+            auto const& item = m_drag_data_store->item_list()[index - 1];
-+            if (item.kind == HTML::DragDataStoreItem::Kind::File
-+                && (!files.is_empty() || (item.drop_ticket.has_value() && item.drop_ticket->is_empty())))
-+                m_drag_data_store->remove_item_at(index - 1);
-+        }
++        m_drag_data_store->retire_native_drop_files(!files.is_empty());
 +        append_drag_files(*m_drag_data_store, files);
 +    }
      return handle_drag_end(relevant_global_object, Cancelled::No, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
  }
  
 diff --git a/Libraries/LibWeb/Page/DragAndDropEventHandler.h b/Libraries/LibWeb/Page/DragAndDropEventHandler.h
-index a834ad92ed7..a208da65945 100644
+index 9d622e51d9048c4fc6f766ea2ca61fa67136ce08..58ca1810aae9ea99f10ad66bbdf0f86220ba50a1 100644
 --- a/Libraries/LibWeb/Page/DragAndDropEventHandler.h
 +++ b/Libraries/LibWeb/Page/DragAndDropEventHandler.h
 @@ -31,7 +31,7 @@ public:
@@ -3258,10 +3540,10 @@ index a834ad92ed7..a208da65945 100644
      void reset();
  
 diff --git a/Libraries/LibWeb/Page/EventHandler.cpp b/Libraries/LibWeb/Page/EventHandler.cpp
-index c5ed7006380..85e2d66a607 100644
+index 8968c65d3c0e7abec2e504941b1e0dd5dfad5fee..16579ad9ecd2a7e12185a93c973f8108334797cb 100644
 --- a/Libraries/LibWeb/Page/EventHandler.cpp
 +++ b/Libraries/LibWeb/Page/EventHandler.cpp
-@@ -2540,7 +2540,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
+@@ -2626,7 +2626,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
      case DragEvent::Type::DragEnd:
          return m_drag_and_drop_event_handler->handle_drag_leave(HTML::relevant_global_object(document), screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
      case DragEvent::Type::Drop:
@@ -3271,11 +3553,11 @@ index c5ed7006380..85e2d66a607 100644
  
      VERIFY_NOT_REACHED();
 diff --git a/Libraries/LibWeb/Page/Page.h b/Libraries/LibWeb/Page/Page.h
-index a9bc5371907..57ef64366fa 100644
+index c482eb857bd350ce5d08761df284f1028a928fa7..efdc7a2f24a6f823a20364b27a21708f382bf25d 100644
 --- a/Libraries/LibWeb/Page/Page.h
 +++ b/Libraries/LibWeb/Page/Page.h
-@@ -916,6 +916,12 @@ public:
-     virtual bool page_did_is_known_hsts_host(String const&) { return false; }
+@@ -1012,6 +1012,12 @@ public:
+     virtual void page_did_request_clear_storage_for_testing(StorageAPI::StorageEndpointType, HTML::EnvironmentSettingsObject const&) { }
      virtual u64 page_did_request_storage_usage([[maybe_unused]] Web::HTML::EnvironmentId const& environment_id) { return {}; }
  
 +    struct OriginPrivateFileAccessReply {
@@ -3288,7 +3570,7 @@ index a9bc5371907..57ef64366fa 100644
      virtual void page_did_remove_blob_url_entries(HTML::EnvironmentSettingsObject const&, [[maybe_unused]] Vector<Utf16String> const& urls) { }
      virtual void page_did_retain_blob_url_token([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] URL::BlobURLEntry::Token token) { }
 diff --git a/Libraries/LibWeb/StorageAPI/StorageManager.cpp b/Libraries/LibWeb/StorageAPI/StorageManager.cpp
-index f49393af721..27a0daef051 100644
+index f49393af721c372209ad4641691764102b28e2a0..27a0daef051e195e2b8ba84173952391019e2a06 100644
 --- a/Libraries/LibWeb/StorageAPI/StorageManager.cpp
 +++ b/Libraries/LibWeb/StorageAPI/StorageManager.cpp
 @@ -6,12 +6,18 @@
@@ -3369,15 +3651,15 @@ index f49393af721..27a0daef051 100644
  
  }
 diff --git a/Libraries/LibWeb/StorageAPI/StorageManager.idl b/Libraries/LibWeb/StorageAPI/StorageManager.idl
-index 54bca5897e5..76fca18671d 100644
+index ee1e3054a5e42d2f4216979217f30d65e63b35bc..62e56c2769ff72473900220aef40a27f873f8338 100644
 --- a/Libraries/LibWeb/StorageAPI/StorageManager.idl
 +++ b/Libraries/LibWeb/StorageAPI/StorageManager.idl
 @@ -2,10 +2,10 @@
  [SecureContext, Exposed=(Window,Worker), ImplementedIn=Rust]
  interface StorageManager {
-     [FIXME] Promise<boolean> persisted();
+     Promise<boolean> persisted();
 +    Promise<FileSystemDirectoryHandle> getDirectory();
-     [FIXME, Exposed=Window] Promise<boolean> persist();
+     [Exposed=Window] Promise<boolean> persist();
  
 -    // FIXME: This should also be exposed to Workers
 -    [Exposed=Window] Promise<StorageEstimate> estimate();
@@ -3387,7 +3669,7 @@ index 54bca5897e5..76fca18671d 100644
  // https://storage.spec.whatwg.org/#dictdef-storageestimate
 diff --git a/Libraries/LibWeb/Streams/FileSystemWritableFileStream.h b/Libraries/LibWeb/Streams/FileSystemWritableFileStream.h
 new file mode 100644
-index 00000000000..e5a00ce210c
+index 0000000000000000000000000000000000000000..e5a00ce210c672945b0fe95a5ad1215c14ce2037
 --- /dev/null
 +++ b/Libraries/LibWeb/Streams/FileSystemWritableFileStream.h
 @@ -0,0 +1,16 @@
@@ -3409,7 +3691,7 @@ index 00000000000..e5a00ce210c
 +}
 diff --git a/Libraries/LibWeb/Streams/FileSystemWritableFileStream.idl b/Libraries/LibWeb/Streams/FileSystemWritableFileStream.idl
 new file mode 100644
-index 00000000000..4112c85e40d
+index 0000000000000000000000000000000000000000..4112c85e40d83a58b3379c5a8da9cfb3dea29609
 --- /dev/null
 +++ b/Libraries/LibWeb/Streams/FileSystemWritableFileStream.idl
 @@ -0,0 +1,6 @@
@@ -3420,7 +3702,7 @@ index 00000000000..4112c85e40d
 +    Promise<undefined> truncate([EnforceRange] unsigned long long size);
 +};
 diff --git a/Libraries/LibWeb/idl_files.cmake b/Libraries/LibWeb/idl_files.cmake
-index c466d9fde06..cd6e69ace4d 100644
+index 2ffbf7d3d3123501a679ffaf860df2b9a75abd79..1d0918606972fb2277cc3c773c6ca499e71502cd 100644
 --- a/Libraries/LibWeb/idl_files.cmake
 +++ b/Libraries/LibWeb/idl_files.cmake
 @@ -160,6 +160,12 @@ libweb_js_bindings(Encoding/TextEncoderCommon)
@@ -3437,7 +3719,7 @@ index c466d9fde06..cd6e69ace4d 100644
  libweb_js_bindings(EventTiming/PerformanceEventTiming)
  libweb_js_bindings(Fetch/Body)
 diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.cpp b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
-index 938f2f1f5e4..95468420c6e 100644
+index 938f2f1f5e4d392bc03915e52c4d41391a3cedd8..95468420c6e5730c309da22c1eb95bc5180e7477 100644
 --- a/Libraries/LibWebCommon/HTML/SelectedFile.cpp
 +++ b/Libraries/LibWebCommon/HTML/SelectedFile.cpp
 @@ -37,6 +37,8 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const&
@@ -3491,7 +3773,7 @@ index 938f2f1f5e4..95468420c6e 100644
 +    return selected;
  }
 diff --git a/Libraries/LibWebCommon/HTML/SelectedFile.h b/Libraries/LibWebCommon/HTML/SelectedFile.h
-index b826560086e..5a96d312c7b 100644
+index b826560086ea979068fc6f7fdb990762349db70d..5a96d312c7be128a65a089160aa9a103ce6b8876 100644
 --- a/Libraries/LibWebCommon/HTML/SelectedFile.h
 +++ b/Libraries/LibWebCommon/HTML/SelectedFile.h
 @@ -7,6 +7,8 @@
@@ -3525,7 +3807,7 @@ index b826560086e..5a96d312c7b 100644
  
  }
 diff --git a/Libraries/LibWebView/StorageJar.cpp b/Libraries/LibWebView/StorageJar.cpp
-index 02a30a10edb..d1fa86f4f91 100644
+index 02a30a10edbc1ff7636267d4a01b28669cc38bbf..d1fa86f4f91296a3983f50d6699eafe88ca3f936 100644
 --- a/Libraries/LibWebView/StorageJar.cpp
 +++ b/Libraries/LibWebView/StorageJar.cpp
 @@ -5,7 +5,9 @@
@@ -3566,7 +3848,7 @@ index 02a30a10edb..d1fa86f4f91 100644
  
  u64 StorageJar::bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key)
 diff --git a/Libraries/LibWebView/StorageJar.h b/Libraries/LibWebView/StorageJar.h
-index 6c3feb7962f..3efeea49f2b 100644
+index 6c3feb7962f73ca97c913c2d828e5589fe4b2e1e..3efeea49f2b925cf6243013b93da799ae017f73d 100644
 --- a/Libraries/LibWebView/StorageJar.h
 +++ b/Libraries/LibWebView/StorageJar.h
 @@ -88,6 +88,8 @@ public:
@@ -3579,7 +3861,7 @@ index 6c3feb7962f..3efeea49f2b 100644
      u64 bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
      Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 diff --git a/Libraries/LibWebView/WebWorkerClient.cpp b/Libraries/LibWebView/WebWorkerClient.cpp
-index 8010d3e9e3d..8d488b6217a 100644
+index 142f4db6bbd3350805ed68ccb6c985dbacfc24eb..dcf50ebbfa41cb3aedd7125ba12ef5ddc9e2b319 100644
 --- a/Libraries/LibWebView/WebWorkerClient.cpp
 +++ b/Libraries/LibWebView/WebWorkerClient.cpp
 @@ -4,6 +4,8 @@
@@ -3664,7 +3946,7 @@ index 8010d3e9e3d..8d488b6217a 100644
  }
  
 diff --git a/Libraries/LibWebView/WebWorkerClient.h b/Libraries/LibWebView/WebWorkerClient.h
-index ab736f96d3e..b3ee4500d79 100644
+index 621ffe9dbabb1c43d2f4ef65d56064b2224d854c..88b060c6b8901520ebb7e4ed97f56884585ad2c1 100644
 --- a/Libraries/LibWebView/WebWorkerClient.h
 +++ b/Libraries/LibWebView/WebWorkerClient.h
 @@ -45,6 +45,13 @@ public:
@@ -3681,7 +3963,7 @@ index ab736f96d3e..b3ee4500d79 100644
      // The process the worker's thread runs in.
      u64 child_id() const { return m_host_child_id; }
  
-@@ -85,6 +92,9 @@ private:
+@@ -84,6 +91,9 @@ private:
  
      virtual void die() override;
  
@@ -3692,7 +3974,7 @@ index ab736f96d3e..b3ee4500d79 100644
      WeakPtr<BrowsingSession> m_session;
      RequestServerSiteBindings m_request_server_site_bindings;
 diff --git a/Meta/Generators/libweb_bindings/extended_attributes.py b/Meta/Generators/libweb_bindings/extended_attributes.py
-index 5de252ddbf9..62926d0531c 100644
+index 5de252ddbf9e984b5fc56dafa9242c212ae5d22d..62926d0531cabf6aac94f214a193581cc605ca61 100644
 --- a/Meta/Generators/libweb_bindings/extended_attributes.py
 +++ b/Meta/Generators/libweb_bindings/extended_attributes.py
 @@ -27,6 +27,13 @@ def wrap_with_extended_attribute_exposure_checks(
@@ -3710,10 +3992,10 @@ index 5de252ddbf9..62926d0531c 100644
          # Only the named engine has this member, so it exists only while the navigator claims to be that engine.
          includes.add("LibWeb/Loader/ResourceLoader.h")
 diff --git a/Meta/Generators/libweb_bindings/interface_declaration.py b/Meta/Generators/libweb_bindings/interface_declaration.py
-index 7e5f3d64230..f04e52b4614 100644
+index e0e80fa790d4b0a57d73f0af615e5639fbd014e8..edb6658dd63c195a7cc450021ec17389dbd45d8e 100644
 --- a/Meta/Generators/libweb_bindings/interface_declaration.py
 +++ b/Meta/Generators/libweb_bindings/interface_declaration.py
-@@ -186,6 +186,9 @@ private:
+@@ -190,6 +190,9 @@ private:
          out.write("    JS_DECLARE_NATIVE_FUNCTION(keys);\n")
          out.write("    JS_DECLARE_NATIVE_FUNCTION(values);\n")
      if interface.async_iterable is not None:
@@ -3724,7 +4006,7 @@ index 7e5f3d64230..f04e52b4614 100644
      out.write(
          """};
 diff --git a/Meta/Generators/libweb_bindings/iterables.py b/Meta/Generators/libweb_bindings/iterables.py
-index 405fa78a90d..e502b559d22 100644
+index 405fa78a90d34486fbc67408e9f8146fee835028..e502b559d22f42b542e9acb1773f08f3214200b4 100644
 --- a/Meta/Generators/libweb_bindings/iterables.py
 +++ b/Meta/Generators/libweb_bindings/iterables.py
 @@ -91,9 +91,18 @@ def define_the_async_iterable_declaration(
@@ -3820,7 +4102,7 @@ index 405fa78a90d..e502b559d22 100644
  
  def write_async_iterator_prototype_implementation(
 diff --git a/Meta/Generators/libweb_bindings/rust_structured_serialize.py b/Meta/Generators/libweb_bindings/rust_structured_serialize.py
-index 4485afc62f5..7a17a91c260 100644
+index e66ac403a57a8c151c6b7886d828e211145556a5..b1808dfb7a9e5be4d3a838589f50f5d5e9bae611 100644
 --- a/Meta/Generators/libweb_bindings/rust_structured_serialize.py
 +++ b/Meta/Generators/libweb_bindings/rust_structured_serialize.py
 @@ -24,6 +24,8 @@ STORAGE_IDENTIFIERS = (
@@ -3832,7 +4114,7 @@ index 4485afc62f5..7a17a91c260 100644
      "ImageBitmap",
      "ImageData",
      "Module",
-@@ -32,6 +34,7 @@ STORAGE_IDENTIFIERS = (
+@@ -35,6 +37,7 @@ IPC_ONLY_INTERFACES = ("Memory", "RTCEncodedAudioFrame")
  
  # The serializable interfaces implemented in C++ whose steps run in Rust.
  CPP_INTERFACES_WITH_RUST_STEPS = ("DOMException", "QuotaExceededError", "RTCEncodedAudioFrame")
@@ -3840,7 +4122,7 @@ index 4485afc62f5..7a17a91c260 100644
  
  
  def write_rust_serializable_dispatch(out: TextIO, interfaces: List[Interface], values: Dict[str, int]) -> None:
-@@ -50,7 +53,7 @@ pub(crate) mod serializable_objects {
+@@ -53,7 +56,7 @@ pub(crate) mod serializable_objects {
      use crate::html::structured_serialize::serializable::{SerializableRegistryEntry, SerializableSteps};
  
      const CPP_INTERFACES: &[u16] = &["""
@@ -3849,7 +4131,7 @@ index 4485afc62f5..7a17a91c260 100644
          + """];
  
      pub(crate) fn rust_interface_name(object: Gc<Object>) -> Option<u16> {
-@@ -133,6 +136,8 @@ pub(crate) mod serializable_objects {
+@@ -137,6 +140,8 @@ pub(crate) mod serializable_objects {
      )
      for name in CPP_INTERFACES_WITH_RUST_STEPS:
          out.write(f"            {values[name]} => SerializableSteps::{name},\n")
@@ -3859,7 +4141,7 @@ index 4485afc62f5..7a17a91c260 100644
          out.write(f"            {values[interface.name]} => SerializableSteps::Rust,\n")
      out.write(
 diff --git a/Services/WebContent/PageClient.h b/Services/WebContent/PageClient.h
-index 99d4e7036ea..5193dc1f044 100644
+index 2a0a8a72515de99be922acd7f6c8b41f0e36a79d..bda18f1cc0f8bb8d069efb8601e6dd1945f335c6 100644
 --- a/Services/WebContent/PageClient.h
 +++ b/Services/WebContent/PageClient.h
 @@ -55,6 +55,8 @@ public:
@@ -3872,7 +4154,7 @@ index 99d4e7036ea..5193dc1f044 100644
      static void set_is_headless(bool);
  
 diff --git a/Services/WebContent/WebWorkerClient.ipc b/Services/WebContent/WebWorkerClient.ipc
-index 9247a1785a7..f5165af4780 100644
+index 082fe3210574b83f9bf6e2725ae557a5d48219e5..b1593abe54421b3151dabe446a5188e74db7f7a9 100644
 --- a/Services/WebContent/WebWorkerClient.ipc
 +++ b/Services/WebContent/WebWorkerClient.ipc
 @@ -1,3 +1,5 @@
@@ -3881,17 +4163,17 @@ index 9247a1785a7..f5165af4780 100644
  #include <LibHTTP/Cookie/Cookie.h>
  #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
  #include <LibIPC/File.h>
-@@ -29,4 +31,5 @@ endpoint WebWorkerClient {
+@@ -28,4 +30,5 @@ endpoint WebWorkerClient {
      did_release_image_decoder() =|
      did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message) =|
      register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) =|
 +    request_origin_private_file_access(Web::HTML::EnvironmentId environment_id, JsonValue metadata, ByteBuffer bytes) => (JsonValue metadata, ByteBuffer bytes)
  }
 diff --git a/Services/WebContent/Worker/PageHost.cpp b/Services/WebContent/Worker/PageHost.cpp
-index 1270c595c51..a4d154ef1f3 100644
+index c6df9554d0f4d7aa38b906d07b82fad22b94d070..db541b1d30768eb540e5792bded07af3d7e39061 100644
 --- a/Services/WebContent/Worker/PageHost.cpp
 +++ b/Services/WebContent/Worker/PageHost.cpp
-@@ -148,6 +148,16 @@ void PageHost::request_file(Web::FileRequest request)
+@@ -140,6 +140,16 @@ void PageHost::request_file(Web::FileRequest request)
      m_client.request_file(move(request));
  }
  
@@ -3909,13 +4191,13 @@ index 1270c595c51..a4d154ef1f3 100644
  {
      auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidAddBlobUrlEntry>(environment.id, url, entry);
 diff --git a/Services/WebContent/Worker/PageHost.h b/Services/WebContent/Worker/PageHost.h
-index 213ad2b6f18..82abc0bc8da 100644
+index a9b3bfa564dd1fe0f668064fda808af66d8c43ce..504dedea76b473429b87a6814415fb7c6b64c1d5 100644
 --- a/Services/WebContent/Worker/PageHost.h
 +++ b/Services/WebContent/Worker/PageHost.h
-@@ -42,6 +42,7 @@ public:
+@@ -41,6 +41,7 @@ public:
+     virtual size_t screen_count() const override { return 1; }
      virtual HTTP::Cookie::VersionedCookie page_did_request_cookie(Optional<Web::HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::Source) override;
      virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(URL::Origin const& top_level_origin) override;
-     virtual bool page_did_is_known_hsts_host(String const&) override;
 +    virtual Optional<OriginPrivateFileAccessReply> request_origin_private_file_access(Web::HTML::EnvironmentId const&, JsonValue, ByteBuffer) override;
      virtual void page_did_report_worker_exception(Utf16String const& message, Utf16String const& filename, u32 lineno, u32 colno) override;
      virtual void page_did_report_violation_of_remote_client(u64 policy_index, String effective_directive, URL::URL resource) override;
