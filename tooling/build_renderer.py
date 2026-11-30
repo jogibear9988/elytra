@@ -141,7 +141,8 @@ def main():
         "-DCMAKE_BUILD_TYPE=Release",
         f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",
         f"-DCMAKE_PROJECT_ladybird_INCLUDE={ROOT}/firefly/renderer/Inject.cmake",
-        f"-DFIREFLY_SOURCE_DIR={ROOT}",
+        # CMake embeds the patch glob path verbatim in VerifyGlobs.cmake.
+        f"-DFIREFLY_SOURCE_DIR={ROOT.as_posix()}",
         "-DFIREFLY_CHECK_LADYBIRD_PATCH_STACK=ON",
         f"-DLADYBIRD_CACHE_DIR={ROOT}/build/renderer-cache",
         "-DBUILD_TESTING=OFF",

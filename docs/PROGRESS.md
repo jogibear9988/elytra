@@ -17622,6 +17622,20 @@ and permission checks still pass. Documentation generation and link
 validation passed. The remaining platform and drag-and-drop work is
 listed in the API reference.
 
+## Restore Windows renderer builds after patch-stack configuration
+
+Windows runner 45887310256 configured the renderer successfully and then
+failed before compiling the first native probe. CMake copied the Windows
+checkout path from the configure arguments directly into its generated
+`VerifyGlobs.cmake` script, where a backslash was parsed as an invalid
+escape. Pass the Firefly source directory in slash-separated form at the
+Python-to-CMake boundary so the generated patch-stack glob stays valid.
+
+A local CMake/Ninja fixture reproduced the generated-script failure with
+a Windows-style path and passed with the normalized path, including a
+space in the checkout name. The Python style and syntax checks passed.
+Native Windows runtime and packaging acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
