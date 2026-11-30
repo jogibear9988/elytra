@@ -2,6 +2,7 @@
 # artifacts when the owned source composition changes: changing RUSTC_WRAPPER alone does not make
 # Cargo rebuild an already fresh dependency.
 include("${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake")
+include("${FIREFLY_SOURCE_DIR}/mite/cmake/RustNoJit.cmake")
 if(NOT FIREFLY_RUST_ORIGIN_FINGERPRINT MATCHES "^[0-9a-f]+$")
     message(FATAL_ERROR "Missing owned Rust origin build fingerprint")
 endif()

@@ -18742,6 +18742,19 @@ the candidate's Release compiler commands. Linked verification of
 picker selection, save and writable streams still depends on the
 Release build.
 
+## Build the November 30 LibJS pin with JIT disabled
+
+The Release build stopped on an upstream call-cache helper defined
+unconditionally and called only in JIT builds. The standalone Mite and
+Firefly CMake builds keep dead-code diagnostics visible as warnings when
+JIT is disabled. Other Rust warnings remain fatal. The Ladybird sources
+and the existing JIT setting are untouched.
+
+Rust 1.98 confirmed the warning and error behavior with two small
+compiler fixtures. Firefly's Release graph regenerated with the option
+and resumed the build in the existing staging directory. Full Release
+linking and runtime acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
