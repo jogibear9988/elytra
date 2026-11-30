@@ -19042,6 +19042,31 @@ The style job now installs only its pinned rustfmt in the runner's
 temporary directory and invokes the formatter directly. This keeps
 the workspace's Rust configuration for development and builds.
 
+## Keep the existing private filesystem and its worker transport
+
+The Ladybird refresh draft at `ea45efe37` now returns Firefly's
+existing origin-private bucket from the upstream Rust StorageManager.
+It uses the same browser-side storage key and profile routing, so
+old files require no conversion. Dedicated and shared workers use
+the same provider. A stock worker falls through to upstream storage
+only when its host explicitly reports that the Firefly provider is
+absent. A rejected or disconnected request does not open a second
+bucket. The Rust synchronous handle retains the browser-owned lease
+and uses the existing bounded worker IPC on POSIX and Windows.
+
+Binding-aware LibWeb type checking and focused C++ syntax checks
+passed, including StorageManager and the synchronous handle bridge.
+Both patches apply in order to the draft tree. A separate staged
+integration checkout is building against the newer upstream pin.
+
+The profile restart fixture now checks both sides of the browser
+boundary. A worker opens the previously stored file by name and
+compares it with the handle cloned from the window. It reads and
+appends through a sync access handle, and the window verifies the
+committed bytes. That test passed between two launches of the
+existing macOS Release renderer. Verification across the two
+Ladybird versions still needs the refreshed renderer binary.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

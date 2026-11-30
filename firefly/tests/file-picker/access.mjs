@@ -736,6 +736,32 @@ try {
 }
 </script>`;
 
+const reopenedProfileWorker = `
+self.onmessage = async ({ data: cloned }) => {
+  try {
+    const directory = await navigator.storage.getDirectory();
+    const file = await directory.getFileHandle('private.txt');
+    if (!await file.isSameEntry(cloned)) throw Error('worker and window did not resolve the same entry');
+    const sync = await file.createSyncAccessHandle();
+    try {
+      const expected = 'private contents after restart';
+      const buffer = new Uint8Array(expected.length);
+      if (sync.read(buffer) !== buffer.length || new TextDecoder().decode(buffer) !== expected) {
+        throw Error('the worker did not read the previous profile bytes');
+      }
+      const suffix = new TextEncoder().encode(' from worker');
+      if (sync.write(suffix) !== suffix.length) throw Error('the worker did not write the suffix');
+      sync.flush();
+    } finally {
+      sync.close();
+    }
+    postMessage({ ok: true });
+  } catch (error) {
+    postMessage({ error: error.name + ': ' + error.message });
+  }
+};
+`;
+
 // IndexedDB on this Ladybird pin lives in the renderer. The profile on
 // disk carries the origin-private files across application launches.
 const reopenedProfile = `<!doctype html><title>CHECKING</title><script type="module">
@@ -750,6 +776,21 @@ try {
   await writer.close();
   if (await (await handle.getFile()).text() !== 'private contents after restart') {
     throw Error('reopened file did not accept a write');
+  }
+  const worker = new Worker('/reopen-profile-worker.js', { type: 'module' });
+  try {
+    const result = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onmessageerror = () => reject(Error('the worker could not decode the restored file handle'));
+      worker.onerror = (event) => reject(Error(event.message || 'restart worker failed'));
+      worker.postMessage(handle);
+    });
+    if (!result.ok) throw Error(result.error);
+  } finally {
+    worker.terminate();
+  }
+  if (await (await handle.getFile()).text() !== 'private contents after restart from worker') {
+    throw Error('the window did not see the worker write');
   }
   document.title = 'PASS_REOPENED_PROFILE';
 } catch (error) {
@@ -958,6 +999,11 @@ const server = createServer((request, response) => {
   if (request.url === '/worker.js' || request.url === '/clone-worker.js') {
     response.setHeader('content-type', 'text/javascript');
     response.end(request.url === '/worker.js' ? workerSource : cloneWorker);
+    return;
+  }
+  if (request.url === '/reopen-profile-worker.js') {
+    response.setHeader('content-type', 'text/javascript');
+    response.end(reopenedProfileWorker);
     return;
   }
   if (request.url === '/reopen-profile') {
