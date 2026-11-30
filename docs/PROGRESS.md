@@ -19551,6 +19551,21 @@ each installed archive. This exercised release staging and metadata
 without rebuilding or launching a desktop app. Full hosted package
 acceptance remains pending.
 
+## Verify the extracted Firefly framework archive
+
+The macOS release gate now extracts the Firefly ZIP alongside the other
+product archives. It verifies the extracted bundle signature and embedded
+LibJS revision, then runs the hello-world smoke through the extracted
+Launcher. This moves the staged Launcher smoke to the final archives
+without adding a desktop launch. The expanded Firefly copy is removed
+before extracting either sample.
+
+The release policy fixtures passed. A macOS fixture with real signed
+Mach-O executables, ditto archives and an isolated extraction exercised
+the framework signature, CLI revision, Launcher argument and cleanup
+checks without opening a window. End-to-end acceptance with the real
+Firefly bundle remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

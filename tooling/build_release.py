@@ -53,6 +53,15 @@ def verify_extracted_macos_apps(archives, revision):
         mite = relocation / "archive-mite/bin/mite"
         verify_libjs_revision(mite, revision, cwd=relocation)
 
+        run("ditto", "-x", "-k", archives["firefly"], relocation)
+        framework = relocation / "archive-firefly/Firefly.app"
+        run("codesign", "--verify", "--deep", "--strict", framework)
+        verify_libjs_revision(
+            framework / "Contents/MacOS/firefly", revision, firefly=True, cwd=relocation
+        )
+        run(framework / "Contents/MacOS/Launcher", "--smoke", cwd=relocation, timeout=40)
+        shutil.rmtree(framework.parent)
+
         run("ditto", "-x", "-k", archives["web-component-designer"], relocation)
         designer = relocation / "archive-web-component-designer/Web Component Designer.app"
         run("codesign", "--verify", "--deep", "--strict", designer)
@@ -432,7 +441,6 @@ def package_release(args, version_tag, build, work):
         "--app",
         stage / "Firefly.app/Contents/Resources/app",
     )
-    run(stage / "Firefly.app/Contents/MacOS/Launcher", "--smoke", timeout=40)
     # Separate runtime/framework/sample archives; all include relevant notices.
     destination = work / "release-assets"
     destination.mkdir()
