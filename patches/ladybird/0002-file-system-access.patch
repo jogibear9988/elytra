@@ -5132,14 +5132,15 @@ index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d6
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..1e4080f8200dae88bf5159fe87fe4e17c4351546
+index 0000000000000000000000000000000000000000..73fead11f156a09f8372a8017e826d240dd761cf
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,351 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
 +
++#include <AK/Variant.h>
 +#include <LibCore/EventLoop.h>
 +#include <LibGC/Function.h>
 +#include <LibGC/Heap.h>
@@ -5218,7 +5219,8 @@ index 0000000000000000000000000000000000000000..1e4080f8200dae88bf5159fe87fe4e17
 +
 +    JS::ThrowCompletionOr<JS::Value> write_chunk(JS::VM&);
 +    void discard(JS::Realm&);
-+    void write_bytes(GC::Root<WebIDL::Promise>, ByteBuffer, size_t written);
++    using WriteData = Variant<ByteBuffer, GC::Root<FileAPI::Blob>>;
++    void write_bytes(GC::Root<WebIDL::Promise>, WriteData, size_t written);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
 +    GC::Weak<HTML::EnvironmentSettingsObject> m_weak_environment;
@@ -5248,38 +5250,43 @@ index 0000000000000000000000000000000000000000..1e4080f8200dae88bf5159fe87fe4e17
 +    return promise;
 +}
 +
-+void WriteSession::write_bytes(
-+    GC::Root<WebIDL::Promise> promise, ByteBuffer contents, size_t written)
++void WriteSession::write_bytes(GC::Root<WebIDL::Promise> promise, WriteData contents, size_t written)
 +{
-+    if (written == contents.size() && !contents.is_empty()) {
-+        WebIDL::resolve_promise(*promise);
-+        return;
-+    }
-+
-+    auto count = min(contents.size() - written, size_t { 256 * 1024 });
-+    JsonObject options;
-+    options.set("operation"sv, "write"sv);
-+    options.set("token"sv, m_token);
-+    options.set("offset"sv, m_position);
-+    // The provider copies this view before the callback takes ownership of the backing buffer.
-+    auto bytes = ByteBuffer::copy(contents.bytes().slice(written, count));
++    auto contents_view = contents.visit(
++        [](ByteBuffer const& bytes) -> ReadonlyBytes { return bytes.bytes(); },
++        [](GC::Root<FileAPI::Blob> const& blob) { return blob->raw_bytes(); });
++    auto count = min(contents_view.size() - written, size_t { 256 * 1024 });
++    auto complete = written + count == contents_view.size();
++    // The IPC request owns only this chunk. A rooted Blob retains its immutable backing.
++    auto bytes = ByteBuffer::copy(contents_view.slice(written, count));
 +    if (bytes.is_error()) {
 +        discard(WebIDL::promise_realm(*promise));
 +        reject(*promise, "QuotaExceededError"sv);
 +        return;
 +    }
++
++    JsonObject options;
++    options.set("operation"sv, "write"sv);
++    options.set("token"sv, m_token);
++    options.set("offset"sv, m_position);
 +    request(
 +        *m_environment, move(options),
 +        [session = GC::Root { *this }, promise = move(promise), contents = move(contents), written,
-+            count](JsonObject result, ByteBuffer) mutable {
++            count, complete](JsonObject result, ByteBuffer) mutable {
 +            if (reject_if_failed(*promise, result))
 +                return;
 +
 +            session->m_position += count;
-+            if (contents.is_empty())
++            if (complete) {
 +                WebIDL::resolve_promise(*promise);
-+            else
-+                session->write_bytes(move(promise), move(contents), written + count);
++                return;
++            }
++
++            // Worker requests can complete synchronously. A long write should yield between chunks.
++            Core::deferred_invoke([session = move(session), promise = move(promise),
++                                     contents = move(contents), next = written + count]() mutable {
++                session->write_bytes(move(promise), move(contents), next);
++            });
 +        },
 +        bytes.value().bytes());
 +}
@@ -5371,16 +5378,20 @@ index 0000000000000000000000000000000000000000..1e4080f8200dae88bf5159fe87fe4e17
 +        }
 +    }
 +
-+    auto bytes = [](JS::VM& vm, JS::Value data, GC::Ptr<FileAPI::Blob> blob,
-+                     bool buffer) -> JS::ThrowCompletionOr<ErrorOr<ByteBuffer>> {
-+        if (blob)
-+            return ByteBuffer::copy(blob->raw_bytes());
++    if (blob) {
++        if (m_position > NumericLimits<u64>::max() - blob->size())
++            return vm.throw_completion<JS::TypeError>("Invalid file offset"_utf16);
++        write_bytes(GC::Root { promise }, GC::Root { *blob }, 0);
++        return promise->promise();
++    }
++
++    auto bytes = [](JS::VM& vm, JS::Value data, bool buffer) -> JS::ThrowCompletionOr<ErrorOr<ByteBuffer>> {
 +        if (buffer)
 +            return WebIDL::get_buffer_source_copy(data.as_object());
 +
 +        auto input = TRY(data.to_utf16_string(vm)).to_well_formed_utf8();
 +        return ByteBuffer::copy(input.bytes());
-+    }(vm, data, blob, is_buffer(data));
++    }(vm, data, is_buffer(data));
 +    auto buffer = TRY(move(bytes));
 +    if (buffer.is_error()) {
 +        discard(realm);

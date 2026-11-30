@@ -104,6 +104,16 @@ try {
   check(await snapshot.slice(0, 4).text() === 'head' &&
     await snapshot.slice(offset).text() === 'worker copy', 'worker prepares an existing file in multiple steps');
   await directory.removeEntry(prepared.name);
+
+  const copy = await directory.getFileHandle('worker-copied-blob.txt', { create: true });
+  const copied = await copy.createWritable();
+  await copied.write(snapshot);
+  await copied.close();
+  const copySnapshot = await copy.getFile();
+  check(copySnapshot.size === snapshot.size && await copySnapshot.slice(offset).text() === 'worker copy',
+    'worker can write a file-backed Blob after its source is removed');
+  await directory.removeEntry(copy.name);
+
   globalThis.retainedAccess = await file.createSyncAccessHandle();
   postMessage({ ok: true });
 } catch (error) {
@@ -615,10 +625,11 @@ try {
     const large = await selectedDirectory.getFileHandle('prepare-large.txt', { create: true });
     const initial = await large.createWritable();
     await initial.write('original prefix');
-    await initial.truncate(17 * 1024 * 1024);
+    const originalSize = 17 * 1024 * 1024;
+    await initial.write({ type: 'write', position: originalSize - 3, data: 'end' });
     await initial.close();
     const original = await large.getFile();
-    check(original instanceof File && original.size === 17 * 1024 * 1024
+    check(original instanceof File && original.size === originalSize
       && original.name === 'prepare-large.txt' && original.type === 'text/plain',
       'large file snapshot reports the captured metadata');
     const copied = await large.createWritable({ keepExistingData: true });
@@ -630,7 +641,7 @@ try {
       'preparation preserves native originals larger than sixteen MiB');
     await selectedDirectory.removeEntry(large.name);
     check(await original.slice(0, 'original prefix'.length).text() === 'original prefix'
-      && (await original.slice(-8).bytes()).every(byte => byte === 0),
+      && await original.slice(-3).text() === 'end',
       'large file stays readable after the source is replaced and removed');
     const view = original.slice(0, original.size - 1);
     check(view.size === original.size - 1, 'a slice keeps the requested range');
@@ -645,6 +656,18 @@ try {
     check(!firstBytes.done && new TextDecoder().decode(firstBytes.value) === 'original prefix',
       'file-backed stream supports BYOB requests');
     await byob.cancel();
+
+    const mirror = await selectedDirectory.getFileHandle('snapshot-copy.txt', { create: true });
+    const mirrorWriter = await mirror.createWritable();
+    await mirrorWriter.write({ type: 'write', position: 2, data: original });
+    await mirrorWriter.close();
+    const mirrorSnapshot = await mirror.getFile();
+    check(mirrorSnapshot.size === originalSize + 2
+      && (await mirrorSnapshot.slice(0, 2).bytes()).every(byte => byte === 0)
+      && await mirrorSnapshot.slice(2, 2 + 'original prefix'.length).text() === 'original prefix'
+      && await mirrorSnapshot.slice(-3).text() === 'end',
+      'a positioned Blob write retains both ends of a large file-backed snapshot');
+    await selectedDirectory.removeEntry(mirror.name);
 
     const directory = await selectedDirectory.getDirectoryHandle('native-remove-directory', { create: true });
     const target = await directory.getFileHandle('remove.txt', { create: true });

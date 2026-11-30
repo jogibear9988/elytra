@@ -19480,6 +19480,21 @@ Linux and Windows acceptance remain pending.
 
 See [file-backed snapshots](architecture/0210-file-access-snapshots.md).
 
+## Write Blob data without copying the complete backing
+
+The writable stream retains a Blob while sending its bytes to the
+browser in chunks of at most 256 KiB. Worker callbacks yield between
+chunks. The positioned-write form and direct Blob writes use the same
+route. BufferSource inputs still capture their bytes when the sink
+starts the write.
+
+The revised LibWeb writable source passed C++ syntax checking and the
+ordered Ladybird patches apply cleanly. The browser fixture now copies
+a file-backed 17 MiB Blob after deleting its source and verifies both
+ends of the copy and the leading gap. The worker fixture checks a
+direct Blob write from a retained snapshot. Linked execution is
+pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
