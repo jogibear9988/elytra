@@ -16,20 +16,50 @@ function check(value, message) {
 const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 const file = 'gc-poll.txt';
-fs.writeFileSync(file, 'baseline');
+const staged = 'gc-poll-next.txt';
+
+function replaceWatchedFile(contents) {
+  // A poll sees the old or the complete new file, never the transient size from O_TRUNC.
+  fs.writeFileSync(staged, contents);
+  fs.renameSync(staged, file);
+}
+
 const deadline = setTimeout(() => {
   throw Error('Native stat watcher GC probe timed out');
 }, 4000);
 
 function install() {
   const marker = { alive: 'owned callback payload' };
+  let confirmMissing;
+  let confirmBaseline;
   let finish;
+  const missing = new Promise((resolve) => (confirmMissing = resolve));
+  const baseline = new Promise((resolve) => (confirmBaseline = resolve));
   const completed = new Promise((resolve) => (finish = resolve));
+  let changes = 0;
 
   const listener = (curr, prev) => {
     check(
-      marker.alive === 'owned callback payload' && curr.size === 14 && prev.size === 8,
-      'Actual native event retains callback closure and stats'
+      marker.alive === 'owned callback payload',
+      'Actual native event retains callback closure'
+    );
+    changes++;
+    if (changes === 1) {
+      check(curr.ino === 0 && prev.ino === 0, 'Initial poll observes the missing path');
+      confirmMissing();
+      return;
+    }
+    if (changes === 2) {
+      check(
+        curr.isFile() && curr.size === 8 && prev.ino === 0,
+        'Native poll confirms the baseline'
+      );
+      confirmBaseline();
+      return;
+    }
+    check(
+      changes === 3 && curr.size === 14 && prev.size === 8,
+      'Replacement delivers the complete current and previous stats'
     );
     fs.unwatchFile(file, listener);
     // The native callback is currently executing. Closing and collecting here
@@ -40,7 +70,13 @@ function install() {
   };
 
   const watcher = fs.watchFile(file, { interval: 20 }, listener);
-  return { callback: new WeakRef(listener), watcher: new WeakRef(watcher), completed };
+  return {
+    callback: new WeakRef(listener),
+    watcher: new WeakRef(watcher),
+    missing,
+    baseline,
+    completed
+  };
 }
 
 const installed = install();
@@ -56,8 +92,10 @@ function checkActive(phase) {
 }
 
 checkActive(installed);
-await turn();
-fs.writeFileSync(file, 'native-changed');
+await installed.missing;
+replaceWatchedFile('baseline');
+await installed.baseline;
+replaceWatchedFile('native-changed');
 await installed.completed;
 // Do not dereference between collections: an await frame may retain the result
 // of the preceding WeakRef inspection until that frame resumes. Observe once,

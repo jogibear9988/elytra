@@ -19657,6 +19657,24 @@ mutating either returned buffer leaves the other result and the
 source Blob intact. The linked renderer still needs to run the new
 materialization assertions.
 
+## Synchronize the native stat-watcher GC fixture with actual polls
+
+The macOS Release job for the `676a261e5` refresh failed the
+`mite-stat-watcher-gc` test before starting the renderer build. The
+fixture used timer delays to assume that the baseline had been
+observed, then rewrote the watched path with a truncate/write sequence.
+The fixture now waits for the real initial missing-path notification
+and then the real baseline notification. Both subsequent file
+versions arrive through atomic replacements. The callback still
+checks the precise current and previous stats and collects during
+reentrant unwatch.
+
+The updated fixture passed 16 runs on the macOS ARM64 embedded host
+with one libuv worker thread. A negative control forced a visible
+truncate interval and reproduced the old assertion. The ordinary
+stat-watcher differential, quota and lifetime cases also passed.
+Hosted Release acceptance of the corrected fixture remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
