@@ -599,6 +599,21 @@ try {
     check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
   }
 
+  if (new URL(location.href).searchParams.has('check-native-move')) {
+    const file = await selectedDirectory.getFileHandle('native-move-source.txt', { create: true });
+    const destination = await selectedDirectory.getDirectoryHandle('native-move-destination', { create: true });
+    const writer = await file.createWritable();
+    await writer.write('picked file contents');
+    await writer.close();
+    await file.move(destination);
+    check((await destination.resolve(file)).join('/') === 'native-move-source.txt', 'picked move updates location');
+    await file.move('native-renamed.txt');
+    const renamed = await destination.getFileHandle('native-renamed.txt');
+    check(file.name === renamed.name && await file.isSameEntry(renamed), 'picked move updates the live file handle');
+    check(await (await renamed.getFile()).text() === 'picked file contents', 'picked move preserves bytes');
+    await selectedDirectory.removeEntry(destination.name, { recursive: true });
+  }
+
   if (new URL(location.href).searchParams.has('check-private-move')) {
     const file = await privateRoot.getFileHandle('move-source.txt', { create: true });
     const destination = await privateRoot.getDirectoryHandle('move-destination', { create: true });
@@ -1155,7 +1170,10 @@ try {
     window = new BrowserWindow({ width: 640, height: 400 });
     const directRemoval = process.env.ELYTRA_TEST_DIRECT_REMOVAL ? '&check-direct-removal' : '';
     const privateMove = process.env.ELYTRA_TEST_PRIVATE_MOVE ? '&check-private-move' : '';
-    await window.loadURL(`${base}/?clone-origin=${origin}${directRemoval}${privateMove}`);
+    const nativeMove = process.env.ELYTRA_TEST_NATIVE_MOVE ? '&check-native-move' : '';
+    await window.loadURL(
+      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}`
+    );
     let title;
     for (let i = 0; i < 1000; i++) {
       title = window.webContents.getTitle();

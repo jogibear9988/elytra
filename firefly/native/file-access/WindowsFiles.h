@@ -23,9 +23,9 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_metadata(
 
 ErrorOr<void> measure_bucket(Core::File const&, size_t depth, size_t& entries, u64& bytes);
 
-ErrorOr<void> move_private_entry(Core::File const& source_directory, StringView source_name,
+ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_name,
     Core::File const& destination_directory, StringView destination_name, FileAccessGrants::Kind,
-    size_t remaining_depth);
+    size_t remaining_depth, Core::File const* expected_source = nullptr);
 
 ErrorOr<void> lock_file(Core::File const&, bool exclusive);
 

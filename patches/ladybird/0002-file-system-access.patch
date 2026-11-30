@@ -861,7 +861,7 @@ index b95ce27b00f085c490e36c228d09139f816725a2..557201cb59100cb1457061256f693457
 +    );
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
-index 304339a02c676776bd41aef0933e2232593a583f..558521c33ad99a1449b418f274f70f4dfe79749e 100644
+index 304339a02c676776bd41aef0933e2232593a583f..03bd2851c55c5e717ed53768de30f2c4a98fc2a8 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 @@ -7,31 +7,50 @@
@@ -1148,7 +1148,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..558521c33ad99a1449b418f274f70f4d
 +        let result = create_promise(cx.vm(), self.realm);
 +        // SAFETY: The provider roots the handles and promise across IPC and copies the name here.
 +        unsafe {
-+            web_provider_move_private_entry(
++            web_provider_move_entry(
 +                native.as_ptr(),
 +                parent,
 +                ak::Span::new(name.unwrap_or_default().as_bytes()),
@@ -1196,7 +1196,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..558521c33ad99a1449b418f274f70f4d
 +            }
 +            // SAFETY: The provider borrows the live lease and roots the promise across IPC.
 +            unsafe {
-+                web_provider_remove_private_entry(
++                web_provider_remove_entry(
 +                    provider.as_ptr(),
 +                    options.recursive,
 +                    result.as_ptr().cast(),
@@ -1386,14 +1386,14 @@ index 304339a02c676776bd41aef0933e2232593a583f..558521c33ad99a1449b418f274f70f4d
 +        out: *mut c_void,
 +        copy: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
 +    );
-+    fn web_provider_move_private_entry(
++    fn web_provider_move_entry(
 +        handle: *mut c_void,
 +        destination: *mut c_void,
 +        name: ak::Span<'_, u8>,
 +        has_name: bool,
 +        promise: *mut c_void,
 +    );
-+    fn web_provider_remove_private_entry(
++    fn web_provider_remove_entry(
 +        handle: *mut c_void,
 +        recursive: bool,
 +        promise: *mut c_void,
@@ -3273,7 +3273,7 @@ index 0000000000000000000000000000000000000000..d9b2235fdc8cfae36870a7abd8bbee69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..79a4fcb7ce942cee79383f69ec83ce722fc7b9dc
+index 0000000000000000000000000000000000000000..34e190b5ad33aaf54e03ad740697a0921012c53c
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 @@ -0,0 +1,86 @@
@@ -3310,8 +3310,8 @@ index 0000000000000000000000000000000000000000..79a4fcb7ce942cee79383f69ec83ce72
 +    }
 +
 +    WebIDL::ExceptionOr<void> is_same_entry(FileSystemHandle&, GC::Ref<WebIDL::Promise>);
-+    void remove_private_entry(bool recursive, GC::Ref<WebIDL::Promise>);
-+    void move_private_entry(FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise>);
++    void remove_entry(bool recursive, GC::Ref<WebIDL::Promise>);
++    void move_entry(FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise>);
 +
 +    bool is_origin_private() const { return m_private_path.has_value(); }
 +
@@ -3450,10 +3450,10 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7fe326b896
+index 0000000000000000000000000000000000000000..e19c55727c2c14c99ee53bd9eed2ae4562d5033e
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,722 @@
+@@ -0,0 +1,731 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3485,8 +3485,8 @@ index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7f
 +using CopyReferenceBytes = void (*)(void*, ReadonlyBytes);
 +
 +extern "C" {
-+void web_provider_remove_private_entry(FileSystemHandle*, bool recursive, WebIDL::Promise*);
-+void web_provider_move_private_entry(FileSystemHandle*, FileSystemHandle*, ReadonlyBytes name, bool has_name,
++void web_provider_remove_entry(FileSystemHandle*, bool recursive, WebIDL::Promise*);
++void web_provider_move_entry(FileSystemHandle*, FileSystemHandle*, ReadonlyBytes name, bool has_name,
 +    WebIDL::Promise*);
 +void web_provider_file_system_name(FileSystemHandle const*, void*, CopyReferenceBytes);
 +bool web_native_file_system_serialize(FileSystemHandle const*, void*, CopyReferenceBytes);
@@ -3524,7 +3524,7 @@ index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7f
 +        WebIDL::reject_promise_with_exception(*promise, result.release_error());
 +}
 +
-+void web_provider_move_private_entry(FileSystemHandle* handle, FileSystemHandle* destination,
++void web_provider_move_entry(FileSystemHandle* handle, FileSystemHandle* destination,
 +    ReadonlyBytes name, bool has_name, WebIDL::Promise* promise)
 +{
 +    Optional<String> requested_name;
@@ -3536,7 +3536,7 @@ index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7f
 +        }
 +        requested_name = decoded.release_value();
 +    }
-+    handle->move_private_entry(destination, move(requested_name), *promise);
++    handle->move_entry(destination, move(requested_name), *promise);
 +}
 +
 +void web_provider_file_system_name(FileSystemHandle const* handle, void* output, CopyReferenceBytes copy)
@@ -3545,9 +3545,9 @@ index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7f
 +    copy(output, name.bytes());
 +}
 +
-+void web_provider_remove_private_entry(FileSystemHandle* handle, bool recursive, WebIDL::Promise* promise)
++void web_provider_remove_entry(FileSystemHandle* handle, bool recursive, WebIDL::Promise* promise)
 +{
-+    handle->remove_private_entry(recursive, *promise);
++    handle->remove_entry(recursive, *promise);
 +}
 +
 +bool web_native_file_system_serialize(FileSystemHandle const* handle, void* out, CopyReferenceBytes copy)
@@ -3964,40 +3964,49 @@ index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7f
 +    return {};
 +}
 +
-+void FileSystemHandle::move_private_entry(
++void FileSystemHandle::move_entry(
 +    FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise> promise)
 +{
-+    if (!is_origin_private()) {
++    bool origin_private = is_origin_private();
++    if (!origin_private && kind() != Bindings::FileSystemHandleKind::File) {
 +        reject(*promise, "NotSupportedError"sv);
 +        return;
 +    }
-+    if (destination && (!destination->is_origin_private() || &destination->environment() != &environment())) {
++    if (destination && (destination->is_origin_private() != origin_private
++            || &destination->environment() != &environment())) {
 +        reject(*promise, "InvalidModificationError"sv);
 +        return;
 +    }
 +
 +    JsonObject options;
-+    options.set("operation"sv, "movePrivateEntry"sv);
++    options.set("operation"sv, origin_private ? "movePrivateEntry"sv : "moveNativeFile"sv);
 +    if (name.has_value())
 +        options.set("name"sv, name.release_value());
-+    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](
++    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }, origin_private](
 +                                      JsonObject result, ByteBuffer) {
 +        if (reject_if_failed(*promise, result))
 +            return;
 +
 +        auto updated_name = result.get_string("name"sv);
 +        auto updated_path = result.get_array("privatePath"sv);
-+        if (!updated_name.has_value() || !updated_path.has_value()) {
++        if (!updated_name.has_value() || (origin_private && !updated_path.has_value())) {
 +            reject(*promise, "UnknownError"sv);
 +            return;
 +        }
++
 +        self->m_name = Utf16String::from_utf8(*updated_name);
-+        self->m_private_path = updated_path.release_value();
++        if (origin_private) {
++            self->m_private_path = updated_path.release_value();
++        } else if (auto native_reference = result.get_object("nativeReference"sv); native_reference.has_value()) {
++            self->m_native_reference = *native_reference;
++        } else {
++            self->m_native_reference.clear();
++        }
 +        WebIDL::resolve_promise(*promise);
 +    }, destination);
 +}
 +
-+void FileSystemHandle::remove_private_entry(bool recursive, GC::Ref<WebIDL::Promise> promise)
++void FileSystemHandle::remove_entry(bool recursive, GC::Ref<WebIDL::Promise> promise)
 +{
 +    JsonObject options;
 +    options.set("operation"sv, "removePrivateEntry"sv);

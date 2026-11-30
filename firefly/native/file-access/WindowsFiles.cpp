@@ -540,9 +540,9 @@ static ErrorOr<void> lock_private_subtree(Core::File const& directory, Core::Fil
     return {};
 }
 
-ErrorOr<void> move_private_entry(Core::File const& source_directory, StringView source_name,
+ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_name,
     Core::File const& destination_directory, StringView destination_name, Kind kind,
-    size_t remaining_depth)
+    size_t remaining_depth, Core::File const* expected_source)
 {
     if (kind == Kind::Directory) {
         auto source = TRY(open_relative(source_directory, source_name, kind, Access::Remove));
@@ -563,6 +563,8 @@ ErrorOr<void> move_private_entry(Core::File const& source_directory, StringView 
 
     auto source
         = TRY(open_relative(source_directory, source_name, Kind::File, Access::RemoveLocked));
+    if (expected_source && !TRY(is_same_entry(*source, *expected_source)))
+        return Error::from_errno(EAGAIN);
     TRY(lock_file(*source, true));
     ScopeGuard unlock_source = [&] { unlock_file(*source); };
 

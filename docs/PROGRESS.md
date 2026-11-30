@@ -19311,6 +19311,24 @@ passed Cargo Release checking with generated WebIDL bindings. Strict
 ordered patch application passed. A linked build and hidden runtime test of
 the fix are still required.
 
+## Move picker-granted files between authorized folders
+
+A picker-granted file can move to a directory with a write grant in
+the same document. Renaming needs a write grant on the containing
+directory. The provider verifies the source identity, locks both files
+when replacing a destination, and rebinds the moving capability to the
+destination. A serialized handle uses the authorized destination
+directory reference. Existing aliases receive no authority over later
+replacements in the new location. Picker-granted directory moves remain
+unsupported.
+
+The native macOS ARM64 session fixture passed with permission refusal,
+source and destination lock conflicts, move and rename, restored
+handles, write-after-move, and separation of the old source alias.
+The Rust bindings passed Cargo Release checking. C++ and JavaScript
+syntax checks passed. The candidate browser gate requires this move
+case, with platform runtime acceptance still pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

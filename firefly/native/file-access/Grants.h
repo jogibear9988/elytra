@@ -112,6 +112,9 @@ public:
     ErrorOr<Handle> move_private_entry(Document, String const& token,
         Optional<String> const& directory, Optional<String> const& name);
 
+    ErrorOr<Handle> move_native_file(Document, String const& token,
+        Optional<String> const& directory, Optional<String> const& name);
+
     ErrorOr<bool> is_same_entry(Document, String const&, String const&) const;
 
     ErrorOr<Optional<Vector<String>>> resolve(
@@ -194,6 +197,10 @@ private:
     ErrorOr<Entry const*> lookup(Document, String const& token, Kind) const;
 
     String new_token() const;
+
+    static ErrorOr<void> move_file(Core::File const& source_parent, ByteString const& source_name,
+        Core::File const& destination, ByteString const& name,
+        Core::File const* expected_source = nullptr);
 
     ErrorOr<void> remove_child(
         Core::File const& directory, StringView name, bool recursive, bool private_entry) const;

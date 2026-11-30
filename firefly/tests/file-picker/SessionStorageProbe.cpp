@@ -179,6 +179,76 @@ int main(int argc, char** argv)
         page_grants.release(page, save_handle.token);
         worker_grants.release(worker, other_native.token);
 
+        QDir fixture_directory(QString::fromUtf8(canonical));
+        require(fixture_directory.mkdir("native-origin")
+                && fixture_directory.mkdir("native-destination"),
+            "create two native directories for the move fixture");
+        auto move_destination_dir = fixture_directory.filePath("native-destination").toUtf8();
+        auto move_source_path = fixture_directory.filePath("native-origin/file.txt").toUtf8();
+        auto native_move = MUST(page_grants.admit_save(page, view(move_source_path)));
+        auto native_move_alias
+            = MUST(worker_grants.admit(worker, view(move_source_path), Grants::Kind::File));
+        auto directory_read_only
+            = MUST(page_grants.admit(page, view(move_destination_dir), Grants::Kind::Directory));
+        require(page_grants.move_native_file(page, native_move.token, {}, "renamed.txt"_string)
+                    .is_error(),
+            "a file grant alone cannot rename a native file into another name");
+        require(page_grants.move_native_file(page, native_move.token, directory_read_only.token, {})
+                    .is_error(),
+            "a read-only directory grant cannot receive a native move");
+
+        auto move_destination = MUST(
+            page_grants.admit(page, view(move_destination_dir), Grants::Kind::Directory, true));
+        MUST(page_grants.issue_native_reference(
+            page, move_destination, view(first_profile), origin));
+        MUST(page_grants.remember_permission(
+            page, move_destination.token, view(first_profile), origin, false));
+        auto native_move_writer = MUST(page_grants.begin_write(page, native_move.token, false));
+        MUST(page_grants.write(page, native_move_writer, 0, "native move"sv.bytes()));
+        auto locked_source
+            = page_grants.move_native_file(page, native_move.token, move_destination.token, {});
+        require(locked_source.is_error() && locked_source.error().code() == ENOLCK,
+            "a native move respects the source writer lock");
+        MUST(page_grants.finish_write(page, native_move_writer, true));
+
+        auto target_file = MUST(page_grants.child(
+            page, move_destination.token, "file.txt"sv, Grants::Kind::File, true));
+        auto target_writer = MUST(page_grants.begin_write(page, target_file.token, false));
+        auto locked_target
+            = page_grants.move_native_file(page, native_move.token, move_destination.token, {});
+        require(locked_target.is_error() && locked_target.error().code() == ENOLCK,
+            "a native move respects the destination writer lock");
+        MUST(page_grants.finish_write(page, target_writer, false));
+
+        auto moved_native = MUST(
+            page_grants.move_native_file(page, native_move.token, move_destination.token, {}));
+        require(moved_native.name == "file.txt"sv
+                && moved_native.native_reference->components.size() == 1
+                && moved_native.native_reference->ticket
+                    == move_destination.native_reference->ticket,
+            "a moved native handle serializes within the granted destination");
+        require(!QFileInfo::exists(QString::fromUtf8(move_source_path)),
+            "a native move clears the old path");
+        auto renamed_native
+            = MUST(page_grants.move_native_file(page, native_move.token, {}, "final.txt"_string));
+        require(renamed_native.name == "final.txt"sv
+                && renamed_native.native_reference->components.last() == "final.txt"sv,
+            "a native file can be renamed in a writable parent");
+        auto reopened_native = MUST(worker_grants.reopen_native(worker, view(first_profile), origin,
+            *renamed_native.native_reference, Grants::Kind::File));
+        auto moved_native_bytes = MUST(worker_grants.read(worker, reopened_native.token, 0, 32));
+        require(moved_native_bytes.bytes() == "native move"sv.bytes(),
+            "serialization can reopen the moved native file");
+
+        auto writer_after_native_move
+            = MUST(page_grants.begin_write(page, native_move.token, false));
+        MUST(
+            page_grants.write(page, writer_after_native_move, 0, "saved in destination"sv.bytes()));
+        MUST(page_grants.finish_write(page, writer_after_native_move, true));
+        auto native_alias_bytes = MUST(worker_grants.read(worker, native_move_alias.token, 0, 32));
+        require(native_alias_bytes.bytes() == "native move"sv.bytes(),
+            "a source alias does not follow later replacements in an ungranted destination");
+
         auto root = MUST(page_grants.admit_private(page, view(first_profile), origin));
         auto file
             = MUST(page_grants.child(page, root.token, "private.txt"sv, Grants::Kind::File, true));
