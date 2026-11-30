@@ -19298,6 +19298,19 @@ the browser fixture passed syntax checks. The pin candidate requires the
 direct removal and move tests in its macOS and Linux browser acceptance
 target. JavaScript runtime and Windows and Linux execution remain pending.
 
+## Return the typed Rust writable stream to JavaScript
+
+The refreshed macOS renderer linked. Its first hidden browser fixture
+crashed when opening a native writable stream. The crash report pointed
+to the generated C++ wrapper table, which does not include this Rust-only
+stream interface. The patch now constructs the JavaScript wrapper directly
+from the typed Rust stream and returns its object through the C ABI.
+
+The ABI bridge passed C++ syntax validation and the refreshed Rust bindings
+passed Cargo Release checking with generated WebIDL bindings. Strict
+ordered patch application passed. A linked build and hidden runtime test of
+the fix are still required.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

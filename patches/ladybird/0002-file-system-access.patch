@@ -204,10 +204,10 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
  }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..529a71a35bce12a4cfddae4cba338af286652e75
+index 0000000000000000000000000000000000000000..3dd065cc5bbb296b0e50cd0657ebfa122484820c
 --- /dev/null
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,142 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -226,7 +226,7 @@ index 0000000000000000000000000000000000000000..529a71a35bce12a4cfddae4cba338af2
 +
 +use crate::bindings::environment_settings_object::relevant_settings_object;
 +use crate::bindings::global_object::relevant_global_object;
-+use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
++use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi, wrap};
 +use crate::file_system::file_system_directory_handle::FileSystemDirectoryHandle;
 +use crate::file_system::file_system_file_handle::{
 +    FileSystemFileHandle, FileSystemSyncAccessHandleMode, FileSystemWritableFileStreamMode,
@@ -320,8 +320,13 @@ index 0000000000000000000000000000000000000000..529a71a35bce12a4cfddae4cba338af2
 +    } else {
 +        FileSystemWritableFileStreamMode::Exclusive
 +    };
-+    FileSystemWritableFileStream::from_native_sink(&mut cx, sink.as_object(), mode)
-+        .map_or_else(|_| null_mut(), cell_into_abi)
++    let Ok(stream) = FileSystemWritableFileStream::from_native_sink(&mut cx, sink.as_object(), mode)
++    else {
++        return null_mut();
++    };
++    // This interface is only named by the Rust bindings. Wrap the typed
++    // stream here instead of passing it to the generated C++ interface table.
++    wrap(&cx, stream).as_ptr().cast()
 +}
 +
 +/// The provider has already authorized the private synchronous lease in its worker.
@@ -4843,10 +4848,10 @@ index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..15c5466db9ca083ff0d9c6b7070c0672b04cb0c2
+index 0000000000000000000000000000000000000000..b7adf9787dd743bf04cf84bdf4bb0b390ba735d7
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,312 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4864,8 +4869,6 @@ index 0000000000000000000000000000000000000000..15c5466db9ca083ff0d9c6b7070c0672
 +#include <LibJS/Runtime/VM.h>
 +#include <LibJS/Runtime/ValueInlines.h>
 +#include <LibWeb/Bindings/FileSystemFileHandle.h>
-+#include <LibWeb/Bindings/RustInterface.h>
-+#include <LibWeb/Bindings/WrapperWorld.h>
 +#include <LibWeb/DOM/Document.h>
 +#include <LibWeb/FileAPI/Blob.h>
 +#include <LibWeb/FileSystemAccess/FileSystemFileHandle.h>
@@ -4877,7 +4880,7 @@ index 0000000000000000000000000000000000000000..15c5466db9ca083ff0d9c6b7070c0672
 +namespace Web::FileSystemAccess {
 +
 +extern "C" {
-+void* web_rust_file_system_writable_file_stream_create(JSVM*, void* realm, JSValue sink, bool siloed);
++JSObject* web_rust_file_system_writable_file_stream_create(JSVM*, void* realm, JSValue sink, bool siloed);
 +void web_native_file_system_create_writable(FileSystemFileHandle*, bool keep_existing_data, bool siloed, WebIDL::Promise*);
 +}
 +
@@ -5155,10 +5158,7 @@ index 0000000000000000000000000000000000000000..15c5466db9ca083ff0d9c6b7070c0672
 +                return;
 +            }
 +
-+            auto& cell = *GC::static_cell_cast<Bindings::RustInterfaceCell>(static_cast<GC::Cell*>(stream));
-+            auto wrapper = Bindings::wrap_rust_interface_object(Bindings::host_defined_wrapper_world(realm), realm,
-+                Bindings::InterfaceName::FileSystemWritableFileStream, cell);
-+            WebIDL::resolve_promise(*promise, wrapper.ptr());
++            WebIDL::resolve_promise(*promise, JS::HostABI::object_from_abi(stream));
 +        });
 +    return {};
 +}
