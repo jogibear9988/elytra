@@ -1131,22 +1131,27 @@ void Bridge::Impl::initialize_file_access()
             }
         }
 
-        auto origin = page->hosted_document_with_id(reply.document)->origin().serialize();
-        selection.reminder_key = qt_string(origin) + '|'
-            + (location_id.has_value() ? qt_string(*location_id) : QString {});
-        auto remembered = picker.remembered_directory(selection.reminder_key);
-        if (!remembered.isEmpty())
-            selection.initial_directory = move(remembered);
+        auto origin
+            = qt_string(page->hosted_document_with_id(reply.document)->origin().serialize());
+        auto picker_id = location_id.has_value() ? qt_string(*location_id) : QString {};
+        auto& session = page->client().session();
+        if (!picker_id.isEmpty() || selection.initial_directory.isEmpty()) {
+            auto remembered = session_file_storage->picker_directory(session, origin, picker_id);
+            if (!remembered.isEmpty())
+                selection.initial_directory = move(remembered);
+        }
 
         if (auto start = options.get_string("startHandle"sv); start.has_value()) {
             auto directory = picker.grants().directory_hint(reply.document, *start);
-            if (directory.is_error()) {
-                reply.fail(directory.error());
-                return;
-            }
-
-            selection.initial_directory = qt_string(directory.value());
+            // A handle to origin-private storage has no native chooser location.
+            if (!directory.is_error())
+                selection.initial_directory = qt_string(directory.value());
         }
+
+        // Qt's last-used directory is process-wide, even across separate sessions.
+        if (selection.initial_directory.isEmpty()
+            || !QFileInfo(selection.initial_directory).isDir())
+            selection.initial_directory = QDir::homePath();
 
         if (!consume_picker_activation(*page)) {
             reply.fail("SecurityError"sv);
@@ -1154,7 +1159,8 @@ void Bridge::Impl::initialize_file_access()
         }
 
         auto started = state.file_picker->request_grants(reply.document, selection,
-            [this, reply, canonical_profile = move(canonical_profile),
+            [this, reply, origin = move(origin), picker_id = move(picker_id),
+                canonical_profile = move(canonical_profile),
                 picker = QPointer<FilePicker> { &picker }](
                 ErrorOr<Vector<FileAccessGrants::Handle>> result) {
                 if (!picker || !permission_contents(*reply.page, reply.document)) {
@@ -1171,6 +1177,12 @@ void Bridge::Impl::initialize_file_access()
                     reply.fail("AbortError"sv);
                     return;
                 }
+
+                auto directory
+                    = picker->grants().directory_hint(reply.document, result.value().first().token);
+                if (!directory.is_error())
+                    session_file_storage->remember_picker_directory(reply.page->client().session(),
+                        origin, picker_id, qt_string(directory.value()));
 
                 auto reference
                     = picker_reference_profile(*reply.page, reply.document, canonical_profile);

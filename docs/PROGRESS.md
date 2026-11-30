@@ -18043,6 +18043,29 @@ picker, explicit close and abort, worker, and partition cases also passed.
 Fresh full builds and native Linux and Windows runtime acceptance remain
 pending.
 
+## Share picker starting locations within the owning browsing session
+
+Picker history now belongs to the native browsing session and is keyed
+by origin and picker ID, so separate windows can reuse their recent
+directories. Each origin retains sixteen recently used IDs. The session
+also bounds retained origins and clears its history at shutdown.
+
+The opening directory follows File System Access precedence. A native
+handle wins, followed by history for a named ID, a well-known location,
+and default-picker history if no ID was supplied. An origin-private
+handle falls back through those rules. With no usable location, Firefly
+sets an explicit home-directory fallback so Qt's process-wide dialog
+history cannot cross a partition boundary.
+
+The headless macOS ARM64 Release probe passed origin, ID and session
+separation and least-recently-used eviction. The changed sources compiled
+and linked with the existing Release objects. The hidden production
+browser test verified history in a separate same-partition window,
+named history precedence, OPFS handle fallback, and a different
+partition's default location. A fresh Release tree configured against
+the checked patch stack. Native Linux and Windows runtime results
+remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

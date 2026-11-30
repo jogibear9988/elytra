@@ -613,7 +613,7 @@ const otherOrigin = createServer((request, response) => {
   response.end(reloaded);
 });
 
-const partitionPage = `<!doctype html><title>LOADING</title>
+const partitionPage = `<!doctype html><title>LOADING</title><button style="width:180px;height:70px">Pick</button>
 <script type="module">
 const channel = new BroadcastChannel('session-boundary');
 const mode = new URL(location.href).searchParams.get('mode');
@@ -622,7 +622,25 @@ function fail(message) {
 }
 try {
   const root = await navigator.storage.getDirectory();
-  if (mode === 'watch') {
+  if (mode.startsWith('picker-')) {
+    document.querySelector('button').onclick = async () => {
+      try {
+        const options = { id: 'project' };
+        if (mode === 'picker-recall') options.startIn = 'documents';
+        if (mode === 'picker-private') options.startIn = root;
+        const [file] = await showOpenFilePicker(options);
+        if (mode !== 'picker-seed' || file.name !== 'selected.txt') throw Error('unexpected file selection');
+        document.title = 'PICKER_CHECKED';
+      } catch (error) {
+        if (mode !== 'picker-seed' && error.name === 'AbortError') {
+          document.title = 'PICKER_CHECKED';
+        } else {
+          fail(error.name + ': ' + error.message);
+        }
+      }
+    };
+    document.title = 'PICKER_READY_' + mode;
+  } else if (mode === 'watch') {
     channel.onmessage = () => fail('cross-partition BroadcastChannel delivery');
     setInterval(() => {
       if (document.cookie.includes('partitionFixture=alpha')) fail('cross-partition cookie');
@@ -754,6 +772,10 @@ async function checkPartitions(base) {
     throw Error(watcher.webContents.getTitle());
   }
   await run(watcher, 'read', 'ISOLATED');
+  await run(writer, 'picker-seed', 'PICKER_CHECKED');
+  await run(receiver, 'picker-recall', 'PICKER_CHECKED');
+  await run(receiver, 'picker-private', 'PICKER_CHECKED');
+  await run(watcher, 'picker-other', 'PICKER_CHECKED');
   for (const window of partitionWindows) {
     window.destroy();
   }

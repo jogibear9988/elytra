@@ -132,12 +132,18 @@ staged changes when garbage collected. Use `abort()` to discard them and
 release the writer without waiting for garbage collection. A positioned
 write past the end fills the gap with zero bytes, including when the
 supplied data is empty.
-The named Desktop, Documents, Downloads, Music, Pictures, and Videos start
-locations are available through `startIn`. A handle from the current document
-can also provide the initial location. Each view remembers selections by
-origin and picker ID until the view closes. Write grants are document-scoped.
-Recursive removal stays on the selected filesystem and has a depth and entry
-limit.
+A native file or directory handle passed as `startIn` takes precedence.
+Otherwise, the picker uses the most recent directory for a nonempty `id`,
+then the named `startIn` location, then the recent directory for the default
+picker if no ID was given. The named locations are Desktop, Documents,
+Downloads, Music, Pictures, and Videos. A handle to origin-private storage
+leaves the usual starting-location rules in effect.
+
+Windows and views in the same browsing session share recent locations for the
+same origin. Firefly retains up to 16 picker IDs per origin for the lifetime of
+the session. Each picker still requires a user gesture. Write grants are
+document-scoped. Recursive removal stays on the selected filesystem and has a
+depth and entry limit.
 
 ### Querying permission without opening a prompt
 

@@ -5,7 +5,6 @@
 #include <AK/Function.h>
 #include <LibWebCommon/HTML/FileFilter.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
-#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
@@ -28,7 +27,6 @@ public:
         QString suggested_name;
         QStringList name_filters {};
         bool writable_directory { false };
-        QString reminder_key {};
     };
 
     using PathCompletion = Function<void(QStringList)>;
@@ -50,8 +48,6 @@ public:
     using PermissionCompletion = Function<void(bool granted, bool remember)>;
     bool request_permission(QString const& origin, QString const& name, bool writable,
         bool can_remember, PermissionCompletion);
-
-    QString remembered_directory(QString const& key) const;
 
     FileAccessGrants& grants()
     {
@@ -80,6 +76,5 @@ private:
     QPointer<QFileDialog> m_dialog;
     QPointer<QMessageBox> m_permission_dialog;
     PermissionCompletion m_permission_completion;
-    QHash<QString, QString> m_recent_directories;
 };
 }

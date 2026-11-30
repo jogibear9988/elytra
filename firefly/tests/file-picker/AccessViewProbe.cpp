@@ -4,6 +4,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -51,26 +52,46 @@ public:
         if (!dialog || dialog->property("fileAccessProbeHandled").toBool())
             return false;
         dialog->setProperty("fileAccessProbeHandled", true);
-        QTimer::singleShot(0, dialog, [dialog = QPointer { dialog }, index = ++m_dialogs] {
-            if (!dialog)
-                return;
-            switch (index) {
-            case 1:
-                dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE"));
-                break;
-            case 2:
-                dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
-                break;
-            case 3:
-                dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_SAVE_FILE"));
-                break;
-            default:
-                dialog->reject();
-                return;
-            }
+        QTimer::singleShot(
+            0, dialog, [dialog = QPointer { dialog }, title = m_last_title, index = ++m_dialogs] {
+                if (!dialog)
+                    return;
+                if (title.starts_with("PICKER_READY_picker-"sv)) {
+                    bool expect_remembered = title.is_one_of(
+                        "PICKER_READY_picker-recall"sv, "PICKER_READY_picker-private"sv);
+                    auto expected = expect_remembered
+                        ? qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY")
+                        : QDir::homePath();
+                    if (dialog->directory().canonicalPath() != QDir(expected).canonicalPath())
+                        qFatal("Incorrect initial directory for %s", title.characters());
 
-            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
-        });
+                    if (title != "PICKER_READY_picker-seed"sv) {
+                        dialog->reject();
+                        return;
+                    }
+
+                    dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE"));
+                    QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+                    return;
+                }
+
+                switch (index) {
+                case 1:
+                    dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE"));
+                    break;
+                case 2:
+                    dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
+                    break;
+                case 3:
+                    dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_SAVE_FILE"));
+                    break;
+                default:
+                    dialog->reject();
+                    return;
+                }
+
+                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+            });
         return false;
     }
 

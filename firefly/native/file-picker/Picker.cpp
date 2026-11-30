@@ -117,11 +117,6 @@ bool FilePicker::request_permission(QString const& origin, QString const& name, 
     return true;
 }
 
-QString FilePicker::remembered_directory(QString const& key) const
-{
-    return m_recent_directories.value(key);
-}
-
 void FilePicker::retire_document()
 {
     m_drop_grants.clear();
@@ -142,7 +137,7 @@ ErrorOr<void> FilePicker::request_grants(
                                                   : FileAccessGrants::Kind::File;
     bool admitted = request_selection(selection,
         [this, document, kind, save = selection.mode == Mode::SaveFile,
-            writable = selection.writable_directory, key = selection.reminder_key,
+            writable = selection.writable_directory,
             complete = move(complete)](QStringList paths) mutable {
             auto issue_grants = [&]() -> ErrorOr<Vector<FileAccessGrants::Handle>> {
                 if (paths.size() > static_cast<qsizetype>(max_files))
@@ -168,17 +163,7 @@ ErrorOr<void> FilePicker::request_grants(
                 return handles;
             };
 
-            auto grants = issue_grants();
-            if (!grants.is_error() && !paths.isEmpty() && !key.isEmpty()) {
-                if (!m_recent_directories.contains(key) && m_recent_directories.size() >= 128)
-                    m_recent_directories.erase(m_recent_directories.begin());
-                m_recent_directories.insert(key,
-                    kind == FileAccessGrants::Kind::Directory
-                        ? paths.first()
-                        : QFileInfo(paths.first()).absolutePath());
-            }
-
-            complete(move(grants));
+            complete(issue_grants());
         });
     if (!admitted)
         return Error::from_errno(EBUSY);

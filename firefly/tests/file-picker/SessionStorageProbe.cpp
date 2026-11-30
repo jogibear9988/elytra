@@ -62,6 +62,25 @@ int main(int argc, char** argv)
 
         auto next_path = MUST(storage.profile_for(*next_session, canonical));
         require(next_path != first_profile, "each private session uses a separate profile");
+        storage.remember_picker_directory(*session, "https://example.test", "", "default");
+        storage.remember_picker_directory(*session, "https://example.test", "project", "selected");
+        require(storage.picker_directory(*session, "https://example.test", "") == "default"
+                && storage.picker_directory(*session, "https://example.test", "project")
+                    == "selected"
+                && storage.picker_directory(*session, "https://other.test", "project").isEmpty()
+                && storage.picker_directory(*next_session, "https://example.test", "project")
+                    .isEmpty()
+                && storage.picker_directory(*ordinary, "https://example.test", "project").isEmpty(),
+            "picker history is scoped to the session, origin and picker ID");
+
+        for (int i = 0; i < 15; ++i)
+            storage.remember_picker_directory(
+                *session, "https://example.test", QString::number(i), "another");
+        require(storage.picker_directory(*session, "https://example.test", "").isEmpty()
+                && storage.picker_directory(*session, "https://example.test", "project")
+                    == "selected",
+            "picker history retains sixteen recently used IDs per origin");
+
         Grants page_grants;
         Grants worker_grants;
         page_grants.set_private_area(MUST(String::from_utf8(view(protected_tree))));
@@ -127,6 +146,7 @@ int main(int argc, char** argv)
     require(!storage.existing_profile(*next_session->storage_jar).has_value()
             && !QFileInfo::exists(QString::fromUtf8(*live_profile)),
         "browser shutdown removes temporary profiles even while sessions are retained");
-    std::puts("PASS private session OPFS, isolated native references, usage and cleanup");
+    std::puts(
+        "PASS private session OPFS, picker history, isolated native references, usage and cleanup");
     return 0;
 }
