@@ -18614,6 +18614,21 @@ against candidate headers. The four source-composition tests passed.
 Release configuration passes autoplay and reaches the HTML input
 File provenance adapter. Linked media playback tests remain pending.
 
+## Keep native chooser ownership on the updated HTML input
+
+The newer HTML input still creates a File list before notifying input
+and change listeners. The provenance adapter keeps that list rooted,
+and the Page adapter checks the initiating input and document before
+delivering the selected files. Source fingerprints now cover the new
+input and Page code.
+
+The complete canvas and file-adapter source test passed, including
+exact reversal, repeat generation, and refusal before output changes.
+Both generated chooser units and the native provenance and request
+units compiled with candidate headers and the current generated CSS
+and RTC headers. Release configuration passed chooser ownership.
+The browser chooser still needs linked acceptance on the candidate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

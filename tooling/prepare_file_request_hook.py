@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/ladybird/Libraries/LibWeb/Page/Page.cpp"
-EXPECTED = "a0ab78a3b1b3e50dbafb39668eaa9aa66db93d404e4b88455e922ab2e16e93c0"
+EXPECTED = "613068ff887595fc23580591d5148cc719a891b184835fed3aac75f43b37c423"
 INCLUDE = '#include "files/Requests.h"\n'
 REQUEST = (
     "        m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files);"

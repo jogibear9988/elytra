@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/ladybird/Libraries/LibWeb/HTML/HTMLInputElement.cpp"
-EXPECTED = "3782409f03b01d8744e2582c6175cb40a4664e9a33d095777ab9e518af69ae88"
+EXPECTED = "02d84a384bd732c29e47fd9e950ceea05ebd4bcfb1351ecca6055ca8009e5fb3"
 INCLUDE = '#include "files/Origins.h"\n#include <LibGC/Root.h>\n'
 LIST = "    auto files = FileAPI::FileList::create();"
 ROOTED = "\n    GC::Root file_origin_list { files };"
