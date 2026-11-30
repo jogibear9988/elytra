@@ -419,7 +419,7 @@ namespace {
             return;
         }
 
-        if (operation.is_one_of("movePrivateEntry"sv, "moveNativeFile"sv)) {
+        if (operation.is_one_of("movePrivateEntry"sv, "moveNativeEntry"sv)) {
             auto directory = options.get_string("other"sv);
             auto name = options.get_string("name"sv);
             if ((options.has("other"sv)
@@ -435,7 +435,7 @@ namespace {
                 = name.has_value() ? Optional<String> { *name } : Optional<String> {};
             auto result = operation == "movePrivateEntry"sv
                 ? grants.move_private_entry(reply.document, *token, directory_token, requested_name)
-                : grants.move_native_file(reply.document, *token, directory_token, requested_name);
+                : grants.move_native_entry(reply.document, *token, directory_token, requested_name);
             if (result.is_error()) {
                 reply.fail(result.error());
                 return;

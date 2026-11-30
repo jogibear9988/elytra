@@ -25,7 +25,8 @@ ErrorOr<void> measure_bucket(Core::File const&, size_t depth, size_t& entries, u
 
 ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_name,
     Core::File const& destination_directory, StringView destination_name, FileAccessGrants::Kind,
-    size_t remaining_depth, Core::File const* expected_source = nullptr);
+    size_t remaining_depth, Core::File const* expected_source = nullptr,
+    StringView protected_area = {});
 
 ErrorOr<void> lock_file(Core::File const&, bool exclusive);
 

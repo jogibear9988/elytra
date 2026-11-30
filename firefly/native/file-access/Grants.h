@@ -112,7 +112,7 @@ public:
     ErrorOr<Handle> move_private_entry(Document, String const& token,
         Optional<String> const& directory, Optional<String> const& name);
 
-    ErrorOr<Handle> move_native_file(Document, String const& token,
+    ErrorOr<Handle> move_native_entry(Document, String const& token,
         Optional<String> const& directory, Optional<String> const& name);
 
     ErrorOr<bool> is_same_entry(Document, String const&, String const&) const;

@@ -330,12 +330,27 @@ grants and remove temporary profiles on shutdown. The Windows results are
 pending. The JavaScript picker fixture runs in the macOS and Linux renderer
 gates.
 
+### Ladybird refresh candidate
+
+The refresh adds staged `siloed` and `exclusive` writable streams and
+the `FileSystemHandle.move()` overloads. The native macOS provider tests
+cover close order, locking, and moves. Browser runtime acceptance for
+this candidate is pending.
+
+`await handle.move(newName)` renames an entry. Use
+`await handle.move(directory)` to keep its name, or
+`await handle.move(directory, newName)` to rename while moving. For
+origin-private storage, both handles must belong to the same bucket.
+A native move requires a writable source and a writable destination
+directory. To rename in place, keep a write grant to the containing
+directory. Moves stay on one filesystem. A directory cannot replace
+an existing entry or move into its own subtree.
+
 ### Remaining compatibility
 
-Writable streams are limited to one active writer per handle. A staged
+The accepted pin supports one active staged writer per handle. A staged
 save can reject if another writer replaced the backing file first.
-Shared writable-stream locking from the [File System Standard] is
-still pending.
+The [File System Standard] describes writable stream semantics.
 
 The native file-grant provider, drag-and-drop handles, and shared-worker
 storage are verified on macOS. Linux and Windows runtime verification

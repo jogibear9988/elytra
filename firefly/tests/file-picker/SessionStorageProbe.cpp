@@ -190,11 +190,12 @@ int main(int argc, char** argv)
             = MUST(worker_grants.admit(worker, view(move_source_path), Grants::Kind::File));
         auto directory_read_only
             = MUST(page_grants.admit(page, view(move_destination_dir), Grants::Kind::Directory));
-        require(page_grants.move_native_file(page, native_move.token, {}, "renamed.txt"_string)
+        require(page_grants.move_native_entry(page, native_move.token, {}, "renamed.txt"_string)
                     .is_error(),
             "a file grant alone cannot rename a native file into another name");
-        require(page_grants.move_native_file(page, native_move.token, directory_read_only.token, {})
-                    .is_error(),
+        require(
+            page_grants.move_native_entry(page, native_move.token, directory_read_only.token, {})
+                .is_error(),
             "a read-only directory grant cannot receive a native move");
 
         auto move_destination = MUST(
@@ -206,7 +207,7 @@ int main(int argc, char** argv)
         auto native_move_writer = MUST(page_grants.begin_write(page, native_move.token, false));
         MUST(page_grants.write(page, native_move_writer, 0, "native move"sv.bytes()));
         auto locked_source
-            = page_grants.move_native_file(page, native_move.token, move_destination.token, {});
+            = page_grants.move_native_entry(page, native_move.token, move_destination.token, {});
         require(locked_source.is_error() && locked_source.error().code() == ENOLCK,
             "a native move respects the source writer lock");
         MUST(page_grants.finish_write(page, native_move_writer, true));
@@ -215,13 +216,13 @@ int main(int argc, char** argv)
             page, move_destination.token, "file.txt"sv, Grants::Kind::File, true));
         auto target_writer = MUST(page_grants.begin_write(page, target_file.token, false));
         auto locked_target
-            = page_grants.move_native_file(page, native_move.token, move_destination.token, {});
+            = page_grants.move_native_entry(page, native_move.token, move_destination.token, {});
         require(locked_target.is_error() && locked_target.error().code() == ENOLCK,
             "a native move respects the destination writer lock");
         MUST(page_grants.finish_write(page, target_writer, false));
 
         auto moved_native = MUST(
-            page_grants.move_native_file(page, native_move.token, move_destination.token, {}));
+            page_grants.move_native_entry(page, native_move.token, move_destination.token, {}));
         require(moved_native.name == "file.txt"sv
                 && moved_native.native_reference->components.size() == 1
                 && moved_native.native_reference->ticket
@@ -230,7 +231,7 @@ int main(int argc, char** argv)
         require(!QFileInfo::exists(QString::fromUtf8(move_source_path)),
             "a native move clears the old path");
         auto renamed_native
-            = MUST(page_grants.move_native_file(page, native_move.token, {}, "final.txt"_string));
+            = MUST(page_grants.move_native_entry(page, native_move.token, {}, "final.txt"_string));
         require(renamed_native.name == "final.txt"sv
                 && renamed_native.native_reference->components.last() == "final.txt"sv,
             "a native file can be renamed in a writable parent");
@@ -248,6 +249,75 @@ int main(int argc, char** argv)
         auto native_alias_bytes = MUST(worker_grants.read(worker, native_move_alias.token, 0, 32));
         require(native_alias_bytes.bytes() == "native move"sv.bytes(),
             "a source alias does not follow later replacements in an ungranted destination");
+
+        auto tree_path = fixture_directory.filePath("native-origin/tree").toUtf8();
+        require(
+            fixture_directory.mkdir("native-origin/tree"), "create picker-granted directory tree");
+        auto native_tree
+            = MUST(page_grants.admit(page, view(tree_path), Grants::Kind::Directory, true));
+        auto native_branch = MUST(
+            page_grants.child(page, native_tree.token, "nested"sv, Grants::Kind::Directory, true));
+        auto native_leaf = MUST(
+            page_grants.child(page, native_branch.token, "leaf.txt"sv, Grants::Kind::File, true));
+
+        auto tree_writer = MUST(page_grants.begin_write(page, native_leaf.token, false));
+        MUST(page_grants.write(page, tree_writer, 0, "native subtree"sv.bytes()));
+        auto tree_locked
+            = page_grants.move_native_entry(page, native_tree.token, move_destination.token, {});
+        require(tree_locked.is_error() && tree_locked.error().code() == ENOLCK,
+            "a picker-granted directory move refuses a staged descendant");
+        MUST(page_grants.finish_write(page, tree_writer, true));
+
+        auto tree_read_only
+            = page_grants.move_native_entry(page, native_tree.token, directory_read_only.token, {});
+        require(tree_read_only.is_error(), "directory moves require a destination write grant");
+        auto into_native_descendant
+            = page_grants.move_native_entry(page, native_tree.token, native_branch.token, {});
+        require(into_native_descendant.is_error() && into_native_descendant.error().code() == EXDEV,
+            "a picker-granted directory cannot move into its own descendants");
+
+        auto occupied_native = MUST(page_grants.child(
+            page, move_destination.token, "occupied"sv, Grants::Kind::Directory, true));
+        auto occupied_move = page_grants.move_native_entry(
+            page, native_tree.token, move_destination.token, "occupied"_string);
+        require(occupied_move.is_error() && occupied_move.error().code() == EEXIST,
+            "a picker-granted directory move cannot replace an existing directory");
+
+        QTemporaryDir separate_destination;
+        require(separate_destination.isValid(), "create a destination outside the profile tree");
+        auto separate_path = QFileInfo(separate_destination.path()).canonicalFilePath().toUtf8();
+        auto separate
+            = MUST(page_grants.admit(page, view(separate_path), Grants::Kind::Directory, true));
+        auto includes_private_area
+            = MUST(page_grants.admit(page, view(canonical), Grants::Kind::Directory, true));
+        auto profile_move = page_grants.move_native_entry(
+            page, includes_private_area.token, separate.token, "profile"_string);
+        require(profile_move.is_error() && profile_move.error().code() == EACCES,
+            "a containing directory cannot move protected profile data");
+        require(QFileInfo::exists(QString::fromUtf8(protected_tree)),
+            "refusing a protected directory move leaves profile data in place");
+
+        auto relocated_tree = MUST(page_grants.move_native_entry(
+            page, native_tree.token, move_destination.token, "relocated"_string));
+        require(relocated_tree.kind == Grants::Kind::Directory
+                && relocated_tree.name == "relocated"sv
+                && relocated_tree.native_reference->components.last() == "relocated"sv
+                && !QFileInfo::exists(QString::fromUtf8(tree_path)),
+            "a moved directory updates its native reference without keeping the old path");
+        auto reopened_tree = MUST(worker_grants.reopen_native(worker, view(first_profile), origin,
+            *relocated_tree.native_reference, Grants::Kind::Directory));
+        auto reopened_branch = MUST(
+            worker_grants.child(worker, reopened_tree.token, "nested"sv, Grants::Kind::Directory));
+        auto reopened_leaf = MUST(
+            worker_grants.child(worker, reopened_branch.token, "leaf.txt"sv, Grants::Kind::File));
+        auto reopened_leaf_bytes = MUST(worker_grants.read(worker, reopened_leaf.token, 0, 32));
+        require(reopened_leaf_bytes.bytes() == "native subtree"sv.bytes(),
+            "a restored moved directory resolves the original descendants");
+        for (auto const* grant : { &native_tree, &native_branch, &native_leaf, &occupied_native,
+                 &separate, &includes_private_area })
+            page_grants.release(page, grant->token);
+        for (auto const* grant : { &reopened_tree, &reopened_branch, &reopened_leaf })
+            worker_grants.release(worker, grant->token);
 
         auto root = MUST(page_grants.admit_private(page, view(first_profile), origin));
         auto file

@@ -19329,6 +19329,23 @@ The Rust bindings passed Cargo Release checking. C++ and JavaScript
 syntax checks passed. The candidate browser gate requires this move
 case, with platform runtime acceptance still pending.
 
+## Move picker-granted directory trees
+
+A writable picker-granted directory can move into another authorized
+directory on the same filesystem. The provider keeps descendant locks
+through the move and refuses to replace an existing entry, move into
+the directory's own subtree, or move a directory containing protected
+profile data. The moved handle serializes through the destination's
+directory grant. The API guide describes the overloads and permissions.
+
+The native macOS ARM64 session fixture passed with destination permission
+refusal, staged descendant conflicts, protected profile protection,
+destination collision, subtree preservation, and restoration from the
+destination reference. The refreshed LibWeb C++ adapter and browser
+provider passed syntax checks. The browser fixture now requires native
+directory and file moves when the candidate move tests are enabled.
+Renderer and cross-platform runtime acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

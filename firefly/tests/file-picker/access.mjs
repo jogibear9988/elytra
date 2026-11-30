@@ -611,7 +611,14 @@ try {
     const renamed = await destination.getFileHandle('native-renamed.txt');
     check(file.name === renamed.name && await file.isSameEntry(renamed), 'picked move updates the live file handle');
     check(await (await renamed.getFile()).text() === 'picked file contents', 'picked move preserves bytes');
-    await selectedDirectory.removeEntry(destination.name, { recursive: true });
+    const destinationParent = await selectedDirectory.getDirectoryHandle('native-moved-directories', { create: true });
+    await destination.move(destinationParent, 'relocated');
+    check(destination.name === 'relocated', 'picked directory move updates the handle name');
+    const nested = await destination.getFileHandle('native-renamed.txt');
+    check(await (await nested.getFile()).text() === 'picked file contents', 'picked directory move preserves descendants');
+    check((await destinationParent.resolve(nested)).join('/') === 'relocated/native-renamed.txt',
+      'resolve uses the new directory location');
+    await selectedDirectory.removeEntry(destinationParent.name, { recursive: true });
   }
 
   if (new URL(location.href).searchParams.has('check-private-move')) {

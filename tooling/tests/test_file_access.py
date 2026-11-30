@@ -62,7 +62,7 @@ def main():
     parser.add_argument(
         "--check-native-move",
         action="store_true",
-        help="require FileSystemHandle.move() for picker-granted files",
+        help="require FileSystemHandle.move() for picker-granted files and directories",
     )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"

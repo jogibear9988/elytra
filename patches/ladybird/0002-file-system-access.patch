@@ -3450,10 +3450,10 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e19c55727c2c14c99ee53bd9eed2ae4562d5033e
+index 0000000000000000000000000000000000000000..6d927b942a70451399d8f33f28ab0091d788f5b3
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,727 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3968,10 +3968,6 @@ index 0000000000000000000000000000000000000000..e19c55727c2c14c99ee53bd9eed2ae45
 +    FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise> promise)
 +{
 +    bool origin_private = is_origin_private();
-+    if (!origin_private && kind() != Bindings::FileSystemHandleKind::File) {
-+        reject(*promise, "NotSupportedError"sv);
-+        return;
-+    }
 +    if (destination && (destination->is_origin_private() != origin_private
 +            || &destination->environment() != &environment())) {
 +        reject(*promise, "InvalidModificationError"sv);
@@ -3979,7 +3975,7 @@ index 0000000000000000000000000000000000000000..e19c55727c2c14c99ee53bd9eed2ae45
 +    }
 +
 +    JsonObject options;
-+    options.set("operation"sv, origin_private ? "movePrivateEntry"sv : "moveNativeFile"sv);
++    options.set("operation"sv, origin_private ? "movePrivateEntry"sv : "moveNativeEntry"sv);
 +    if (name.has_value())
 +        options.set("name"sv, name.release_value());
 +    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }, origin_private](

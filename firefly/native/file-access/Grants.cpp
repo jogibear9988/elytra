@@ -31,6 +31,10 @@
 
 namespace Firefly {
 
+#ifndef AK_OS_WINDOWS
+static ErrorOr<String> descriptor_path(int fd);
+#endif
+
 struct FileAccessGrants::Cursor {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -1323,10 +1327,13 @@ ErrorOr<void> FileAccessGrants::remove_private_entry(
 }
 
 #ifndef AK_OS_WINDOWS
-static ErrorOr<void> lock_private_subtree(Core::File const& directory,
-    Core::File const& destination, dev_t volume, size_t depth, size_t& remaining,
-    Vector<NonnullOwnPtr<Core::File>>& locks)
+static ErrorOr<void> lock_move_subtree(Core::File const& directory, Core::File const& destination,
+    dev_t volume, size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks,
+    Function<ErrorOr<void>(int)> const& authorize)
 {
+    if (authorize)
+        TRY(authorize(directory.fd()));
+
     auto metadata = TRY(Core::System::fstat(directory.fd()));
     if (metadata.st_dev != volume || TRY(same_file_descriptor(directory, destination)))
         return Error::from_errno(EXDEV);
@@ -1367,12 +1374,12 @@ static ErrorOr<void> lock_private_subtree(Core::File const& directory,
 
         auto kind = S_ISDIR(metadata.st_mode) ? FileAccessGrants::Kind::Directory
                                               : FileAccessGrants::Kind::File;
-        auto opened
-            = TRY(open_entry(dirfd(stream), name, kind, kind == FileAccessGrants::Kind::File));
+        auto opened = TRY(open_entry(dirfd(stream), name, kind));
         if (!identical(metadata, TRY(Core::System::fstat(opened->fd()))))
             return Error::from_errno(EAGAIN);
         if (kind == FileAccessGrants::Kind::Directory) {
-            TRY(lock_private_subtree(*opened, destination, volume, depth - 1, remaining, locks));
+            TRY(lock_move_subtree(
+                *opened, destination, volume, depth - 1, remaining, locks, authorize));
         } else {
             if (flock(opened->fd(), LOCK_EX | LOCK_NB) < 0)
                 return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
@@ -1381,17 +1388,19 @@ static ErrorOr<void> lock_private_subtree(Core::File const& directory,
     }
 }
 
-static ErrorOr<void> move_private_directory(Core::File const& source_parent,
-    ByteString const& source_name, Core::File const& destination, ByteString const& name,
-    size_t remaining_depth)
+static ErrorOr<void> move_directory(Core::File const& source_parent, ByteString const& source_name,
+    Core::File const& destination, ByteString const& name, size_t remaining_depth,
+    Core::File const* expected_source = nullptr, Function<ErrorOr<void>(int)> const& authorize = {})
 {
     auto source = TRY(
         open_entry(source_parent.fd(), source_name.view(), FileAccessGrants::Kind::Directory));
+    if (expected_source && !TRY(same_file_descriptor(*source, *expected_source)))
+        return Error::from_errno(EAGAIN);
     auto metadata = TRY(Core::System::fstat(source->fd()));
     size_t remaining_entries = 4095;
     Vector<NonnullOwnPtr<Core::File>> locks;
-    TRY(lock_private_subtree(
-        *source, destination, metadata.st_dev, remaining_depth, remaining_entries, locks));
+    TRY(lock_move_subtree(*source, destination, metadata.st_dev, remaining_depth, remaining_entries,
+        locks, authorize));
 
     struct stat current {};
     if (fstatat(source_parent.fd(), source_name.characters(), &current, AT_SYMLINK_NOFOLLOW) < 0)
@@ -1526,7 +1535,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
         TRY(WindowsFileAccess::move_entry(*source_parent, source_name.view(), *new_parent,
             destination_name.view(), kind, 64 - new_path.size()));
 #else
-        TRY(move_private_directory(
+        TRY(move_directory(
             *source_parent, source_name, *new_parent, destination_name, 64 - new_path.size()));
 #endif
     }
@@ -1545,18 +1554,47 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
     return result;
 }
 
-ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_file(Document owner,
+ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_entry(Document owner,
     String const& token, Optional<String> const& directory_token,
     Optional<String> const& requested_name)
 {
     auto source = TRY(lookup(owner, token));
-    if (source->private_bucket || source->kind != Kind::File)
+    if (source->private_bucket)
         return Error::from_errno(ENOTSUP);
+    auto kind = source->kind;
     auto save_target = m_save_targets.find(token);
-    if (!source->writable || save_target == m_save_targets.end())
+    if (!source->writable || (kind == Kind::File && save_target == m_save_targets.end()))
         return Error::from_errno(EACCES);
-    auto& save = *save_target->value;
-    TRY(check_public_directory(save.parent->fd()));
+
+    OwnPtr<Core::File> directory_parent;
+    Core::File const* source_parent = nullptr;
+    ByteString source_name;
+    if (kind == Kind::File) {
+        source_parent = save_target->value->parent.ptr();
+        source_name = save_target->value->name;
+    } else {
+#ifdef AK_OS_WINDOWS
+        auto path = TRY(WindowsFileAccess::path(source->descriptor()));
+        auto bytes = path.bytes_as_string_view();
+        auto separator = bytes.find_last('/');
+        if (!separator.has_value() || *separator + 1 == bytes.length())
+            return Error::from_errno(EXDEV);
+        source_name = ByteString { bytes.substring_view(*separator + 1) };
+        directory_parent = TRY(WindowsFileAccess::open_absolute(
+            bytes.substring_view(0, max(*separator, size_t { 3 })), Kind::Directory));
+#else
+        auto path = TRY(descriptor_path(source->descriptor().fd()));
+        auto bytes = path.bytes_as_string_view();
+        if (bytes == "/"sv)
+            return Error::from_errno(EXDEV);
+        source_name = LexicalPath::basename(bytes);
+        auto parent_path = LexicalPath::dirname(bytes);
+        directory_parent = TRY(open_entry(AT_FDCWD, parent_path.view(), Kind::Directory));
+#endif
+        source_parent = directory_parent.ptr();
+    }
+
+    TRY(check_public_directory(source_parent->fd()));
 
     Entry const* destination = nullptr;
     if (directory_token.has_value()) {
@@ -1568,7 +1606,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_file(Document ow
             auto const& entry = candidate.value;
             if (entry.owner == owner && entry.kind == Kind::Directory && entry.readable
                 && entry.writable && !entry.private_bucket
-                && TRY(same_file_descriptor(entry.descriptor(), *save.parent))) {
+                && TRY(same_file_descriptor(entry.descriptor(), *source_parent))) {
                 destination = &entry;
                 break;
             }
@@ -1586,17 +1624,16 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_file(Document ow
         return Error::from_errno(EINVAL);
 #endif
 
-    auto same_parent = TRY(same_file_descriptor(destination->descriptor(), *save.parent));
-    if (same_parent && destination_name == save.name) {
+    auto same_parent = TRY(same_file_descriptor(destination->descriptor(), *source_parent));
+    if (same_parent && destination_name == source_name) {
 #ifdef AK_OS_WINDOWS
-        auto current
-            = TRY(WindowsFileAccess::open_writable_child(*save.parent, save.name.view(), false));
+        auto current = TRY(WindowsFileAccess::open_child(*source_parent, source_name.view(), kind));
 #else
-        auto current = TRY(open_entry(save.parent->fd(), save.name.view(), Kind::File));
+        auto current = TRY(open_entry(source_parent->fd(), source_name.view(), kind));
 #endif
         if (!TRY(same_file_descriptor(*current, source->descriptor())))
             return Error::from_errno(EAGAIN);
-        return Handle { token, source->name, Kind::File, {}, source->native_reference };
+        return Handle { token, source->name, kind, {}, source->native_reference };
     }
 
     Optional<NativeReference> reference;
@@ -1616,23 +1653,37 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_native_file(Document ow
         reply_reference = TRY(copy_reference());
     }
 
-    auto new_parent = TRY(duplicate_file(destination->descriptor()));
-    auto state_parent = TRY(duplicate_file(*new_parent));
-    auto file = TRY(duplicate_file(source->descriptor()));
-    auto moved_file = TRY(adopt_nonnull_ref_or_enomem(
-        new (nothrow) EntryFile { move(file), move(state_parent), destination_name }));
-
-    TRY(move_file(*save.parent, save.name, *new_parent, destination_name, &source->descriptor()));
-
-    // Existing aliases keep their selected file but gain no authority over
-    // replacements at the destination of this moved grant.
     auto& entry = m_entries.find(token)->value;
-    entry.file = move(moved_file);
+    if (kind == Kind::File) {
+        auto new_parent = TRY(duplicate_file(destination->descriptor()));
+        auto state_parent = TRY(duplicate_file(*new_parent));
+        auto file = TRY(duplicate_file(source->descriptor()));
+        auto moved_file = TRY(adopt_nonnull_ref_or_enomem(
+            new (nothrow) EntryFile { move(file), move(state_parent), destination_name }));
+
+        TRY(move_file(
+            *source_parent, source_name, *new_parent, destination_name, &source->descriptor()));
+
+        // Existing aliases keep their selected file but gain no authority over
+        // replacements at the destination of this moved grant.
+        entry.file = move(moved_file);
+        auto& save = *save_target->value;
+        save.parent = move(new_parent);
+        save.name = move(destination_name);
+    } else {
+#ifdef AK_OS_WINDOWS
+        TRY(WindowsFileAccess::move_entry(*source_parent, source_name.view(),
+            destination->descriptor(), destination_name.view(), kind, 64, &source->descriptor(),
+            m_private_area.bytes_as_string_view()));
+#else
+        TRY(move_directory(*source_parent, source_name, destination->descriptor(), destination_name,
+            64, &source->descriptor(), [&](int fd) { return check_public_directory(fd); }));
+#endif
+    }
+
     entry.name = name;
     entry.native_reference = move(reference);
-    save.parent = move(new_parent);
-    save.name = move(destination_name);
-    return Handle { token, move(name), Kind::File, {}, move(reply_reference) };
+    return Handle { token, move(name), kind, {}, move(reply_reference) };
 }
 
 ErrorOr<void> FileAccessGrants::remove_child(

@@ -505,9 +505,12 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     return rename_relative(stage, directory, name, true);
 }
 
-static ErrorOr<void> lock_private_subtree(Core::File const& directory, Core::File const& target,
-    size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks)
+static ErrorOr<void> lock_move_subtree(Core::File const& directory, Core::File const& target,
+    size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks,
+    StringView protected_area)
 {
+    if (TRY(is_within(directory, protected_area)))
+        return Error::from_errno(EACCES);
     if (TRY(is_same_entry(directory, target)))
         return Error::from_errno(EXDEV);
 
@@ -530,7 +533,7 @@ static ErrorOr<void> lock_private_subtree(Core::File const& directory, Core::Fil
 
         auto opened = TRY(open_child(directory, entry->name.bytes_as_string_view(), entry->kind));
         if (entry->kind == Kind::Directory) {
-            TRY(lock_private_subtree(*opened, target, depth - 1, remaining, locks));
+            TRY(lock_move_subtree(*opened, target, depth - 1, remaining, locks, protected_area));
         } else {
             TRY(lock_file(*opened, true));
             TRY(locks.try_append(move(opened)));
@@ -542,12 +545,13 @@ static ErrorOr<void> lock_private_subtree(Core::File const& directory, Core::Fil
 
 ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_name,
     Core::File const& destination_directory, StringView destination_name, Kind kind,
-    size_t remaining_depth, Core::File const* expected_source)
+    size_t remaining_depth, Core::File const* expected_source, StringView protected_area)
 {
     if (kind == Kind::Directory) {
         auto source = TRY(open_relative(source_directory, source_name, kind, Access::Remove));
         auto contents = TRY(open_child(source_directory, source_name, kind));
-        if (!TRY(is_same_entry(*source, *contents)))
+        if (!TRY(is_same_entry(*source, *contents))
+            || (expected_source && !TRY(is_same_entry(*source, *expected_source))))
             return Error::from_errno(EAGAIN);
         size_t remaining = 4095;
         Vector<NonnullOwnPtr<Core::File>> locks;
@@ -556,8 +560,7 @@ ErrorOr<void> move_entry(Core::File const& source_directory, StringView source_n
                 unlock_file(*file);
         };
 
-        TRY(lock_private_subtree(
-            *contents, destination_directory, remaining_depth, remaining, locks));
+        TRY(lock_move_subtree(*contents, destination_directory, remaining_depth, remaining, locks));
         return rename_relative(*source, destination_directory, destination_name, false);
     }
 
