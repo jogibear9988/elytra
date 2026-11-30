@@ -19204,6 +19204,20 @@ original IDs and the refreshed revision preserves 267. The real macOS
 renderer build resumed after this generator failure. Runtime acceptance
 is still pending.
 
+## Lock staged writers for picked files across browser providers
+
+Picker-granted files now take the same shared or exclusive OS lock when
+opening a staged writer. They first verify that the opened file still
+matches the grant. Closing or aborting retires the lock with the writer
+descriptor. Atomic replacement and external-change checks remain in force.
+
+The macOS ARM64 headless session target passed, checking both lock
+directions through separate providers and a successful exclusive commit
+after the competing writer aborts. The candidate browser fixture also
+requests the exclusive mode through a save-picker handle. JavaScript
+syntax checks passed. Browser runtime and Windows and Linux remain
+pending. Shared writers still need full siloed close-order behavior.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -23,9 +23,9 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_metadata(
 
 ErrorOr<void> measure_bucket(Core::File const&, size_t depth, size_t& entries, u64& bytes);
 
-ErrorOr<void> lock_private(Core::File const&, bool exclusive);
+ErrorOr<void> lock_file(Core::File const&, bool exclusive);
 
-void unlock_private(Core::File const&);
+void unlock_file(Core::File const&);
 
 ErrorOr<void> flush(Core::File const&);
 

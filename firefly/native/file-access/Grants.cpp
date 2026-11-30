@@ -88,8 +88,7 @@ public:
     ~Writer()
     {
 #ifdef AK_OS_WINDOWS
-        if (private_bucket)
-            WindowsFileAccess::unlock_private(*original);
+        WindowsFileAccess::unlock_file(*original);
 #endif
         if (temporary_name.is_empty())
             return;
@@ -114,7 +113,7 @@ public:
 #ifdef AK_OS_WINDOWS
     ~SyncAccess()
     {
-        WindowsFileAccess::unlock_private(*file);
+        WindowsFileAccess::unlock_file(*file);
     }
 #endif
 };
@@ -452,8 +451,6 @@ ErrorOr<String> FileAccessGrants::begin_write(
         return Error::from_errno(EACCES);
     if (m_writers.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
-    if (!entry->private_bucket && lock == WriterLock::Exclusive)
-        return Error::from_errno(ENOTSUP);
     for (auto const& writer : m_writers) {
         if (writer.value->entry_token != token)
             continue;
@@ -477,16 +474,12 @@ ErrorOr<String> FileAccessGrants::begin_write(
 
     auto original
         = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
-    if (entry->private_bucket) {
-        TRY(WindowsFileAccess::lock_private(*original, lock == WriterLock::Exclusive));
-    } else if (!TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original))) {
+    if (!entry->private_bucket
+        && !TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original)))
         return Error::from_errno(EAGAIN);
-    }
 
-    ArmedScopeGuard unlock = [&] {
-        if (entry->private_bucket)
-            WindowsFileAccess::unlock_private(*original);
-    };
+    TRY(WindowsFileAccess::lock_file(*original, lock == WriterLock::Exclusive));
+    ArmedScopeGuard unlock = [&] { WindowsFileAccess::unlock_file(*original); };
 
     auto version = TRY(file_version_for(*original));
     auto file = TRY(WindowsFileAccess::create_stage(*parent, name.view(), *original));
@@ -525,17 +518,19 @@ ErrorOr<String> FileAccessGrants::begin_write(
     if (faccessat(parent->fd(), target->value->name.characters(), W_OK, AT_EACCESS) < 0)
         return Error::from_errno(errno);
 
-    auto original = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File));
-    if (entry->private_bucket) {
-        auto operation = lock == WriterLock::Exclusive ? LOCK_EX : LOCK_SH;
-        if (flock(original->fd(), operation | LOCK_NB) < 0)
-            return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
-    } else {
+    bool exclusive = lock == WriterLock::Exclusive;
+    auto original
+        = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File, exclusive));
+    if (!entry->private_bucket) {
         TRY(check_public_directory(parent->fd()));
         if (!identical(TRY(Core::System::fstat(original->fd())),
                 TRY(Core::System::fstat(entry->descriptor->fd()))))
             return Error::from_errno(EAGAIN);
     }
+
+    auto operation = exclusive ? LOCK_EX : LOCK_SH;
+    if (flock(original->fd(), operation | LOCK_NB) < 0)
+        return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
 
     auto version = TRY(file_version_for(*original));
 
@@ -871,7 +866,7 @@ ErrorOr<String> FileAccessGrants::begin_sync(
     auto file = TRY(
         entry->private_bucket->open_locator(entry->private_path->span(), Kind::File, writable));
 #ifdef AK_OS_WINDOWS
-    TRY(WindowsFileAccess::lock_private(*file, exclusive));
+    TRY(WindowsFileAccess::lock_file(*file, exclusive));
 #else
     if (flock(file->fd(), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) < 0)
         return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);

@@ -497,10 +497,10 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     return {};
 }
 
-ErrorOr<void> lock_private(Core::File const& file, bool exclusive)
+ErrorOr<void> lock_file(Core::File const& file, bool exclusive)
 {
-    // OPFS files have a 64 MiB quota. The coordination byte is beyond any
-    // data range so the native lock never prevents ordinary reads or writes.
+    // Put the lock near the end of the signed 64-bit offset range. Private
+    // synchronous I/O is quota-bound, and staged writes use a different file.
     OVERLAPPED range {};
     range.Offset = 0xfffffff0;
     range.OffsetHigh = 0x7fffffff;
@@ -513,7 +513,7 @@ ErrorOr<void> lock_private(Core::File const& file, bool exclusive)
     return {};
 }
 
-void unlock_private(Core::File const& file)
+void unlock_file(Core::File const& file)
 {
     OVERLAPPED range {};
     range.Offset = 0xfffffff0;
@@ -854,10 +854,10 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
 
     bool locked = honor_file_locks && kind == Kind::File;
     if (locked)
-        TRY(lock_private(entry, true));
+        TRY(lock_file(entry, true));
     ScopeGuard unlock = [&] {
         if (locked)
-            unlock_private(entry);
+            unlock_file(entry);
     };
 
     constexpr DWORD remove_name = 0x1;

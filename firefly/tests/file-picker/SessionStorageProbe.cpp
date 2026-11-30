@@ -88,6 +88,33 @@ int main(int argc, char** argv)
         require(page_grants.admit(page, view(first_profile), Grants::Kind::Directory).is_error(),
             "native pickers cannot grant access to temporary profiles");
 
+        auto save_path = QDir(QString::fromUtf8(canonical)).filePath("native-save.txt").toUtf8();
+        auto save_handle = MUST(page_grants.admit_save(page, view(save_path)));
+        auto other_native = MUST(worker_grants.admit_save(worker, view(save_path)));
+        auto external_writer = MUST(
+            page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Exclusive));
+        auto other_shared = worker_grants.begin_write(worker, other_native.token, false);
+        require(other_shared.is_error() && other_shared.error().code() == ENOLCK,
+            "a native exclusive writer blocks a shared stream in another provider");
+        MUST(page_grants.finish_write(page, external_writer, false));
+
+        auto shared_native = MUST(worker_grants.begin_write(worker, other_native.token, false));
+        auto other_exclusive = page_grants.begin_write(
+            page, save_handle.token, false, Grants::WriterLock::Exclusive);
+        require(other_exclusive.is_error() && other_exclusive.error().code() == ENOLCK,
+            "a native shared writer blocks an exclusive stream in another provider");
+        MUST(worker_grants.finish_write(worker, shared_native, false));
+
+        external_writer = MUST(
+            page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Exclusive));
+        MUST(page_grants.write(page, external_writer, 0, "native bytes"sv.bytes()));
+        MUST(page_grants.finish_write(page, external_writer, true));
+        auto saved_contents = MUST(page_grants.read(page, save_handle.token, 0, 32));
+        require(saved_contents.bytes() == "native bytes"sv.bytes(),
+            "a native exclusive writer commits after the competing stream is closed");
+        page_grants.release(page, save_handle.token);
+        worker_grants.release(worker, other_native.token);
+
         auto root = MUST(page_grants.admit_private(page, view(first_profile), origin));
         auto file
             = MUST(page_grants.child(page, root.token, "private.txt"sv, Grants::Kind::File, true));

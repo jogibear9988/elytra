@@ -337,7 +337,18 @@ const operations = [
   async () => {
     const handle = await showSaveFilePicker({ suggestedName: 'result.txt', startIn: selectedDirectory, id: 'fixtures' });
     check(handle.name === 'result.txt', 'save name');
-    let stream = await handle.createWritable();
+    const refreshedFileSystem = new URL(location.href).searchParams.has('check-direct-removal');
+    let stream = await handle.createWritable(refreshedFileSystem ? { mode: 'exclusive' } : {});
+    if (refreshedFileSystem) {
+      let conflict = false;
+      try {
+        const second = await handle.createWritable();
+        await second.abort();
+      } catch (error) {
+        conflict = error.name === 'NoModificationAllowedError';
+      }
+      check(conflict, 'a picker-granted exclusive stream blocks another writer');
+    }
     check(stream instanceof FileSystemWritableFileStream && stream instanceof WritableStream, 'writable stream type');
     await stream.write('hello world');
     await stream.seek(6);
