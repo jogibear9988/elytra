@@ -14,7 +14,7 @@ namespace Firefly {
 class FileAccessGrants {
 public:
     enum class Kind : u8 { File, Directory };
-    enum class WriterLock : u8 { Shared, Exclusive };
+    enum class WriterLock : u8 { Shared, Exclusive, Siloed };
 
     struct NativeReference {
         String ticket;
@@ -167,6 +167,7 @@ private:
 
     struct Cursor;
     struct SaveTarget;
+    struct WriteSequence;
     struct Writer;
     struct SyncAccess;
     static constexpr size_t max_cursors = 32;

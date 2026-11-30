@@ -112,6 +112,39 @@ int main(int argc, char** argv)
         auto saved_contents = MUST(page_grants.read(page, save_handle.token, 0, 32));
         require(saved_contents.bytes() == "native bytes"sv.bytes(),
             "a native exclusive writer commits after the competing stream is closed");
+        auto sibling_native = MUST(worker_grants.admit_save(worker, view(save_path)));
+        auto first_stage = MUST(
+            page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Siloed));
+        auto second_stage = MUST(worker_grants.begin_write(
+            worker, sibling_native.token, false, Grants::WriterLock::Siloed));
+        MUST(page_grants.write(page, first_stage, 0, "last close"sv.bytes()));
+        MUST(worker_grants.write(worker, second_stage, 0, "first close"sv.bytes()));
+        MUST(worker_grants.finish_write(worker, second_stage, true));
+        auto intermediate = MUST(worker_grants.read(worker, sibling_native.token, 0, 32));
+        require(intermediate.bytes() == "first close"sv.bytes(),
+            "a siloed close publishes its own swap file immediately");
+        auto during_sibling = worker_grants.begin_write(
+            worker, sibling_native.token, false, Grants::WriterLock::Exclusive);
+        require(during_sibling.is_error() && during_sibling.error().code() == ENOLCK,
+            "a pending siloed writer keeps the native replacement locked");
+        MUST(page_grants.finish_write(page, first_stage, true));
+        auto completed = MUST(page_grants.read(page, save_handle.token, 0, 32));
+        require(completed.bytes() == "last close"sv.bytes(),
+            "siloed native writers publish in close order across providers");
+
+        auto pending = MUST(
+            page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Siloed));
+        MUST(page_grants.write(page, pending, 0, "staged data"sv.bytes()));
+        QFile external_file(QString::fromUtf8(save_path));
+        require(external_file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && external_file.write("outside") == 7,
+            "simulate another application changing the native save destination");
+        external_file.close();
+        require(page_grants.finish_write(page, pending, true).is_error(),
+            "a siloed writer cannot overwrite an unrelated external change");
+        auto outside = MUST(page_grants.read(page, save_handle.token, 0, 32));
+        require(outside.bytes() == "outside"sv.bytes(), "the external edit stays on disk");
+        worker_grants.release(worker, sibling_native.token);
         page_grants.release(page, save_handle.token);
         worker_grants.release(worker, other_native.token);
 
@@ -143,6 +176,23 @@ int main(int argc, char** argv)
         require(copied_handle_read.is_error() && copied_handle_read.error().code() == ENOLCK,
             "an exclusive writer rejects a synchronous read lock");
         MUST(page_grants.finish_write(page, exclusive, false));
+
+        auto private_first
+            = MUST(page_grants.begin_write(page, file.token, false, Grants::WriterLock::Siloed));
+        auto private_second
+            = MUST(page_grants.begin_write(page, file.token, false, Grants::WriterLock::Siloed));
+        MUST(page_grants.write(page, private_first, 0, "draft first"sv.bytes()));
+        MUST(page_grants.write(page, private_second, 0, "draft second"sv.bytes()));
+        MUST(page_grants.finish_write(page, private_first, true));
+        auto during_sync = worker_grants.begin_sync(worker, copied.token, true, true);
+        require(during_sync.is_error() && during_sync.error().code() == ENOLCK,
+            "a siloed private stream keeps synchronous writers out after a sibling commits");
+        MUST(page_grants.truncate(page, private_second, 0));
+        MUST(page_grants.write(page, private_second, 0, "session bytes"sv.bytes()));
+        MUST(page_grants.finish_write(page, private_second, true));
+        auto private_saved = MUST(worker_grants.read(worker, copied.token, 0, 32));
+        require(private_saved.bytes() == "session bytes"sv.bytes(),
+            "two siloed streams from one private handle publish their separate stages");
 
         auto sync = MUST(worker_grants.begin_sync(worker, copied.token, true, true));
         constexpr u64 private_quota = 64 * 1024 * 1024;

@@ -319,9 +319,10 @@ namespace {
         }
 
         if (operation == "beginWrite"sv) {
-            auto lock = options.get_bool("exclusive"sv).value_or(false)
-                ? FileAccessGrants::WriterLock::Exclusive
-                : FileAccessGrants::WriterLock::Shared;
+            using WriterLock = FileAccessGrants::WriterLock;
+            auto lock = WriterLock::Shared;
+            if (auto exclusive = options.get_bool("exclusive"sv); exclusive.has_value())
+                lock = *exclusive ? WriterLock::Exclusive : WriterLock::Siloed;
             open_writer(reply, grants, *token,
                 options.get_bool("keepExistingData"sv).value_or(false), lock, move(permission));
             return;

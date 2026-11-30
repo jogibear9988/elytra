@@ -3,6 +3,7 @@
 #include <AK/ByteString.h>
 #include <AK/CharacterTypes.h>
 #include <AK/Function.h>
+#include <AK/IntrusiveList.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/LexicalPath.h>
@@ -71,31 +72,88 @@ struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
     NonnullOwnPtr<Core::File> directory;
 };
 
+struct FileAccessGrants::WriteSequence : RefCounted<WriteSequence> {
+    WriteSequence(ByteString name, WriterLock mode, NonnullOwnPtr<Core::File> parent,
+        NonnullOwnPtr<Core::File> current, String version)
+        : name(move(name))
+        , mode(mode)
+        , parent(move(parent))
+        , current(move(current))
+        , version(move(version))
+    {
+        if (mode == WriterLock::Siloed)
+            active().append(*this);
+    }
+
+    ~WriteSequence()
+    {
+        if (mode == WriterLock::Siloed)
+            active().remove(*this);
+        unlock(*current);
+    }
+
+    static ErrorOr<NonnullRefPtr<WriteSequence>> acquire(ByteString const&, WriterLock,
+        NonnullOwnPtr<Core::File> parent, NonnullOwnPtr<Core::File> original);
+
+    static ErrorOr<void> lock(Core::File const& file, WriterLock mode)
+    {
+#ifdef AK_OS_WINDOWS
+        return WindowsFileAccess::lock_file(file, mode == WriterLock::Exclusive);
+#else
+        auto operation = mode == WriterLock::Exclusive ? LOCK_EX : LOCK_SH;
+        if (flock(file.fd(), operation | LOCK_NB) < 0)
+            return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
+        return {};
+#endif
+    }
+
+    static void unlock(Core::File const& file)
+    {
+#ifdef AK_OS_WINDOWS
+        WindowsFileAccess::unlock_file(file);
+#else
+        (void)flock(file.fd(), LOCK_UN);
+#endif
+    }
+
+    ByteString name;
+    WriterLock mode;
+    NonnullOwnPtr<Core::File> parent;
+    NonnullOwnPtr<Core::File> current;
+    Optional<String> version;
+
+private:
+    // The browser dispatches filesystem operations for windows and workers on
+    // its application thread. The list shares authority across their providers
+    // for the lifetime of the staged writers.
+    IntrusiveListNode<WriteSequence> m_active_node;
+
+    static IntrusiveList<&WriteSequence::m_active_node>& active()
+    {
+        static IntrusiveList<&WriteSequence::m_active_node> sequences;
+        return sequences;
+    }
+};
+
 struct FileAccessGrants::Writer {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
     Document owner;
     String entry_token;
-    NonnullOwnPtr<Core::File> parent;
+    NonnullRefPtr<WriteSequence> sequence;
     NonnullOwnPtr<Core::File> file;
     ByteString temporary_name;
     RefPtr<PrivateBucket> private_bucket;
-    NonnullOwnPtr<Core::File> original;
-    String original_version;
-    WriterLock lock;
 
     ~Writer()
     {
-#ifdef AK_OS_WINDOWS
-        WindowsFileAccess::unlock_file(*original);
-#endif
         if (temporary_name.is_empty())
             return;
 #ifdef AK_OS_WINDOWS
         (void)WindowsFileAccess::discard_stage(*file);
 #else
-        (void)unlinkat(parent->fd(), temporary_name.characters(), 0);
+        (void)unlinkat(sequence->parent->fd(), temporary_name.characters(), 0);
 #endif
     }
 };
@@ -347,22 +405,28 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_save(Document owner, S
 #endif
 }
 
+static ErrorOr<NonnullOwnPtr<Core::File>> duplicate_file(Core::File const& file)
+{
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::duplicate(file);
+#else
+    auto fd = fcntl(file.fd(), F_DUPFD_CLOEXEC, 0);
+    if (fd < 0)
+        return Error::from_errno(errno);
+    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
+    auto duplicate = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Read));
+    close.disarm();
+    return duplicate;
+#endif
+}
+
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::duplicate_read_grant(
     Document owner, String const& token)
 {
     auto entry = TRY(lookup(owner, token));
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
-#ifdef AK_OS_WINDOWS
-    auto file = TRY(WindowsFileAccess::duplicate(*entry->descriptor));
-#else
-    auto fd = fcntl(entry->descriptor->fd(), F_DUPFD_CLOEXEC, 0);
-    if (fd < 0)
-        return Error::from_errno(errno);
-    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
-    auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Read));
-    close.disarm();
-#endif
+    auto file = TRY(duplicate_file(*entry->descriptor));
     // Keep the display name alive if adding an entry relocates the table.
     auto name = entry->name;
     auto reference = entry->native_reference;
@@ -442,6 +506,37 @@ static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const&
 #endif
 }
 
+ErrorOr<NonnullRefPtr<FileAccessGrants::WriteSequence>> FileAccessGrants::WriteSequence::acquire(
+    ByteString const& name, WriterLock mode, NonnullOwnPtr<Core::File> parent,
+    NonnullOwnPtr<Core::File> original)
+{
+    auto version = TRY(file_version_for(*original)).fingerprint;
+    if (mode == WriterLock::Siloed) {
+        for (auto& sequence : active()) {
+            if (sequence.name != name)
+                continue;
+#ifdef AK_OS_WINDOWS
+            bool same_parent = TRY(WindowsFileAccess::is_same_entry(*sequence.parent, *parent));
+#else
+            bool same_parent = identical(TRY(Core::System::fstat(sequence.parent->fd())),
+                TRY(Core::System::fstat(parent->fd())));
+#endif
+            if (!same_parent)
+                continue;
+            if (sequence.version != version)
+                return Error::from_errno(EAGAIN);
+            return NonnullRefPtr { sequence };
+        }
+    }
+
+    TRY(lock(*original, mode));
+    ArmedScopeGuard unlock_on_error = [&] { unlock(*original); };
+    auto sequence = TRY(adopt_nonnull_ref_or_enomem(
+        new (nothrow) WriteSequence { name, mode, move(parent), move(original), move(version) }));
+    unlock_on_error.disarm();
+    return sequence;
+}
+
 ErrorOr<String> FileAccessGrants::begin_write(
     Document owner, String const& token, bool keep_existing_data, WriterLock lock)
 {
@@ -454,9 +549,11 @@ ErrorOr<String> FileAccessGrants::begin_write(
     for (auto const& writer : m_writers) {
         if (writer.value->entry_token != token)
             continue;
-        if (lock == WriterLock::Exclusive || writer.value->lock == WriterLock::Exclusive)
+        auto active_mode = writer.value->sequence->mode;
+        if (lock == WriterLock::Exclusive || active_mode == WriterLock::Exclusive)
             return Error::from_errno(ENOLCK);
-        return Error::from_errno(EBUSY);
+        if (lock != WriterLock::Siloed || active_mode != WriterLock::Siloed)
+            return Error::from_errno(EBUSY);
     }
 
     // Public files can be much larger than the private quota. Bound their copy on the IPC thread.
@@ -478,22 +575,21 @@ ErrorOr<String> FileAccessGrants::begin_write(
         && !TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original)))
         return Error::from_errno(EAGAIN);
 
-    TRY(WindowsFileAccess::lock_file(*original, lock == WriterLock::Exclusive));
-    ArmedScopeGuard unlock = [&] { WindowsFileAccess::unlock_file(*original); };
-
-    auto version = TRY(file_version_for(*original));
-    auto file = TRY(WindowsFileAccess::create_stage(*parent, name.view(), *original));
+    auto sequence
+        = TRY(WriteSequence::acquire(target->value->name, lock, move(parent), move(original)));
+    auto file
+        = TRY(WindowsFileAccess::create_stage(*sequence->parent, name.view(), *sequence->current));
     ArmedScopeGuard discard = [&] { (void)WindowsFileAccess::discard_stage(*file); };
 
     if (keep_existing_data) {
-        auto size = TRY(WindowsFileAccess::size(*original));
+        auto size = TRY(WindowsFileAccess::size(*sequence->current));
         if (!entry->private_bucket && size > max_native_initial_copy)
             return Error::from_errno(E2BIG);
         if (entry->private_bucket)
             TRY(entry->private_bucket->check_growth(size));
         for (u64 offset = 0; offset < size;) {
-            auto bytes = TRY(
-                WindowsFileAccess::read(*original, offset, min<u64>(max_read_size, size - offset)));
+            auto bytes = TRY(WindowsFileAccess::read(
+                *sequence->current, offset, min<u64>(max_read_size, size - offset)));
             if (bytes.is_empty())
                 return Error::from_errno(EAGAIN);
             TRY(file->write_until_depleted(bytes.bytes()));
@@ -501,12 +597,11 @@ ErrorOr<String> FileAccessGrants::begin_write(
         }
     }
 
-    auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(original), move(version.fingerprint), lock };
+    auto* writer = new (nothrow)
+        Writer { owner, token, move(sequence), move(file), move(name), entry->private_bucket };
     if (!writer)
         return Error::from_errno(ENOMEM);
     discard.disarm();
-    unlock.disarm();
     TRY(m_writers.try_set(writer_token, adopt_own(*writer)));
     return writer_token;
 #else
@@ -528,24 +623,21 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(EAGAIN);
     }
 
-    auto operation = exclusive ? LOCK_EX : LOCK_SH;
-    if (flock(original->fd(), operation | LOCK_NB) < 0)
-        return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
-
-    auto version = TRY(file_version_for(*original));
-
+    auto sequence
+        = TRY(WriteSequence::acquire(target->value->name, lock, move(parent), move(original)));
+    auto parent_fd = sequence->parent->fd();
     auto fd = openat(
-        parent->fd(), name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        parent_fd, name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0)
         return Error::from_errno(errno);
 
     // Until the Writer is registered, the stack owns the descriptor and temporary name.
-    ArmedScopeGuard unlink_on_error = [&] { (void)unlinkat(parent->fd(), name.characters(), 0); };
+    ArmedScopeGuard unlink_on_error = [&] { (void)unlinkat(parent_fd, name.characters(), 0); };
     ArmedScopeGuard close_on_error = [&] { (void)Core::System::close(fd); };
     auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
     close_on_error.disarm();
     if (keep_existing_data) {
-        auto descriptor = original->fd();
+        auto descriptor = sequence->current->fd();
         auto metadata = TRY(Core::System::fstat(descriptor));
         auto size = static_cast<u64>(metadata.st_size);
         if (!entry->private_bucket && size > max_native_initial_copy)
@@ -561,8 +653,8 @@ ErrorOr<String> FileAccessGrants::begin_write(
         }
     }
 
-    auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(original), move(version.fingerprint), lock };
+    auto* writer = new (nothrow)
+        Writer { owner, token, move(sequence), move(file), move(name), entry->private_bucket };
     if (!writer)
         return Error::from_errno(ENOMEM);
     unlink_on_error.disarm();
@@ -685,24 +777,41 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     auto entry = m_entries.find(writer->entry_token);
     auto target = m_save_targets.find(writer->entry_token);
     VERIFY(entry != m_entries.end() && target != m_save_targets.end());
+    auto& sequence = *writer->sequence;
+    if (!sequence.version.has_value())
+        return Error::from_errno(EAGAIN);
+
+    // Keep an OS lock on the published inode while sibling stages are open.
+    // The writable grant needs its own descriptor after the replacement.
+    OwnPtr<Core::File> published;
+    ArmedScopeGuard unlock_stage = [&] {
+        if (published)
+            WriteSequence::unlock(*writer->file);
+    };
+
+    if (sequence.mode == WriterLock::Siloed) {
+        auto duplicate = TRY(duplicate_file(*writer->file));
+        TRY(WriteSequence::lock(*writer->file, sequence.mode));
+        published = move(duplicate);
+    }
 
 #ifdef AK_OS_WINDOWS
     if (writer->private_bucket) {
         auto const& path = *entry->value.private_path;
         auto current_parent = TRY(writer->private_bucket->open_locator(
             path.span().slice(0, path.size() - 1), Kind::Directory));
-        if (!TRY(WindowsFileAccess::is_same_entry(*current_parent, *writer->parent)))
+        if (!TRY(WindowsFileAccess::is_same_entry(*current_parent, *sequence.parent)))
             return Error::from_errno(EAGAIN);
     } else {
-        TRY(check_public_directory(writer->parent->fd()));
+        TRY(check_public_directory(sequence.parent->fd()));
     }
 
     TRY(WindowsFileAccess::publish_stage(
-        *writer->file, *writer->parent, target->value->name.view(), writer->original_version));
+        *writer->file, *sequence.parent, target->value->name.view(), *sequence.version));
 #else
-    auto parent = writer->parent->fd();
+    auto parent = sequence.parent->fd();
     auto* name = target->value->name.characters();
-    auto original_fd = writer->original->fd();
+    auto original_fd = sequence.current->fd();
     if (writer->private_bucket) {
         auto const& path = *entry->value.private_path;
         auto current_parent = TRY(writer->private_bucket->open_locator(
@@ -730,14 +839,27 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
 
     TRY(same_entry(original_fd, name));
     TRY(same_entry(writer->file->fd(), writer->temporary_name.characters()));
-    if (TRY(file_version_for(*writer->original)).fingerprint != writer->original_version)
+    if (TRY(file_version_for(*sequence.current)).fingerprint != *sequence.version)
         return Error::from_errno(EAGAIN);
     if (renameat(parent, writer->temporary_name.characters(), parent, name) < 0)
         return Error::from_errno(errno);
 #endif
 
     writer->temporary_name = {};
-    entry->value.descriptor = move(writer->file);
+    if (published) {
+        WriteSequence::unlock(*sequence.current);
+        sequence.current = move(writer->file);
+        unlock_stage.disarm();
+        // Renaming can change the fingerprint. If querying it fails, keep the
+        // successful commit and prevent sibling stages from publishing blindly.
+        auto version = file_version_for(*sequence.current);
+        sequence.version
+            = version.is_error() ? Optional<String> {} : version.release_value().fingerprint;
+        entry->value.descriptor = published.release_nonnull();
+    } else {
+        entry->value.descriptor = move(writer->file);
+    }
+
     return {};
 }
 

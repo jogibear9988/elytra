@@ -389,6 +389,18 @@ const operations = [
     // Reopen immediately after the final errored stream as well.
     const afterError = await handle.createWritable({ keepExistingData: true });
     await afterError.close();
+
+    if (refreshedFileSystem) {
+      const firstStage = await handle.createWritable({ mode: 'siloed' });
+      const secondStage = await handle.createWritable();
+      await firstStage.write('first close');
+      await secondStage.write('hello Elytra');
+      check(await (await handle.getFile()).text() === 'hello Elytra', 'siloed writes are staged independently');
+      await firstStage.close();
+      check(await (await handle.getFile()).text() === 'first close', 'first siloed close publishes its own data');
+      await secondStage.close();
+      check(await (await handle.getFile()).text() === 'hello Elytra', 'last siloed close publishes its own data');
+    }
   },
   async () => {
     const changed = new Promise((resolve) => {
@@ -906,9 +918,9 @@ try {
     await internals.gcAsync();
     let reopened;
     for (let attempt = 0; attempt < 20; ++attempt) {
-      try { reopened = await file.createWritable(); }
+      try { reopened = await file.createWritable({ mode: 'exclusive' }); }
       catch (error) {
-        if (error.name !== 'InvalidStateError') throw error;
+        if (error.name !== 'InvalidStateError' && error.name !== 'NoModificationAllowedError') throw error;
         await new Promise(resolve => setTimeout(resolve, 10));
         continue;
       }

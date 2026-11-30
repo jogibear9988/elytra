@@ -19231,6 +19231,24 @@ IPC generation, with linking and browser acceptance still pending.
 This candidate commit is for native CI. The master branch keeps the current
 accepted pin until the requested platform gates report their results.
 
+## Publish siloed file writes in close order
+
+The refreshed renderer's private and picker-granted files share a write
+sequence across browser providers for the same opened directory and name.
+Each siloed stream keeps its own staging file. Closing a stream atomically
+publishes that stage and transfers the shared lock to the replacement
+while its sibling streams remain open. The provider only advances the
+accepted fingerprint after one of its own publications and rejects
+unrelated external changes.
+
+The macOS ARM64 session target passed with open and close order reversed,
+parallel streams from one handle, exclusion of sync and exclusive access
+after replacement, and retention of outside edits. The browser fixture
+checks both publications through WebIDL. It requests an exclusive lock
+when checking garbage collection so another siloed stream cannot mask a
+leaked writer. Script and source-style checks passed. The refreshed renderer
+and the Windows and Linux storage paths still need runtime acceptance.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
