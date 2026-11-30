@@ -71,9 +71,7 @@ class AudioComposition(unittest.TestCase):
         # or duplicated seam. Each mutation passes the hash guard in isolation,
         # then the real production anchor validator must refuse it.
         anchors = {
-            "audio_context.rs": "    allowed_to_start: bool,",
-            "audio_scheduled_source_node.rs": "        // FIXME: 5. Send a control message to the associated AudioContext to start running its rendering thread only when all the following conditions are met:",
-            "audio_buffer_source_node.rs": "        // FIXME: 6. Send a control message to the associated AudioContext to start running its rendering thread only when all the following conditions are met:",
+            "audio_context.rs": "    fn start_rendering_audio_graph(&self, vm: &Vm) -> bool {",
         }
         for name, anchor in anchors.items():
             original = (SOURCE / name).read_text()

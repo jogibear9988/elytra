@@ -39,20 +39,23 @@ ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = Path(os.environ.get("FIREFLY_LADYBIRD_RUST_SOURCE", ROOT / "vendor/ladybird"))
 SOURCE = UPSTREAM / "Libraries/LibWeb/Bindings/Rust/src"
 PINS = {
-    "lib.rs": "14ea5e279f7efa520231a0f6d368dc736470c82434e22f68b4807152d2be611d",
+    "lib.rs": "8e116fd348f75bf17778b67325db5d527dd1641e943169b03e115806dce33a80",
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
     **{f"web_audio/{name}": digest for name, digest in AUDIO_PINS.items()},
+    # Both upstream source-start paths must continue to call AudioContext's gate.
+    "web_audio/audio_scheduled_source_node.rs": "3467495ebdbb9dae2b18d86924eff3cfc37e6885df41b695dad345c2daf876e1",
+    "web_audio/audio_buffer_source_node.rs": "9cb7c08523364347bf19db2283a201875b9ed7492f67bd659ad6761b7e26df42",
     **_ports.PINS,
     **_permissions.PINS,
 }
 ROOT_MODULES = frozenset(
     """
     rust_demangle rust_panic ak_format animations ffi_test_stubs bindings canvas_2d clipboard compositor_connection
-    compression cookie_store credential_management crypto css dom domurl encoding event_timing
+    compression content_security_policy cookie_store credential_management crypto css dom domurl encoding event_timing
     encrypted_media_extensions fetch file_api gamepad geolocation geometry high_resolution_time html indexed_db internals largest_contentful_paint
-    navigation_timing notifications_api paint_timing performance_timeline permissions permissions_api permissions_policy platform
-    resource_timing server_timing speech storage_api streams trusted_types ui_events
-    url_pattern user_timing web_assembly web_gl web_locks web_vtt webidl webrtc xhr web_audio
+    media_capture media_source_extensions navigation_timing notifications_api paint_timing performance_timeline permissions permissions_api permissions_policy picture_in_picture platform
+    request_idle_callback resource_timing server_timing speech storage_api streams svg trusted_types ui_events
+    url_pattern user_timing web_assembly web_authentication web_gl web_locks web_vtt webidl webrtc xhr web_audio
     webgl_constants webgl_proxy webgl_wire_model
 """.split()
 )
@@ -70,7 +73,26 @@ AUDIO_MODULES = frozenset(
 """.split()
 )
 HTML_MODULES = frozenset(
-    "canvas_path color_stops predefined_color_space broadcast_channel canvas_compositing canvas_draw_image canvas_draw_path canvas_fill_stroke_styles canvas_filters canvas_gradient canvas_image_data canvas_image_smoothing canvas_path_drawing_styles canvas_pattern canvas_rect canvas_rendering_context2d canvas_rendering_context2d_settings canvas_settings canvas_shadow_styles canvas_state canvas_text canvas_text_drawing_styles canvas_transform event_source exports global_event_handlers html_form_element image_bitmap image_bitmap_rendering_context image_data message_channel message_port navigable navigator numbers offscreen_canvas offscreen_canvas_rendering_context2d path2d port_channel sanitizer sanitizer_configuration storage storage_event structured_serialize text_metrics text_track_cue visibility_state visibility_state_entry window window_or_worker_global_scope".split()
+    """
+    bar_prop before_unload_event broadcast_channel canvas_compositing canvas_draw_image
+    canvas_draw_path canvas_fill_stroke_styles canvas_filters canvas_gradient canvas_image_data
+    canvas_image_smoothing canvas_path canvas_path_drawing_styles canvas_pattern canvas_rect
+    canvas_rendering_context2d canvas_rendering_context2d_settings canvas_settings
+    canvas_shadow_styles canvas_state canvas_text canvas_text_drawing_styles canvas_transform
+    color_stops command_event data_transfer data_transfer_item data_transfer_item_list
+    dom_string_list dom_string_map drag_data_store drag_event error_event event_source exports
+    form_data_event global_event_handlers hash_change_event html_data_list_element html_form_element
+    html_legend_element html_map_element html_table_cell_element html_table_element
+    html_table_row_element html_table_section_element html_title_element image_bitmap
+    image_bitmap_rendering_context image_data media_error message_channel message_event message_port
+    mime_type mime_type_array navigable navigation_current_entry_change_event navigation_type
+    navigator numbers offscreen_canvas offscreen_canvas_rendering_context2d page_swap_event
+    page_transition_event path2d plugin plugin_array pop_state_event port_channel
+    predefined_color_space promise_rejection_event sanitizer sanitizer_configuration storage
+    storage_event structured_serialize submit_event text_metrics text_track_cue toggle_event
+    track_event video_playback_quality visibility_state visibility_state_entry window
+    window_or_worker_global_scope
+    """.split()
 )
 MODULE = re.compile(r'^(?:#\[path = "([^"\n]+)"\]\n)?((?:pub(?:\([^)]*\))? )?mod (\w+);)$', re.M)
 FOOTER = "// Owned WebAudio routing build input: "

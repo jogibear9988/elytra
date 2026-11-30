@@ -3,8 +3,8 @@
 import hashlib
 
 PINS = {
-    "html/message_port.rs": "7799e08bd16a066cced2b1f425fc98094975a5e9010728abaded3a400ed823cf",
-    "html/mod.rs": "c1518f00d956b6f35e7a731a213a9854ba5f57a6d468be9b9a07ef0993bbb337",
+    "html/message_port.rs": "5720005a7c783a20ee774b61cb2e2b0787a54b9cfd1d92a3ae17c4cafed37ac6",
+    "html/mod.rs": "85442024950f8313825e551813c840d95887be1a30f3d5b9774334ac5183e556",
     "ffi_test_stubs.rs": "7ffb70a758530761ceb7561fcf2cffc26c7fa5856706b9dfaee7f6393ded171e",
 }
 FIELDS = """    // Native-only observation follows legitimate transfers, never JS properties.
@@ -180,9 +180,10 @@ def replacements():
             "    pub(crate) fn close_steps(&self) {",
             "    pub(crate) fn close_steps(&self) {\n        self.firefly_observer_closing();",
         ),
+        # A closed peer is handled after already queued receipts have drained.
         (
-            "        if !sent {\n            this.disentangle();",
-            "        if !sent {\n            this.firefly_observer_closed();\n            this.disentangle();",
+            "        if failed_while_open {\n            this.disentangle();",
+            "        if failed_while_open {\n            this.firefly_observer_closed();\n            this.disentangle();",
         ),
         (
             "        this.clear_message_queues();\n\n        Ok(())\n    }\n\n    // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:transfer-receiving-steps",

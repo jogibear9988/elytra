@@ -18387,6 +18387,25 @@ the internal chunk rearm on their existing owners. The source and header
 pins, byte-preservation check, and missing and ambiguous seam tests
 passed. Native timer acceptance still needs the linked candidate.
 
+## Port WebAudio startup and MessagePort ownership to the November 30 candidate
+
+The renderer's autoplay policy now uses Ladybird's shared AudioContext
+admission method. Constructor, resume, and both source-start paths
+still require native admission. Queued completions revalidate the
+captured authorization before publishing a running state. Pending resume
+promises continue to settle on document retirement. The renderer keeps
+upstream's graph startup, explicit suspensions, and source routing.
+
+The MessagePort observer now distinguishes a send failure on a live
+transport from normal peer shutdown. Already queued messages drain
+before the downstream observer receives close. The Rust entry generator
+preserves the candidate's new HTML and other binding modules.
+
+Adapter drift, byte restoration, Rust type checking with generated
+WebIDL for the composed binding crate, and the native compiler driver's
+argument transport passed. CMake now passes the earlier Rust gate.
+Native framework and browser acceptance still require a linked candidate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
