@@ -19707,6 +19707,22 @@ with the preceding Ladybird `676a261e5` build. The native check does
 not exercise renderer IPC or explain the earlier browser failure.
 The fresh `6ac468845` build and browser check remain pending.
 
+## Adapt generated renderer hooks to upstream HTML form changes
+
+Ladybird `6ac468845` adds a Rust binding module for the HTML label
+element. Firefly routes the declaration to the original upstream file
+and still requires the exact reviewed module list and source digest.
+The updated HTML input implementation keeps the selected-file creation
+seam intact. Firefly accepts its reviewed fingerprint and regenerates
+the existing provenance hook without editing Ladybird.
+
+The WebAudio Rust-routing and native MessagePort adapter checks passed,
+including the exact reversal and drift controls. The input-provenance
+generator passed the pin, reversal and missing/duplicate seam checks.
+The complete macOS ARM64 Release renderer graph configured with the
+patched `6ac468845` source. Native compilation, browser acceptance and the
+hosted platform gates remain in progress.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -55,6 +55,7 @@ PREVIOUS_ROOT = "8e116fd348f75bf17778b67325db5d527dd1641e943169b03e115806dce33a8
 FILESYSTEM_ROOT = "94435afa788351f80d66a60cec865104bbcf447c6b97d0fcdcbe94dd8115af56"
 HTML_ELEMENT_ROOT = "b93993cbf87498960e494b692e972f995e842576114bd8353eccd9eab94cc088"
 HTML_FORM_ROOT = "0af80b51b7b7dffe670d17fc3aef6e1300a93e2af57615abcb9fe8a7ae5ac18e"
+HTML_LABEL_ROOT = "91d53bc4c902be64990d138094df110ccd31c199b0c955f1a3991c7dfd4d38b3"
 PINS = {
     "lib.rs": (PREVIOUS_ROOT, FILESYSTEM_ROOT),
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
@@ -63,7 +64,7 @@ PINS = {
     "web_audio/audio_scheduled_source_node.rs": "3467495ebdbb9dae2b18d86924eff3cfc37e6885df41b695dad345c2daf876e1",
     "web_audio/audio_buffer_source_node.rs": "9cb7c08523364347bf19db2283a201875b9ed7492f67bd659ad6761b7e26df42",
     **_ports.PINS,
-    "html/mod.rs": (_ports.PINS["html/mod.rs"], HTML_ELEMENT_ROOT, HTML_FORM_ROOT),
+    "html/mod.rs": (_ports.PINS["html/mod.rs"], HTML_ELEMENT_ROOT, HTML_FORM_ROOT, HTML_LABEL_ROOT),
     **_permissions.PINS,
     **_events.PINS,
     "dom/mod.rs": _events.DOM_PIN,
@@ -137,6 +138,8 @@ def routed_modules(name, source_digest):
     """Route declarations from the reviewed crate layouts."""
     if name == "lib.rs":
         return ROOT_MODULES | ({"file_system"} if source_digest == FILESYSTEM_ROOT else set())
+    if source_digest == HTML_LABEL_ROOT:
+        return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | {"html_label_element"}
     if source_digest == HTML_FORM_ROOT:
         return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES
     if source_digest == HTML_ELEMENT_ROOT:

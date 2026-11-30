@@ -345,7 +345,10 @@ The refresh adds staged `siloed` and `exclusive` writable streams and
 the `FileSystemHandle.move()` overloads. The native macOS provider tests
 cover close order, locking, and moves. The linked macOS renderer at
 Ladybird `f5ebd838d` passed the picker, write, move, remove and worker
-checks. Browser acceptance for the newer `676a261e5` pin is pending.
+checks. An earlier file-backed snapshot build at `676a261e5` passed
+the macOS browser fixture on repeat runs after a transient read failure.
+The latest adapters and snapshot changes are under review on the
+`6ac468845` pin.
 
 With `keepExistingData: true`, the candidate prepares the staged copy in
 one-MiB steps and resolves `createWritable()` after the copy completes.
