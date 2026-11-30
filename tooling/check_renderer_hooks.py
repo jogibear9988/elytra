@@ -19,6 +19,7 @@ HOOKS = {
         "report_exception_for_callback",
         "invoke_event_handler",
         "event_listener_list_changed",
+        "run_event_listener_list_changed_steps",
         "add_abort_algorithm",
     ],
     "Libraries/LibWeb/DOM/MutationObserver.cpp": ["m_node_list"],
@@ -29,7 +30,6 @@ EXPECTED_COUNTS = {
     "invoke_callback": 3,
     "m_timers": 14,
     "m_node_list": 3,
-    "event_listener_list_changed": 2,
     "invoke_event_handler": 2,
 }
 

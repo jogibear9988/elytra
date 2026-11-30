@@ -600,7 +600,7 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
         auto event = Web::DOM::Event::create(
             document.window()->principal_realm().global_object(), "firefly-listener"_fly_string);
         for (auto const& listener : snapshot) {
-            if (!listener->removed || Firefly::Callbacks::has_listener(document, *listener))
+            if (!listener->removed() || Firefly::Callbacks::has_listener(document, *listener))
                 return Error::from_string_literal("Detached listener remained in target map");
             // A retained native dispatch reference must still be denied before
             // wrapper construction, even after targeted registration removal.
@@ -686,7 +686,7 @@ ErrorOr<void> check_world_job_guard(JS::VM& vm, Web::DOM::Document& document)
             || guard.owned_listener_signal_count() != signals_before
             || guard.canceled_listener_count() != canceled_before + 1
             || guard.canceled_listener_signal_count() != signal_canceled_before + 2
-            || !snapshot[0]->removed || Firefly::Callbacks::has_listener(document, *snapshot[0]))
+            || !snapshot[0]->removed() || Firefly::Callbacks::has_listener(document, *snapshot[0]))
             return Error::from_string_literal("Listener/signal physical cleanup did not finish");
         snapshot.clear();
         // Both native signals remain strongly rooted. Their abort closures must

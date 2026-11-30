@@ -144,9 +144,7 @@ WEB_API JS::Completion probe_handler(JS::Object&, Web::DOM::Event&);
 
 WEB_API void clear_handler_map(Web::DOM::EventTarget&, HandlerMap&);
 
-WEB_API GC::Ref<Web::DOM::Event> make_beforeunload_probe();
-
-WEB_API bool is_beforeunload_event(Web::DOM::Event&);
+WEB_API GC::Ref<Web::DOM::Event> make_beforeunload_probe(JS::Realm&);
 
 WEB_API void report_exception_original(Web::WebIDL::CallbackType&, JS::Value);
 

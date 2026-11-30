@@ -9,8 +9,15 @@ from pathlib import Path
 # Exact address/scope seams, not copies of the event-handler algorithms.
 STORAGE_EDITS = (
     (
-        "error_event.error()",
-        "TRY(Firefly::EventValues::read(callback.associated_realm(), error_event, error_event.error()))",
+        "    event_listener_list_changed();",
+        "    event_listener_list_changed();\n"
+        "    // This Rust callback observes a mutable listener after adding or removing it.\n"
+        "    Firefly::Callbacks::listener_changed(*this, const_cast<DOMEventListener&>(listener));",
+        1,
+    ),
+    (
+        "error_information.error",
+        "TRY(Firefly::EventValues::read(callback.associated_realm(), event, error_information.error))",
         1,
     ),
     (
@@ -30,7 +37,7 @@ STORAGE_EDITS = (
     ),
     (
         "visitor.visit(data->event_handler_map);",
-        "visitor.visit(data->event_handler_map);\n        Firefly::Handlers::visit_maps(*this, visitor);",
+        "visitor.visit(data->event_handler_map);\n    Firefly::Handlers::visit_maps(*this, visitor);",
         1,
     ),
     (

@@ -103,7 +103,7 @@ ErrorOr<void> check_handlers(JS::VM& vm, Web::DOM::Document& document)
         TRY(page_check(u"document.dispatchEvent(new Event('click',{cancelable:true}))===true"sv));
         if (guard.blocked_count() != blocked)
             return Error::from_string_literal("Source handler registration survived teardown");
-        auto event = Firefly::Callbacks::make_beforeunload_probe();
+        auto event = Firefly::Callbacks::make_beforeunload_probe(page);
         auto denied = Firefly::Callbacks::probe_handler(*retained_function, *event);
         if (denied.is_error() || guard.blocked_count() != blocked + 1)
             return Error::from_string_literal("Retained handler not blocked before wrapping");
@@ -329,7 +329,7 @@ ErrorOr<void> check_handlers(JS::VM& vm, Web::DOM::Document& document)
         auto registered = owner->evaluate(u"window.onbeforeunload=foreignUnload;true"sv);
         if (registered.is_error())
             return Error::from_string_literal("Cannot register foreign beforeunload handler");
-        auto event = Firefly::Callbacks::make_beforeunload_probe();
+        auto event = Firefly::Callbacks::make_beforeunload_probe(page);
         page.global_object().define_direct_property(
             "foreignUnloadProbe"_utf16, Web::Bindings::event(page, event), JS::default_attributes);
         TRY(page_check(
@@ -440,7 +440,7 @@ ErrorOr<void> check_handlers(JS::VM& vm, Web::DOM::Document& document)
             TRY(page_check(
                 u"document.dispatchEvent(new Event('click',{cancelable:true}))===false"sv));
         else {
-            auto event = Firefly::Callbacks::make_beforeunload_probe();
+            auto event = Firefly::Callbacks::make_beforeunload_probe(page);
             page.global_object().define_direct_property("beforeUnloadProbe"_utf16,
                 Web::Bindings::event(page, event), JS::default_attributes);
             if (mode == 3)

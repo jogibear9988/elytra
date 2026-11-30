@@ -18406,6 +18406,22 @@ WebIDL for the composed binding crate, and the native compiler driver's
 argument transport passed. CMake now passes the earlier Rust gate.
 Native framework and browser acceptance still require a linked candidate.
 
+## Preserve listener ownership through the candidate's Rust event dispatch
+
+Ladybird now delivers successful add/remove notifications through one
+native callback. The adapter observes the same listener after mutation
+and continues to track the abort algorithm registered for that listener.
+The adapter reads beforeunload state through the upstream Rust-backed
+event helpers. Owned handlers still perform return-value conversion in
+their source realm before control returns to the caller.
+
+Entry and storage reversal checks and drift controls passed. The three
+adapter translation units and the handler and world-job fixtures compiled
+with candidate headers. The default CMake configure passes callback
+verification and now reports the legacy custom-protocol and request
+interception transport split into LibFetch as the next blocker. The
+linked candidate must still run the renderer isolation and filesystem tests.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

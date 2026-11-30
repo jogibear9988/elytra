@@ -32,7 +32,7 @@ void WorldJobGuard::State::release_signals(Web::DOM::DOMEventListener& listener)
 void WorldJobGuard::State::change_listener(
     Web::DOM::EventTarget& target, Web::DOM::DOMEventListener& listener)
 {
-    if (listener.removed) {
+    if (listener.removed()) {
         listeners.remove_all_matching(
             [&](auto const& record) { return record.listener.ptr().ptr() == &listener; });
         release_signals(listener);
@@ -65,7 +65,7 @@ void WorldJobGuard::State::add_listener_signal(
         auto& realm = Callbacks::callback_realm(listener.callback->callback());
         if (realms.contains(realm)) {
             auto owner = owner_for(realm);
-            if (!owner || (owner->is_detached() && !owner->is_executing()) || listener.removed) {
+            if (!owner || (owner->is_detached() && !owner->is_executing()) || listener.removed()) {
                 Callbacks::remove_signal_algorithm(*listener.signal, id);
                 ++canceled_listener_signals;
                 return;
@@ -154,13 +154,13 @@ JS::Completion WorldJobGuard::State::invoke_handler(
             auto completion = delegate();
             // A foreign callback stored in an owned handler map also needs
             // beforeunload conversion inside its principal frame.
-            if (!completion.is_error() && event.type() == Web::HTML::EventNames::beforeunload
-                && Callbacks::is_beforeunload_event(event)) {
+            if (auto before = Web::HTML::before_unload_event_return_value(event);
+                !completion.is_error() && event.type() == Web::HTML::EventNames::beforeunload
+                && before.has_value()) {
                 auto value = completion.value();
                 if (!value.is_nullish()) {
                     event.set_cancelled(true);
-                    auto& before = static_cast<Web::HTML::BeforeUnloadEvent&>(event);
-                    if (!before.return_value().is_empty())
+                    if (!before->is_empty())
                         return JS::Value(true);
                     auto string = value.to_utf16_string(vm);
                     if (string.is_error())
@@ -185,15 +185,14 @@ JS::Completion WorldJobGuard::State::invoke_handler(
             auto value = completion.release_value();
             // No source object may escape for conversion after the owner
             // frame ends. Ordinary/error handlers consume strict booleans.
-            if (event.type() == Web::HTML::EventNames::beforeunload
-                && Callbacks::is_beforeunload_event(event)) {
+            if (auto before = Web::HTML::before_unload_event_return_value(event);
+                event.type() == Web::HTML::EventNames::beforeunload && before.has_value()) {
                 if (value.is_nullish())
                     return JS::js_undefined();
                 // Upstream sets this before ToString, including when it
                 // throws. Keep that order while protecting conversion code.
                 event.set_cancelled(true);
-                auto& before = static_cast<Web::HTML::BeforeUnloadEvent&>(event);
-                if (!before.return_value().is_empty())
+                if (!before->is_empty())
                     return JS::Value(true);
                 return JS::PrimitiveString::create(vm, TRY(value.to_utf16_string(vm)));
             }

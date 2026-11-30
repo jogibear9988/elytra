@@ -202,7 +202,7 @@ void remove_listener(Web::DOM::EventTarget& target, Web::DOM::DOMEventListener& 
 
 bool has_listener(Web::DOM::EventTarget& target, Web::DOM::DOMEventListener& listener)
 {
-    auto entries = target.event_listener_list_matching(listener.type, {});
+    auto entries = target.event_listener_list_matching(listener.type);
     return entries.contains([&](auto const& entry) { return entry.ptr() == &listener; });
 }
 
@@ -214,15 +214,10 @@ void remove_signal_algorithm(Web::DOM::AbortSignal& signal, u64 id)
         signal.remove_abort_algorithm(id);
 }
 
-bool is_beforeunload_event(Web::DOM::Event& event)
+GC::Ref<Web::DOM::Event> make_beforeunload_probe(JS::Realm& realm)
 {
-    return is<Web::HTML::BeforeUnloadEvent>(event);
-}
-
-GC::Ref<Web::DOM::Event> make_beforeunload_probe()
-{
-    return Web::HTML::BeforeUnloadEvent::create(
-        Web::HTML::EventNames::beforeunload, { .cancelable = true }, 0);
+    return Web::HTML::create_before_unload_event(
+        realm, Web::HTML::EventNames::beforeunload, { .cancelable = true });
 }
 
 void dispatch_exception(Web::WebIDL::CallbackType& callback, JS::Value exception)
