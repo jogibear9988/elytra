@@ -17957,6 +17957,25 @@ upstream integrity checks passed. Persistent named partitions, per-partition
 protocol and permission hooks, service-worker startup, and native Windows
 and Linux acceptance remain open.
 
+## Reject stale staged saves
+
+Writable streams capture the destination's file identity and version when
+staging begins. Before publishing, the browser checks the destination again.
+A replaced file or a newer version rejects close with `InvalidStateError` and
+releases the staged file. POSIX also checks that the destination still belongs
+to the original grant before opening a writer and rechecks the protected
+profile boundary before publishing. The version checks detect edits visible
+before publication. Native rename is atomic, but checking and renaming
+are separate filesystem operations.
+
+The macOS ARM64 Release build, native picker and save probe, and hidden
+WebIDL/IPC fixture passed. The native probe covers a same-file external edit,
+a replaced destination, preservation of the new bytes, and retry.
+The Windows grants broker and staged-save provider cross-compiled to x64 COFF.
+The native Windows regression is in the hosted picker probe. Native Linux
+and Windows runtime acceptance remain open. The named partition CMake target
+now matches the pinned formatter, following a failed hosted style check.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

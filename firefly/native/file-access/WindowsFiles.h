@@ -38,7 +38,7 @@ ErrorOr<NonnullOwnPtr<Core::File>> create_stage(
 ErrorOr<void> discard_stage(Core::File const&);
 
 ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
-    Core::File const& original);
+    StringView original_version);
 
 ErrorOr<u64> size(Core::File const&);
 

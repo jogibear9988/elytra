@@ -81,13 +81,14 @@ public:
     NonnullOwnPtr<Core::File> file;
     ByteString temporary_name;
     RefPtr<PrivateBucket> private_bucket;
-    OwnPtr<Core::File> locked_original;
+    NonnullOwnPtr<Core::File> original;
+    String original_version;
 
     ~Writer()
     {
 #ifdef AK_OS_WINDOWS
         if (private_bucket)
-            WindowsFileAccess::unlock_private(*locked_original);
+            WindowsFileAccess::unlock_private(*original);
 #endif
         if (temporary_name.is_empty())
             return;
@@ -421,6 +422,26 @@ ErrorOr<FileAccessGrants::Writer*> FileAccessGrants::lookup_writer(
     return it->value.ptr();
 }
 
+static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const& file)
+{
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::version(file);
+#else
+    auto status = TRY(Core::System::fstat(file.fd()));
+#ifdef AK_OS_MACOS
+    auto modified = status.st_mtimespec;
+    auto changed = status.st_ctimespec;
+#else
+    auto modified = status.st_mtim;
+    auto changed = status.st_ctim;
+#endif
+    auto fingerprint = TRY(String::formatted("{}:{}:{}:{}:{}:{}:{}", status.st_dev, status.st_ino,
+        status.st_size, modified.tv_sec, modified.tv_nsec, changed.tv_sec, changed.tv_nsec));
+    return FileAccessGrants::FileVersion { move(fingerprint),
+        UnixDateTime::from_unix_timespec(modified).milliseconds_since_epoch() };
+#endif
+}
+
 ErrorOr<String> FileAccessGrants::begin_write(
     Document owner, String const& token, bool keep_existing_data)
 {
@@ -460,6 +481,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
             WindowsFileAccess::unlock_private(*original);
     };
 
+    auto version = TRY(file_version_for(*original));
     auto file = TRY(WindowsFileAccess::create_stage(*parent, name.view(), *original));
     ArmedScopeGuard discard = [&] { (void)WindowsFileAccess::discard_stage(*file); };
 
@@ -480,7 +502,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     }
 
     auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(original) };
+        entry->private_bucket, move(original), move(version.fingerprint) };
     if (!writer)
         return Error::from_errno(ENOMEM);
     discard.disarm();
@@ -496,12 +518,18 @@ ErrorOr<String> FileAccessGrants::begin_write(
     if (faccessat(parent->fd(), target->value->name.characters(), W_OK, AT_EACCESS) < 0)
         return Error::from_errno(errno);
 
-    OwnPtr<Core::File> locked_original;
+    auto original = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File));
     if (entry->private_bucket) {
-        locked_original = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File));
-        if (flock(locked_original->fd(), LOCK_SH | LOCK_NB) < 0)
+        if (flock(original->fd(), LOCK_SH | LOCK_NB) < 0)
             return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
+    } else {
+        TRY(check_public_directory(parent->fd()));
+        if (!identical(TRY(Core::System::fstat(original->fd())),
+                TRY(Core::System::fstat(entry->descriptor->fd()))))
+            return Error::from_errno(EAGAIN);
     }
+
+    auto version = TRY(file_version_for(*original));
 
     auto fd = openat(
         parent->fd(), name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -515,9 +543,9 @@ ErrorOr<String> FileAccessGrants::begin_write(
     close_on_error.disarm();
     // Bound initial copying on the browser IPC thread.
     if (keep_existing_data) {
-        auto descriptor = locked_original ? locked_original->fd() : entry->descriptor->fd();
-        auto original = TRY(Core::System::fstat(descriptor));
-        auto size = static_cast<u64>(original.st_size);
+        auto descriptor = original->fd();
+        auto metadata = TRY(Core::System::fstat(descriptor));
+        auto size = static_cast<u64>(metadata.st_size);
         if (size > max_initial_copy)
             return Error::from_errno(E2BIG);
         if (entry->private_bucket)
@@ -525,14 +553,14 @@ ErrorOr<String> FileAccessGrants::begin_write(
         for (u64 offset = 0; offset < size;) {
             auto bytes = TRY(read_at(descriptor, offset, min<u64>(max_read_size, size - offset)));
             if (bytes.is_empty())
-                break;
+                return Error::from_errno(EAGAIN);
             TRY(file->write_until_depleted(bytes.bytes()));
             offset += bytes.size();
         }
     }
 
     auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
-        entry->private_bucket, move(locked_original) };
+        entry->private_bucket, move(original), move(version.fingerprint) };
     if (!writer)
         return Error::from_errno(ENOMEM);
     unlink_on_error.disarm();
@@ -655,6 +683,7 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     auto entry = m_entries.find(writer->entry_token);
     auto target = m_save_targets.find(writer->entry_token);
     VERIFY(entry != m_entries.end() && target != m_save_targets.end());
+
 #ifdef AK_OS_WINDOWS
     if (writer->private_bucket) {
         auto const& path = *entry->value.private_path;
@@ -667,11 +696,11 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     }
 
     TRY(WindowsFileAccess::publish_stage(
-        *writer->file, *writer->parent, target->value->name.view(), *writer->locked_original));
+        *writer->file, *writer->parent, target->value->name.view(), writer->original_version));
 #else
     auto parent = writer->parent->fd();
     auto* name = target->value->name.characters();
-    auto original_fd = entry->value.descriptor->fd();
+    auto original_fd = writer->original->fd();
     if (writer->private_bucket) {
         auto const& path = *entry->value.private_path;
         auto current_parent = TRY(writer->private_bucket->open_locator(
@@ -679,7 +708,8 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
         if (!identical(
                 TRY(Core::System::fstat(current_parent->fd())), TRY(Core::System::fstat(parent))))
             return Error::from_errno(EAGAIN);
-        original_fd = writer->locked_original->fd();
+    } else {
+        TRY(check_public_directory(parent));
     }
 
     auto original = TRY(Core::System::fstat(original_fd));
@@ -698,6 +728,8 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
 
     TRY(same_entry(original_fd, name));
     TRY(same_entry(writer->file->fd(), writer->temporary_name.characters()));
+    if (TRY(file_version_for(*writer->original)).fingerprint != writer->original_version)
+        return Error::from_errno(EAGAIN);
     if (renameat(parent, writer->temporary_name.characters(), parent, name) < 0)
         return Error::from_errno(errno);
 #endif
@@ -1841,22 +1873,7 @@ ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     if (entry->private_bucket)
         current = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
     auto const& file = current ? *current : *entry->descriptor;
-#ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::version(file);
-#else
-    auto status = TRY(Core::System::fstat(file.fd()));
-#ifdef AK_OS_MACOS
-    auto modified = status.st_mtimespec;
-    auto changed = status.st_ctimespec;
-#else
-    auto modified = status.st_mtim;
-    auto changed = status.st_ctim;
-#endif
-    auto fingerprint = TRY(String::formatted("{}:{}:{}:{}:{}:{}:{}", status.st_dev, status.st_ino,
-        status.st_size, modified.tv_sec, modified.tv_nsec, changed.tv_sec, changed.tv_nsec));
-    return FileVersion { move(fingerprint),
-        UnixDateTime::from_unix_timespec(modified).milliseconds_since_epoch() };
-#endif
+    return file_version_for(file);
 }
 
 ErrorOr<ByteBuffer> FileAccessGrants::read(

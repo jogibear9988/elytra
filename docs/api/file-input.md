@@ -123,6 +123,9 @@ saveButton.addEventListener('click', async () => {
 
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.
+If the destination has changed since the writer opened, closing rejects
+with `InvalidStateError` and discards the staged changes. Read the current
+file before starting a new writer.
 If a write fails, the stream releases its staged file so the same handle
 can open another writer. A positioned write past the end fills the gap
 with zero bytes, including when the supplied data is empty.

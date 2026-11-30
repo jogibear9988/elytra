@@ -461,7 +461,7 @@ ErrorOr<void> discard_stage(Core::File const& file)
 }
 
 ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
-    Core::File const& original)
+    StringView original_version)
 {
     if (!valid_name(name))
         return Error::from_errno(EINVAL);
@@ -470,7 +470,7 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
         return Error::from_errno(EINVAL);
 
     auto current = TRY(open_writable_child(directory, name, false));
-    if (!TRY(is_same_entry(original, *current)))
+    if (TRY(version(*current)).fingerprint != original_version)
         return Error::from_errno(EAGAIN);
     TRY(check_replaceable_file(*current));
     TRY(copy_access_policy(*current, stage));
@@ -490,7 +490,7 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     auto length
         = static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + wide.size() * sizeof(wchar_t));
     auto destination = TRY(open_writable_child(directory, name, false));
-    if (!TRY(is_same_entry(original, *destination)))
+    if (TRY(version(*destination)).fingerprint != original_version)
         return Error::from_errno(EAGAIN);
     if (!SetFileInformationByHandle(stage_handle, FileRenameInfoEx, rename, length))
         return win32_error(GetLastError());

@@ -386,6 +386,20 @@ int main(int argc, char** argv)
         require(
             after_abort.bytes() == sparse.bytes(), "Windows abort leaves committed bytes intact");
 
+        writer = MUST(grants.begin_write(owner, save_token, true));
+        MUST(grants.write(owner, writer, 0, "stale"sv.bytes()));
+        QFile edited(directory.filePath(windows_save.suggested_name));
+        require(edited.open(QIODevice::WriteOnly) && edited.write("edited in place") == 15,
+            "edit the destination in place while a Windows writer is pending");
+        edited.close();
+        require(grants.finish_write(owner, writer, true).is_error(),
+            "Windows rejects publication over a newer version of the same file");
+        require(edited.open(QIODevice::ReadOnly) && edited.readAll() == "edited in place",
+            "Windows conflict preserves the external edit");
+        edited.close();
+        writer = MUST(grants.begin_write(owner, save_token, true));
+        MUST(grants.finish_write(owner, writer, false));
+
         writer = MUST(grants.begin_write(owner, file.token, false));
         MUST(grants.write(owner, writer, 0, "stale"sv.bytes()));
         require(QFile::rename(path, directory.filePath("moved.txt")),
@@ -961,6 +975,22 @@ int main(int argc, char** argv)
             "abort preserves previous contents");
         saved.close();
 
+        writer = grants.begin_write(owner, save_token, true);
+        require(!writer.is_error()
+                && !grants.write(owner, writer.value(), 0, "stale"sv.bytes()).is_error(),
+            "stage a writer before an in-place edit");
+        require(saved.open(QIODevice::WriteOnly) && saved.write("edited in place") == 15,
+            "edit the destination in place while the writer is pending");
+        saved.close();
+        require(grants.finish_write(owner, writer.value(), true).is_error(),
+            "close rejects publication over a newer version of the same file");
+        require(saved.open(QIODevice::ReadOnly) && saved.readAll() == "edited in place",
+            "conflict preserves the external edit");
+        saved.close();
+        writer = grants.begin_write(owner, save_token, true);
+        require(!writer.is_error() && !grants.finish_write(owner, writer.value(), false).is_error(),
+            "a conflict releases the writer so the application can retry");
+
         auto race_path = directory.filePath("race-save.txt");
         auto race_utf8 = race_path.toUtf8();
         auto race = grants.admit_save(owner, StringView(race_utf8.constData(), race_utf8.size()));
@@ -978,6 +1008,8 @@ int main(int argc, char** argv)
         require(new_race.open(QIODevice::ReadOnly) && new_race.readAll() == "replacement",
             "refused close preserves the replacement");
         new_race.close();
+        require(grants.begin_write(owner, race.value().token, true).is_error(),
+            "a new writer cannot start with an externally replaced destination");
 
         writer = grants.begin_write(owner, save_token, false);
         require(!writer.is_error(), "leave writer pending during navigation");
