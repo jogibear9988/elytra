@@ -13,7 +13,11 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = canvas.SOURCE
 DIGEST = canvas.DIGEST
-PREFIX = '#include "native/zoom/View.h"\n#include "native/session/Selection.h"\n'
+PREFIX = (
+    '#include "native/zoom/View.h"\n'
+    '#include "native/session/Selection.h"\n'
+    '#include "native/protocol/files/ReadScope.h"\n'
+)
 NEEDLE = "void ViewImplementation::apply_zoom_for_current_host()\n{\n"
 REPLACEMENT = NEEDLE + "    if (Firefly::Zoom::owns_view(*this))\n        return;\n"
 TAB_PROCESS = (
@@ -22,7 +26,21 @@ TAB_PROCESS = (
     "    }"
 )
 TAB_SESSION = "    VERIFY(page().client().is_private() == m_is_private);"
-SESSION_SEAMS = (
+NAVIGATE = "    traversable().begin_navigation(move(navigation));"
+BROWSER_NAVIGATE = (
+    "    Firefly::LocalFiles::begin_browser_navigation(traversable(), move(navigation));"
+)
+VIEW_SEAMS = (
+    (
+        NAVIGATE + "\n    if (traversable().has_uncommitted_navigation())",
+        BROWSER_NAVIGATE + "\n    if (traversable().has_uncommitted_navigation())",
+    ),
+    (
+        "    prepare_for_navigation_after_crash(NavigationToRetry { url, prepare_navigation_to_retry(navigation) });\n"
+        + NAVIGATE,
+        "    prepare_for_navigation_after_crash(NavigationToRetry { url, prepare_navigation_to_retry(navigation) });\n"
+        + BROWSER_NAVIGATE,
+    ),
     (
         "    , m_session(Application::session_for_new_view(is_private))",
         "    , m_session(Firefly::Partitions::session_for_view(is_private))",
@@ -59,7 +77,7 @@ def revert(output):
         raise ValueError("Review repeated view preferences adapter prefix")
     if output.count(REPLACEMENT) != 1 or output.count(canvas.REPLACEMENT) != 1:
         raise ValueError("Review view preferences adapter reversal")
-    for seam, replacement in SESSION_SEAMS:
+    for seam, replacement in VIEW_SEAMS:
         if output.count(replacement) != 1:
             raise ValueError("Review native tab session reversal")
         output = output.replace(replacement, seam)
@@ -75,7 +93,7 @@ def adapt(original):
     if original.count(NEEDLE) != 1 or PREFIX in original or REPLACEMENT in original:
         raise ValueError("Review owned-view zoom seam after upstream change")
     output = PREFIX + canvas.adapt(original).replace(NEEDLE, REPLACEMENT)
-    for seam, replacement in SESSION_SEAMS:
+    for seam, replacement in VIEW_SEAMS:
         if output.count(seam) != 1 or replacement in output:
             raise ValueError("Review native tab session seam after upstream change")
         output = output.replace(seam, replacement)
@@ -100,7 +118,7 @@ def prepare(source, output_dir):
         canvas.PREFIX + original,
         *(
             invalid
-            for seam, _ in SESSION_SEAMS
+            for seam, _ in VIEW_SEAMS
             for invalid in (original.replace(seam, ""), original + seam)
         ),
         output,

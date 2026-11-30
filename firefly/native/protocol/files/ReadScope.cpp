@@ -5,6 +5,8 @@
  */
 
 #include "ReadScope.h"
+#include "Limits.h"
+#include "native/protocol/FilePolicy.h"
 #include <AK/AnyOf.h>
 #include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
@@ -15,6 +17,8 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/Utilities.h>
@@ -23,6 +27,101 @@
 #include <LibWebView/WebWorkerClient.h>
 
 namespace Firefly::LocalFiles {
+
+namespace {
+    struct InterceptedOpen {
+        WeakPtr<WebView::CanonicalNavigable const> navigable;
+        Utf16String navigation_id;
+        URL::URL url;
+        u64 policy_generation;
+        bool initiating { true };
+    };
+
+    struct InterceptedLoad {
+        WeakPtr<WebView::NavigationLoader const> loader;
+        URL::URL requested_url;
+        u64 policy_generation;
+    };
+
+    NeverDestroyed<Vector<InterceptedOpen>> intercepted_opens;
+    NeverDestroyed<Vector<InterceptedLoad>> intercepted_loads;
+}
+
+void begin_browser_navigation(
+    WebView::CanonicalTraversable& traversable, Web::HTML::PreparedNavigationDescriptor navigation)
+{
+    auto policy = Protocols::file_policy_snapshot();
+    if (!policy.active || navigation.url.scheme() != "file"sv
+        || navigation.source_snapshot_params.fetch_client.has_value()
+        || navigation.user_involvement != Web::HTML::UserNavigationInvolvement::BrowserUI) {
+        traversable.begin_navigation(move(navigation));
+        return;
+    }
+
+    intercepted_opens->remove_all_matching([](auto const& entry) {
+        auto const* navigable = entry.navigable.ptr();
+        return !navigable
+            || (!entry.initiating && !navigable->navigation_with_id(entry.navigation_id));
+    });
+    auto& navigable = static_cast<WebView::CanonicalNavigable&>(traversable);
+    auto weak_navigable = navigable.make_weak_ptr<WebView::CanonicalNavigable const>();
+    auto id = navigation.navigation_id;
+    intercepted_opens->append({ weak_navigable, id, navigation.url, policy.generation });
+    traversable.begin_navigation(move(navigation));
+
+    // Navigation callbacks may reenter. Keep each marker until its own
+    // browser navigation returns, even if another navigation starts first.
+    for (auto& entry : *intercepted_opens) {
+        if (entry.navigable.ptr() == weak_navigable.ptr() && entry.navigation_id == id) {
+            entry.initiating = false;
+            break;
+        }
+    }
+}
+
+void bind_intercepted_navigation(
+    WebView::NavigationLoader const& loader, WebView::CanonicalNavigable const& navigable)
+{
+    auto const& request = loader.request();
+    if (request.source_snapshot_params.fetch_client.has_value())
+        return;
+    auto opened = intercepted_opens->find_if([&](auto const& entry) {
+        return entry.navigable.ptr() == &navigable && entry.navigation_id == request.navigation_id
+            && entry.url == request.history_entry.url;
+    });
+    if (opened.is_end())
+        return;
+
+    intercepted_loads->remove_all_matching([](auto const& entry) { return !entry.loader; });
+    intercepted_loads->append({ loader.make_weak_ptr<WebView::NavigationLoader const>(),
+        move(opened->url), opened->policy_generation });
+    intercepted_opens->remove(opened.index());
+}
+
+Optional<bool> intercepted_body_is_valid(
+    WebView::NavigationLoader const& loader, Web::HTML::NavigationPopulationResult const& result)
+{
+    auto intercepted = intercepted_loads->find_if(
+        [&](auto const& entry) { return entry.loader.ptr() == &loader; });
+    if (intercepted.is_end())
+        return {};
+
+    auto policy = Protocols::file_policy_snapshot();
+    if (!policy.active || policy.generation != intercepted->policy_generation)
+        return false;
+    auto const* params
+        = result.navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    if (!params)
+        return false;
+    auto const& requested_url = intercepted->requested_url;
+    if (!loader.request().history_entry.url.equals(requested_url, URL::ExcludeFragment::Yes))
+        return false;
+    auto const& response_url
+        = params->response.url_list.is_empty() ? requested_url : params->response.url_list.last();
+    auto const* bytes = params->response.body.get_pointer<ByteBuffer>();
+    return response_url.equals(requested_url, URL::ExcludeFragment::Yes) && bytes
+        && bytes->size() <= Protocols::navigation_body_limit;
+}
 
 #ifndef AK_OS_WINDOWS
 namespace {

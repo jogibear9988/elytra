@@ -19,13 +19,14 @@ def main():
     original = source.read_text()
     adapted = preferences.adapt(original)
     assert preferences.revert(adapted) == original
+    assert adapted.count(preferences.BROWSER_NAVIGATE) == 2
     # The upstream host-settings implementation remains intact for unowned views.
     original_zoom = original.split(preferences.NEEDLE, 1)[1].split("\n}\n", 1)[0]
     assert preferences.REPLACEMENT + original_zoom + "\n}\n" in adapted
     without_preferences = adapted.removeprefix(preferences.PREFIX).replace(
         preferences.REPLACEMENT, preferences.NEEDLE
     )
-    for seam, replacement in preferences.SESSION_SEAMS:
+    for seam, replacement in preferences.VIEW_SEAMS:
         assert without_preferences.count(replacement) == 1
         without_preferences = without_preferences.replace(replacement, seam)
     assert without_preferences == canvas.adapt(original)

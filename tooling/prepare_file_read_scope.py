@@ -34,8 +34,10 @@ PAGE = (
     (
         "    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes) };",
         """    auto loader = NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes);
-    if (loader->request().history_entry.url.scheme() == "file"sv)
+    if (loader->request().history_entry.url.scheme() == "file"sv) {
         Firefly::LocalFiles::constrain_navigation(*loader, client(), loader->request().source_snapshot_params);
+        Firefly::LocalFiles::bind_intercepted_navigation(*loader, *navigable);
+    }
     ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { move(loader) };""",
     ),
     (

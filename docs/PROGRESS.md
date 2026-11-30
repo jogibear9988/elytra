@@ -18502,6 +18502,24 @@ against a file-only grant. Source reversal and pin checks passed.
 History reload provenance, inherited document roots, Windows root
 enforcement, and linked renderer acceptance remain open.
 
+## Keep intercepted browser file responses off the disk path
+
+The candidate now marks browser-owned file navigation under an active
+file interception policy. The marker is tied to the actual navigable,
+navigation ID, original URL, and policy generation. Browser retries of
+an uncommitted load pass through the same admission path. Marked loads
+accept only bounded inline bytes for the original URL while the policy
+is current. Missing, redirected, oversized, or retired responses stop
+before the ordinary filesystem opener.
+
+The generated view, renderer page, navigation loader, and Hub, plus the
+owned scope unit, compiled with candidate headers and IPC definitions.
+The view and Hub source-composition tests passed. A focused native probe
+accepted an inline body and rejected a different URL, an oversized
+body, and a retired policy. The split Fetch transport still needs to
+supply these responses. Linked navigation acceptance, including history
+reloads of previously displayed intercepted pages, remains open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

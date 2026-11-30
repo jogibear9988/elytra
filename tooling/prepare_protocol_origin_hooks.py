@@ -8,7 +8,6 @@ from prepare_file_read_scope import compose as scope_compose
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER_PREFIX = '#include "native/permissions/Hooks.h"\n#include "native/web-request/Policy.h"\n'
-NAVIGATION_PREFIX = '#include "native/protocol/files/Limits.h"\n'
 PREFIX = '#include "native/protocol/OriginPolicy.h"\n#include "native/protocol/FilePolicy.h"\n'
 ENTRIES = {
     "FetchURL.cpp": (
@@ -25,19 +24,13 @@ ENTRIES = {
     ),
     "NavigationLoader.cpp": (
         "Libraries/LibWebView/NavigationLoader.cpp",
-        "538e080995cd6276d53ad4f003a0883038ae2989b228a31cb279fe7d9925ea6c",
-        "            // NB: Only the UI process reads the file, so a response for it that names a body is made up.\n",
-        """            // The trusted Firefly host supplies an explicitly empty file grant
-            // for a main-process interception. It can carry a bounded in-memory
-            // response for that URL, but can never fall back to a disk read.
-            auto const* roots = m_local_file_access.get_pointer<Vector<LocalFileRoot>>();
-            if (roots && roots->is_empty()) {
-                auto const* bytes = navigation_params->response.body.get_pointer<ByteBuffer>();
-                did_acquire(Firefly::Protocols::file_policy_snapshot().active
-                    && response_url.equals(m_requested_url, URL::ExcludeFragment::Yes)
-                    && bytes && bytes->size() <= Firefly::Protocols::navigation_body_limit);
-                return;
-            }
+        "fca7ac0adc85fdaeaa8a82d0212afc16fa8f404b392844531e5ba1c1add16806",
+        "    auto const* body_handle = response_body_handle(*m_result);\n",
+        """    if (auto intercepted = Firefly::LocalFiles::intercepted_body_is_valid(*this, *m_result); intercepted.has_value()) {
+        did_acquire(*intercepted);
+        return;
+    }
+
 """,
     ),
     "SecureContexts.cpp": (
@@ -67,10 +60,7 @@ def prepare(output, selected):
                 f"Review owned protocol origin seam before updating Ladybird: {relative}"
             )
         source = data.decode("utf-8")
-        extra_prefix = {
-            "HelperProcess.cpp": HELPER_PREFIX,
-            "NavigationLoader.cpp": NAVIGATION_PREFIX,
-        }.get(name, "")
+        extra_prefix = HELPER_PREFIX if name == "HelperProcess.cpp" else ""
         if name == "HelperProcess.cpp":
             hook += (
                 "    if (Firefly::Permissions::active()) {\n"
