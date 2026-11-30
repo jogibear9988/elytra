@@ -20,12 +20,12 @@ class AccessibilityAdapterTests(unittest.TestCase):
         for name in adapter.EXPECTED:
             adapter.validate(name, (source / name).read_bytes())
         generated = adapter.adapt(original)
-        # Independently remove only our six known insertions. Every native tree,
+        # Independently remove only the known include and six platform guards. Every native tree,
         # per-widget manager, action, zoom and removed-node path must be identical.
         include = "#include <QGuiApplication>\n"
         self.assertEqual(generated.count(include), 1)
         restored = generated.replace(include, "", 1)
-        for action, count in (("return;", 4), ("return nil;", 1)):
+        for action, count in (("return;", 5), ("return nil;", 1)):
             inserted = (
                 '\n    if (QGuiApplication::platformName() != QStringLiteral("cocoa"))\n'
                 f"        {action}\n"
@@ -33,6 +33,14 @@ class AccessibilityAdapterTests(unittest.TestCase):
             self.assertEqual(restored.count(inserted), count)
             restored = restored.replace(inserted, "")
         self.assertEqual(restored, original)
+        self.assertIn(
+            "void uninstall_accessibility(WebContentView* view)\n{\n"
+            '    if (QGuiApplication::platformName() != QStringLiteral("cocoa"))\n'
+            "        return;\n\n"
+            "    if (auto* overlay = get_overlay(view))\n"
+            "        [overlay detach];",
+            generated,
+        )
         self.assertIn("for (auto id : *removed_ids)", generated)
         self.assertIn("manager:view->m_accessibility_manager.ptr()", generated)
         self.assertIn("_webContentView->perform_accessibility_action", generated)

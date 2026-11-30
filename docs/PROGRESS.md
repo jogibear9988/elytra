@@ -18702,6 +18702,14 @@ source and staging fixtures passed locally. Actual packaged helper
 launch and native Windows and Linux acceptance remain pending.
 The browser fixture still requires a linked macOS renderer.
 
+## Check Cocoa accessibility teardown in the build gate
+
+The Release build's source test now includes the candidate's sixth
+platform guard. It checks that native teardown reaches the existing
+overlay detach only after the Cocoa platform check, and still
+restores the complete original source byte for byte. Both Cocoa
+source tests passed on macOS without launching a window.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
