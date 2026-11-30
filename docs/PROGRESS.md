@@ -19218,6 +19218,19 @@ requests the exclusive mode through a save-picker handle. JavaScript
 syntax checks passed. Browser runtime and Windows and Linux remain
 pending. Shared writers still need full siloed close-order behavior.
 
+## Stage Ladybird 2ac1a9e62 with the filesystem port for native CI
+
+This candidate pins the official upstream source and keeps the geometry
+and filesystem changes in the ordered patch directory. Firefly routes the
+refreshed Rust filesystem interfaces to its native picker and portable
+profile storage. The standalone Mite Release build passed 172 tests on
+macOS ARM64. The ordered patch application and the pristine-source guard
+passed on the candidate. The renderer compiles past the reviewed WebContent
+IPC generation, with linking and browser acceptance still pending.
+
+This candidate commit is for native CI. The master branch keeps the current
+accepted pin until the requested platform gates report their results.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
