@@ -10,7 +10,6 @@ import platform
 import sys
 
 from ladybird_patches import prepare as prepare_ladybird
-import windows_renderer_dependencies
 from firefly_dependencies import prepare
 from renderer_dependencies import prepare as prepare_linux_renderer
 import compiler_cache
@@ -154,12 +153,10 @@ def main():
     ]
     command.extend(cache_options)
     if sys.platform == "win32":
-        overlay = windows_renderer_dependencies.prepare(vcpkg, build)
         command.extend(
             [
                 "-DCMAKE_C_COMPILER=clang-cl",
                 "-DCMAKE_CXX_COMPILER=clang-cl",
-                f"-DVCPKG_OVERLAY_PORTS={overlay}",
             ]
         )
     command.append(

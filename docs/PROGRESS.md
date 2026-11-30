@@ -18789,6 +18789,18 @@ The fixture, its embedded worker module and the source style check
 passed their syntax and formatting gates. The candidate browser
 fixture still awaits the running Release build.
 
+## Use the pinned dav1d Windows compatibility fix
+
+Windows renderer CI stopped before CMake because the downstream dav1d
+overlay expected version 1.5.4. The current vcpkg pin provides 1.5.5.
+Its archive matches the recipe's SHA512, and its MSVC atomic header
+already includes the compatibility guard. The Windows renderer now
+uses that upstream port directly.
+
+The renderer build launcher imports successfully and passes the
+pinned Python format check. A fresh Windows CI run must verify
+configuration, compilation and the native filesystem session probe.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
