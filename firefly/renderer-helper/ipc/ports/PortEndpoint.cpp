@@ -2,6 +2,7 @@
 #include "PortEndpoint.h"
 #include "ipc/IpcEndpoint.h"
 #include "native/platform/Diagnostics.h"
+#include "ports/Observer.h"
 #include "serialization/BinaryPolicy.h"
 #include "serialization/BridgeData.h"
 #include <AK/ScopeGuard.h>
@@ -14,8 +15,8 @@
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -287,22 +288,15 @@ void PortEndpoint::dispatch(P::Identity identity, Web::DOM::Event& event)
 {
     if (!live() || m_ledger.state(identity) != P::Ledger::State::Live)
         return;
-    if (!is<Web::HTML::MessageEvent>(event)) {
-        close(identity, true);
-        return;
-    }
-
-    auto& message = static_cast<Web::HTML::MessageEvent&>(event);
-    if (event.type() != u"message"_utf16_fly_string || !message.message_ports().is_empty()) {
-        for (auto port : message.message_ports())
-            port->close();
+    auto payload = PortObservation::message_payload(event);
+    if (!payload.has_value()) {
         warnln("ERR_FIREFLY_PORT_UNSUPPORTED: nested DOM port transfer refused");
         close(identity, true);
         return;
     }
 
     auto& realm = *m_endpoint.m_owner->realm();
-    auto captured = BridgeData::capture(message.data(), realm, message_port_limits());
+    auto captured = BridgeData::capture(*payload, realm, message_port_limits());
     if (captured.is_error()) {
         if (ipc_bytes_diagnostics_enabled() && m_refusal_diagnostics < 16) {
             ++m_refusal_diagnostics;
@@ -329,7 +323,7 @@ void PortEndpoint::dispatch(P::Identity identity, Web::DOM::Event& event)
             size_t view_bytes = 0, backing_bytes = 0;
             bool detached = false, shared = false, resizable = false, same_realm = false;
             JS::ArrayBuffer* backing = nullptr;
-            auto value = message.data();
+            auto value = *payload;
             if (value.is_object()) {
                 auto& object = value.as_object();
                 same_realm = &object.shape().realm() == &realm;

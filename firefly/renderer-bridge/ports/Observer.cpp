@@ -1,8 +1,11 @@
 /** Process-local, weak observation ledger. Rust finalizers only update native atomics. */
 #include "Observer.h"
 #include <AK/Random.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
+#include <LibWeb/Bindings/IntrinsicDefinitions.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <limits>
 #include <mutex>
@@ -12,6 +15,7 @@
 extern "C" {
 bool firefly_message_port_observe(
     void* vm, void* port, uint64_t origin_high, uint64_t origin_low, uint64_t token, bool consume);
+bool firefly_message_event_port_payload(Web::Bindings::RustInterfaceCell*, JSValue*);
 WEB_API bool firefly_port_observer_bind(void* vm, void* realm, void* port, uint64_t origin_high,
     uint64_t origin_low, uint64_t token, bool consume);
 WEB_API void firefly_port_observer_notify(
@@ -19,6 +23,19 @@ WEB_API void firefly_port_observer_notify(
 }
 
 namespace Firefly::PortObservation {
+Optional<JS::Value> message_payload(Web::DOM::Event& event)
+{
+    auto* owner = event.rust_event_owner(Web::Bindings::InterfaceName::MessageEvent);
+    if (!owner)
+        return {};
+
+    JSValue data {};
+    if (!firefly_message_event_port_payload(owner, &data)
+        || event.type() != u"message"_utf16_fly_string)
+        return {};
+    return JS::HostABI::value_from_abi(data);
+}
+
 namespace {
     struct Entry {
         std::weak_ptr<State> state;

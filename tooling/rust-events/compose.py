@@ -15,6 +15,23 @@ NATIVE_CHANGED = (
     "        crate::firefly_event_values::changed(&object.event, None);\n"
     "        object\n"
 )
+MESSAGE_PORT_PAYLOAD = """// Native forwarding uses the trusted event cell without running JavaScript getters.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn firefly_message_event_port_payload(owner: *mut c_void, value: &mut u64) -> bool {
+    // SAFETY: The native caller checked the interface and borrows a live MessageEvent owner.
+    let message = unsafe { crate::bindings::interface::cell_from_abi::<MessageEvent>(owner) };
+    let ports = message.state.borrow().ports.clone();
+    if !ports.is_empty() {
+        for port in ports {
+            port.close_steps();
+        }
+        return false;
+    }
+    *value = message.data_value().to_raw();
+    true
+}
+
+"""
 
 
 def constructor(before, extra=""):
@@ -68,6 +85,10 @@ RUST_EDITS = {
         constructor("event_init_dict", ", None"),
         getter("data", "self.data_value()", "self.data_value()"),
         write_realm("        self.ports_arrays.clear();\n"),
+        (
+            "impl Wrappable for MessageEvent {\n",
+            MESSAGE_PORT_PAYLOAD + "impl Wrappable for MessageEvent {\n",
+        ),
     ),
 }
 TRACE_INCLUDE = "#include <LibWeb/Bindings/Event.h>\n"

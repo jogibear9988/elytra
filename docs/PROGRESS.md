@@ -18886,6 +18886,20 @@ backend explicitly returns unavailable on Windows for descriptor
 transfer. Keep Elytra's Windows provider covered while adapting the
 new common interfaces.
 
+## Read native port messages from the Rust event cell
+
+The renderer's private MessagePort endpoint now reads the Rust-backed
+MessageEvent via its typed event owner. The native accessor returns
+the underlying data without invoking JavaScript. Nested transferred
+ports are closed before the existing unsupported message path
+retires the endpoint. Ordinary WebIDL getters continue through their
+realm policy.
+
+Both changed C++ units passed syntax checks with the candidate
+Release headers. Rust source composition passed its pin and
+byte-reversal guards. The resumed Release link and browser
+acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -1,5 +1,7 @@
 /** Native observation only: no JavaScript callbacks or GC roots survive in this state. */
 #pragma once
+#include <AK/Optional.h>
+#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Export.h>
 #include <atomic>
 #include <cstdint>
@@ -12,6 +14,10 @@ class Realm;
 
 namespace Web::HTML {
 class MessagePort;
+}
+
+namespace Web::DOM {
+class Event;
 }
 
 namespace Firefly::PortObservation {
@@ -33,6 +39,8 @@ using Validator = bool (*)(void* context, Web::HTML::MessagePort&, JS::Realm& ac
 WEB_API std::shared_ptr<State> create(JS::VM&, void* context, Validator);
 
 WEB_API bool observe(Web::HTML::MessagePort&, std::shared_ptr<State> const&, bool consume);
+
+WEB_API Optional<JS::Value> message_payload(Web::DOM::Event&);
 
 WEB_API void revoke(std::shared_ptr<State> const&);
 }
