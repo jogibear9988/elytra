@@ -18887,21 +18887,27 @@ transfer. Keep Elytra's Windows provider covered while adapting the
 new common interfaces.
 
 The review has since moved to official upstream
-`75c234b3af8af23b65a73591508a3bf516e6e5b4`. The temporary index
-`build/ladybird-refresh-50f3f97ce/pin-75c.index` contains the draft
-port of both patches with no unresolved index entries. It retains the
-upstream Rust FileSystem interfaces and removes duplicate C++ WebIDL
-registrations. StorageManager uses the upstream Rust directory entry
-point and retains worker estimates. LibWeb binding generation passed
-for all 766 registered IDLs. The upstream commits between the two
-review tips do not change any generator or WebIDL input.
+`2ac1a9e6235a4f123c4def6869da4178b2d666b2`. The temporary index
+`build/ladybird-refresh-50f3f97ce/pin-2ac.index` contains the draft
+port of both patches with no unresolved index entries. The local ref
+`refs/elytra/review/file-system-2ac1a9e62` in the Ladybird clone
+records the same draft without changing the submodule checkout.
+The draft retains the upstream Rust FileSystem interfaces and removes
+duplicate C++ WebIDL registrations. StorageManager uses the upstream
+Rust directory entry point and retains worker estimates. LibWeb binding
+generation passed for all 766 registered IDLs. The upstream commits
+between the review tips do not change any generator or WebIDL input.
 
-The checked-in filesystem patch still fails direct application at the
-new review tip. The draft needs to route native picker and drop grants
-through the canonical Rust handles and keep existing origin-private
-files available through the new engine. The Windows provider still
-needs its portable I/O path. Keep the validated candidate gitlink and
-manifest until the refreshed renderer builds and passes acceptance.
+The generated picker dictionary now takes the canonical Rust handle cell.
+The typed C++ bridge and generated dictionary conversion passed syntax
+checks using the existing macOS Release compiler configuration. The
+draft validates that a private `startIn` handle belongs to the requesting
+environment. Native hints and returned picker and drop grants still
+need to connect to the Rust implementation. Existing origin-private
+files must remain available through the new engine, and Windows still
+needs its portable I/O path. The checked-in filesystem patch fails
+direct application at the new review tip. Keep the validated candidate
+gitlink and manifest until the full refresh builds and passes acceptance.
 
 ## Read native port messages from the Rust event cell
 
