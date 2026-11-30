@@ -17992,6 +17992,22 @@ covers the native storage backend. The end-to-end JavaScript picker gate
 remains limited to the macOS and Linux desktop builds. Fresh Windows and
 Linux runtime results are pending.
 
+## Honor empty positioned writes on synchronous file handles
+
+Dedicated workers can extend an origin-private file by writing an empty
+buffer at an offset beyond the end. The call returns zero bytes written.
+The broker extends the file through the existing quota-checked truncate
+operation, preserving the original contents and zero-filling the gap.
+An empty write within the file leaves its length unchanged.
+
+The macOS ARM64 Release build, native file-grant probe, and hidden
+production WebIDL/IPC fixture passed. The fixtures verify zero padding,
+the return value, quota failure, unchanged contents on quota failure,
+and successful reuse of the same handle. The Windows grants broker
+cross-compiled to x64 COFF. Native Windows and Linux runtime results
+remain pending. Ladybird's pinned checkout and numbered patches retain
+their existing bytes.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -481,13 +481,16 @@ int main(int argc, char** argv)
         require(grants.sync_write(foreign, sync, 0, "denied"sv.bytes()).is_error(),
             "Windows sync token is bound to the requesting document");
         MUST(grants.sync_write(owner, sync, 0, "private"sv.bytes()));
-        MUST(grants.sync_truncate(owner, sync, 8));
+        MUST(grants.sync_write(owner, sync, 8, {}));
         MUST(grants.sync_flush(owner, sync));
         require(MUST(grants.sync_size(owner, sync)) == 8,
-            "Windows sync access reports the truncated length");
+            "Windows empty positioned sync writes extend the file");
         auto sync_bytes = MUST(grants.sync_read(owner, sync, 0, 8));
         require(sync_bytes.bytes().slice(0, 7) == "private"sv.bytes() && sync_bytes[7] == 0,
             "Windows sync reads see writes and zero padding");
+        require(grants.sync_write(owner, sync, 65 * 1024 * 1024, {}).is_error()
+                && MUST(grants.sync_size(owner, sync)) == 8,
+            "Windows empty positioned sync writes obey the quota and preserve the file on error");
         grants.close_sync(owner, sync);
         auto read_only_sync = MUST(worker.begin_sync(foreign, same_location.token, false, false));
         require(worker.sync_write(foreign, read_only_sync, 0, "denied"sv.bytes()).is_error(),
@@ -783,6 +786,13 @@ int main(int argc, char** argv)
         require(grants.remove(owner, bucket.value().token, "secret.txt"sv, false).is_error(),
             "a locked private file cannot be removed");
         require(!grants.sync_write(owner, sync, 0, "secret"sv.bytes()).is_error(), "sync write");
+        MUST(grants.sync_write(owner, sync, 9, {}));
+        auto padding = MUST(grants.sync_read(owner, sync, 6, 4));
+        require(padding.size() == 3 && padding[0] == 0 && padding[1] == 0 && padding[2] == 0,
+            "empty positioned sync writes fill gaps with zeros");
+        require(grants.sync_write(owner, sync, 65 * 1024 * 1024, {}).is_error()
+                && MUST(grants.sync_size(owner, sync)) == 9,
+            "empty positioned sync writes obey the quota and preserve the file on error");
         require(!grants.sync_truncate(owner, sync, 5).is_error(), "sync truncate");
         require(!grants.sync_flush(owner, sync).is_error(), "sync flush");
         require(MUST(grants.sync_size(owner, sync)) == 5, "sync size after truncate");

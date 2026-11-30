@@ -26,6 +26,14 @@ try {
   check(access.read(read.subarray(1), { at: 0 }) === 6, 'sync short read');
   check(String.fromCharCode(...read.subarray(1, 7)) === 'worker', 'sync read bytes');
   check(read[0] === 0 && read[7] === 0, 'sync read respects view boundaries');
+  check(access.write(new Uint8Array(0), { at: 9 }) === 0, 'empty sync write returns the byte count');
+  check(access.getSize() === 9, 'empty positioned sync write grows the file');
+  const padding = new Uint8Array([255, 255, 255]);
+  check(access.read(padding, { at: 6 }) === 3 && padding.every(value => value === 0), 'sync gap contains zeros');
+  let quotaError;
+  try { access.write(new Uint8Array(0), { at: 65 * 1024 * 1024 }); }
+  catch (error) { quotaError = error.name; }
+  check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'empty sync writes count against quota');
   access.truncate(4);
   access.flush();
   access.close();

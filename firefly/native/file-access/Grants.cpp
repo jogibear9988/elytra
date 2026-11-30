@@ -910,24 +910,27 @@ ErrorOr<void> FileAccessGrants::sync_write(
 {
     auto handle = TRY(lookup_sync(owner, token, true));
 #ifdef AK_OS_WINDOWS
+    using Offset = i64;
+#else
+    using Offset = off_t;
+#endif
     if (bytes.size() > max_read_size
-        || offset > static_cast<u64>(NumericLimits<i64>::max()) - bytes.size())
+        || offset > static_cast<u64>(NumericLimits<Offset>::max()) - bytes.size())
         return Error::from_errno(EINVAL);
-    if (bytes.is_empty())
-        return {};
 
-    auto length = TRY(WindowsFileAccess::size(*handle->file));
+    auto length = TRY(sync_size(owner, token));
+    if (bytes.is_empty()) {
+        if (offset > length)
+            return sync_truncate(owner, token, offset);
+        return {};
+    }
+
     if (offset + bytes.size() > length)
         TRY(handle->bucket->check_growth(offset + bytes.size() - length));
-    TRY(handle->file->seek(static_cast<i64>(offset), SeekMode::SetPosition));
+#ifdef AK_OS_WINDOWS
+    TRY(handle->file->seek(static_cast<Offset>(offset), SeekMode::SetPosition));
     return handle->file->write_until_depleted(bytes);
 #else
-    if (bytes.size() > max_read_size
-        || offset > static_cast<u64>(NumericLimits<off_t>::max()) - bytes.size())
-        return Error::from_errno(EINVAL);
-    auto length = static_cast<u64>(TRY(Core::System::fstat(handle->file->fd())).st_size);
-    if (!bytes.is_empty() && offset + bytes.size() > length)
-        TRY(handle->bucket->check_growth(offset + bytes.size() - length));
     for (size_t written = 0; written < bytes.size();) {
         auto count = pwrite(handle->file->fd(), bytes.data() + written, bytes.size() - written,
             static_cast<off_t>(offset + written));
