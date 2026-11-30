@@ -393,17 +393,24 @@ const operations = [
     await stream.write('discard');
     await stream.abort();
     check(await (await handle.getFile()).text() === 'hello Elytra', 'abort retains committed bytes');
-    for (const [chunk, message] of [
+    const invalidChunks = [
       [{ type: 'seek', position: null }, 'null seek'],
       [{ type: 'truncate' }, 'missing truncate size'],
       [{ type: 'write' }, 'missing write data'],
-    ]) {
+    ];
+    if (new URL(location.href).searchParams.has('check-null-write')) {
+      invalidChunks.push([null, 'null write chunk']);
+    }
+    for (const [chunk, message] of invalidChunks) {
       const failed = await handle.createWritable();
       await failed.write('uncommitted');
       const writer = failed.getWriter();
       let refused = false;
       try { await writer.write(chunk); } catch (error) { refused = error.name === 'TypeError'; }
       check(refused, message + ' rejects');
+      let stillErrored = false;
+      try { await writer.write('after error'); } catch (error) { stillErrored = error.name === 'TypeError'; }
+      check(stillErrored, 'a later write rejects after ' + message);
       writer.releaseLock();
       check(await (await handle.getFile()).text() === 'hello Elytra', 'invalid command leaves committed bytes intact');
     }
@@ -1371,8 +1378,9 @@ try {
     const nativeMove = process.env.ELYTRA_TEST_NATIVE_MOVE ? '&check-native-move' : '';
     const nativeRemoval = process.env.ELYTRA_TEST_NATIVE_REMOVAL ? '&check-native-removal' : '';
     const largeDrop = process.env.ELYTRA_TEST_LARGE_DROP ? '&check-large-drop' : '';
+    const nullWrite = process.env.ELYTRA_TEST_NULL_WRITE ? '&check-null-write' : '';
     await window.loadURL(
-      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}${largeDrop}`
+      `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}${largeDrop}${nullWrite}`
     );
     let title;
     for (let i = 0; i < 1000; i++) {

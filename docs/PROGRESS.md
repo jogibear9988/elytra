@@ -19752,6 +19752,26 @@ recreation through `navigator.storage.getDirectory()`'s provider,
 stale root handles and isolation from a second origin. The
 `6ac468845` JavaScript acceptance run is pending.
 
+## Reject null writable-stream chunks without committing
+
+The second Ladybird patch now sends nullish stream chunks through the
+same rejection path as an incomplete write dictionary. The stream
+releases its staged write after the error. A later write on the same
+stream rejects, and another stream can reopen the file.
+
+The ordered patch applies strictly to `6ac468845`. The updated
+`Writable.cpp` was compiled and linked with the identical source
+and generated bindings in the `676a261e5` macOS ARM64 graph.
+A single hidden production-renderer batch passed 167 of 173 imported
+non-tentative OPFS tests, including the null write and the later write
+on an errored stream. Six imported expectations remain different,
+covering error selection, one inconsistent upstream test helper call
+and reads from an already captured File after its source is removed.
+Another 78 of 138 tentative worker-locking cases passed. The failures
+include 42 quota errors and differences in mixed synchronous lock modes. An earlier browser run reproduced
+intermittent snapshot denials; their cause remains unconfirmed.
+Complete release acceptance of this revision is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

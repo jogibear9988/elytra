@@ -72,6 +72,9 @@ def main():
     parser.add_argument(
         "--check-large-drop", action="store_true", help="require handle-only large drops"
     )
+    parser.add_argument(
+        "--check-null-write", action="store_true", help="require null stream chunks to be rejected"
+    )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
@@ -85,6 +88,8 @@ def main():
             os.environ["ELYTRA_TEST_NATIVE_MOVE"] = "1"
         if args.check_native_removal:
             os.environ["ELYTRA_TEST_NATIVE_REMOVAL"] = "1"
+        if args.check_null_write:
+            os.environ["ELYTRA_TEST_NULL_WRITE"] = "1"
         if args.check_large_drop:
             large_drop = root / "large-drop.bin"
             with large_drop.open("wb") as file:
@@ -99,6 +104,7 @@ def main():
             os.environ.pop("ELYTRA_TEST_NATIVE_MOVE", None)
             os.environ.pop("ELYTRA_TEST_NATIVE_REMOVAL", None)
             os.environ.pop("ELYTRA_TEST_LARGE_DROP", None)
+            os.environ.pop("ELYTRA_TEST_NULL_WRITE", None)
         if args.previous_probe:
             profile, target = prepare_trial(root / "previous")
             port_file = root / "origin-port"

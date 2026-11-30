@@ -5382,10 +5382,10 @@ index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d6
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..73fead11f156a09f8372a8017e826d240dd761cf
+index 0000000000000000000000000000000000000000..56c17ac28aa9dbc3fff844181fba9bb7ab0959ea
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,352 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -5568,7 +5568,8 @@ index 0000000000000000000000000000000000000000..73fead11f156a09f8372a8017e826d24
 +    auto& realm = *vm.current_realm();
 +    auto promise = WebIDL::create_promise(realm);
 +    auto value = vm.argument(0);
-+    if (value.is_undefined())
++    // A nullish union input selects WriteParams, which requires a type.
++    if (value.is_nullish())
 +        return vm.throw_completion<JS::TypeError>("Missing file write data"_utf16);
 +
 +    auto data = value;
