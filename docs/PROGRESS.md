@@ -18452,6 +18452,24 @@ source pin, exact reversal, and missing and duplicate hooks passed.
 The full renderer still needs the HTTP and custom-protocol split Fetch
 transport and linked tests for the policy change during HSTS lookup.
 
+## Accept cloned and restored file handles as picker starting locations
+
+The File System Access patch sends a live browser token or an opaque
+stored reference as the picker hint. Under user activation, the browser
+reopens a stored hint in the current origin and profile, checks its read
+permission, and releases the temporary grant as soon as it has the
+directory hint. No path or temporary token is sent to the renderer.
+Unapproved, missing, and origin-private entries use the usual chooser
+fallback. Hints from another document still fail at the renderer.
+
+Both patched C++ sources compiled with the candidate headers. The native
+bridge and hidden chooser fixture compiled against the accepted SDK.
+The native session probe verified that an unapproved reference cannot
+supply a hint and that a readable restored file supplies its canonical
+parent directory. JavaScript syntax, source style, and exact patch-stack
+application passed. End-to-end chooser acceptance still requires linking
+the candidate renderer.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -99,6 +99,15 @@ public:
                 case 3:
                     dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_SAVE_FILE"));
                     break;
+                case 4: {
+                    auto expected = QDir(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
+                    if (dialog->directory().canonicalPath() != expected.canonicalPath())
+                        qFatal(
+                            "A cloned file handle did not open the native chooser in its parent");
+                    dialog->reject();
+                    return;
+                }
+
                 default:
                     dialog->reject();
                     return;

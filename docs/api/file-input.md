@@ -156,7 +156,11 @@ release the writer without waiting for garbage collection. A positioned
 write past the end fills the gap with zero bytes, including when the
 supplied data is empty.
 A native file or directory handle passed as `startIn` takes precedence.
-Otherwise, the picker uses the most recent directory for a nonempty `id`,
+On the November 30 candidate, a cloned or restored handle also supplies
+a location when its read permission is already granted. If permission
+is pending or the entry was removed, the picker uses its usual starting
+location. The suggestion itself grants no permissions.
+The usual starting location is the most recent directory for a nonempty `id`,
 then the named `startIn` location, then the recent directory for the default
 picker if no ID was given. The named locations are Desktop, Documents,
 Downloads, Music, Pictures, and Videos. A handle to origin-private storage

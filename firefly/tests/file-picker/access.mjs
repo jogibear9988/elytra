@@ -353,7 +353,9 @@ const operations = [
   },
   async () => {
     let cancelled = false;
-    try { await showOpenFilePicker(); } catch (error) { cancelled = error.name === 'AbortError'; }
+    const fresh = structuredClone(rememberedNative);
+    try { await showOpenFilePicker({ id: 'restored-hint', startIn: fresh }); }
+    catch (error) { cancelled = error.name === 'AbortError'; }
     check(cancelled, 'cancel rejects');
     check(!navigator.userActivation.isActive, 'cancelling does not renew activation');
   },
@@ -715,7 +717,7 @@ try {
       try {
         const options = { id: 'project' };
         if (mode === 'picker-recall') options.startIn = 'documents';
-        if (mode === 'picker-private') options.startIn = root;
+        if (mode === 'picker-private') options.startIn = structuredClone(root);
         const [file] = await showOpenFilePicker(options);
         if (mode !== 'picker-seed' || file.name !== 'selected.txt') throw Error('unexpected file selection');
         document.title = 'PICKER_CHECKED';

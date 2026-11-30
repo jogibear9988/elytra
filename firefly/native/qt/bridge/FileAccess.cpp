@@ -1179,22 +1179,38 @@ void Bridge::Impl::initialize_file_access()
                 selection.initial_directory = move(remembered);
         }
 
+        if (!consume_picker_activation(*page)) {
+            reply.fail("SecurityError"sv);
+            return;
+        }
+
         if (auto start = options.get_string("startHandle"sv); start.has_value()) {
             auto directory = picker.grants().directory_hint(reply.document, *start);
             // A handle to origin-private storage has no native chooser location.
             if (!directory.is_error())
                 selection.initial_directory = qt_string(directory.value());
+        } else if (auto start = options.get_object("startReference"sv); start.has_value()) {
+            auto profile = picker_reference_profile(*page, reply.document, canonical_profile);
+            if (profile.has_value()) {
+                auto const& path = profile->path;
+                auto& grants = picker.grants();
+                auto restored = open_storage_handle(grants, reply.document,
+                    StringView(path.constData(), path.size()), profile->origin_key.view(),
+                    "reopenNative"sv, *start);
+                if (!restored.is_error()) {
+                    auto const& token = restored.value().token;
+                    auto directory = grants.directory_hint(reply.document, token);
+                    grants.release(reply.document, token);
+                    if (!directory.is_error())
+                        selection.initial_directory = qt_string(directory.value());
+                }
+            }
         }
 
         // Qt's last-used directory is process-wide, even across separate sessions.
         if (selection.initial_directory.isEmpty()
             || !QFileInfo(selection.initial_directory).isDir())
             selection.initial_directory = QDir::homePath();
-
-        if (!consume_picker_activation(*page)) {
-            reply.fail("SecurityError"sv);
-            return;
-        }
 
         auto started = state.file_picker->request_grants(reply.document, selection,
             [this, reply, origin = move(origin), picker_id = move(picker_id),

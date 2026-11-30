@@ -133,11 +133,20 @@ int main(int argc, char** argv)
         auto native_utf8 = QFileInfo(native_path).canonicalFilePath().toUtf8();
         auto native = MUST(page_grants.admit(page, view(native_utf8), Grants::Kind::File));
         MUST(page_grants.issue_native_reference(page, native, view(first_profile), origin));
+        auto const& reference = *native.native_reference;
+        auto unapproved = MUST(page_grants.reopen_native(
+            page, view(first_profile), origin, reference, Grants::Kind::File));
+        require(page_grants.directory_hint(page, unapproved.token).is_error(),
+            "an unapproved reference cannot supply a native chooser hint");
+        page_grants.release(page, unapproved.token);
         MUST(page_grants.remember_permission(
             page, native.token, view(first_profile), origin, false));
-        auto const& reference = *native.native_reference;
         auto restored = MUST(worker_grants.reopen_native(
             worker, view(first_profile), origin, reference, Grants::Kind::File));
+        auto hint = MUST(worker_grants.directory_hint(worker, restored.token)).to_byte_string();
+        require(QDir(QString::fromUtf8(hint.characters())).canonicalPath()
+                == QDir(profile.path()).canonicalPath(),
+            "a readable restored file supplies its canonical parent as the native chooser hint");
         require(MUST(worker_grants.permission(worker, restored.token, false)) == "granted"sv
                 && worker_grants
                     .reopen_native(worker, view(next_path), origin, reference, Grants::Kind::File)
