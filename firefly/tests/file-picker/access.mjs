@@ -231,6 +231,23 @@ const operations = [
     await stream.write('discard');
     await stream.abort();
     check(await (await handle.getFile()).text() === 'hello Elytra', 'abort retains committed bytes');
+    for (const [chunk, message] of [
+      [{ type: 'seek', position: null }, 'null seek'],
+      [{ type: 'truncate' }, 'missing truncate size'],
+      [{ type: 'write' }, 'missing write data'],
+    ]) {
+      const failed = await handle.createWritable();
+      await failed.write('uncommitted');
+      const writer = failed.getWriter();
+      let refused = false;
+      try { await writer.write(chunk); } catch (error) { refused = error.name === 'TypeError'; }
+      check(refused, message + ' rejects');
+      writer.releaseLock();
+      check(await (await handle.getFile()).text() === 'hello Elytra', 'invalid command leaves committed bytes intact');
+    }
+    // Reopen immediately after the final errored stream as well.
+    const afterError = await handle.createWritable({ keepExistingData: true });
+    await afterError.close();
   },
   async () => {
     const permission = await selected.requestPermission({ mode: 'readwrite' });
@@ -265,6 +282,22 @@ try {
   const recheck = await privateFile.createWritable({ keepExistingData: true });
   await recheck.close();
   check(await (await privateFile.getFile()).text() === 'private contents', 'quota failure retains file');
+
+  const sparseFile = await privateRoot.getFileHandle('sparse.bin', { create: true });
+  const sparseStream = await sparseFile.createWritable();
+  await sparseStream.write('A');
+  await sparseStream.write({ type: 'write', position: 4, data: new Uint8Array(0) });
+  await sparseStream.seek(1);
+  await sparseStream.write('');
+  await sparseStream.close();
+  const sparseBytes = new Uint8Array(await (await sparseFile.getFile()).arrayBuffer());
+  check(sparseBytes.join(',') === '65,0,0,0', 'empty write pads a gap without truncating existing bytes');
+  const sparseOverflow = await sparseFile.createWritable();
+  await sparseOverflow.seek(65 * 1024 * 1024);
+  let sparseQuota = false;
+  try { await sparseOverflow.write(''); } catch (error) { sparseQuota = error.name === 'QuotaExceededError'; }
+  check(sparseQuota, 'quota applies to an empty write beyond end of file');
+  await privateRoot.removeEntry('sparse.bin');
 
   const cloned = structuredClone({ file: privateFile, repeat: privateFile, root: privateRoot });
   check(cloned.file === cloned.repeat, 'clone retains reference identity');

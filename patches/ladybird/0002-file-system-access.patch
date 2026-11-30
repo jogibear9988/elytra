@@ -2183,10 +2183,10 @@ index 00000000000..2c0b79bf674
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 00000000000..4206728199f
+index 00000000000..fe2026d8f29
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,289 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2240,6 +2240,8 @@ index 00000000000..4206728199f
 +        visitor.visit(m_handle);
 +    }
 +
++    JS::ThrowCompletionOr<JS::Value> write_chunk(JS::VM&);
++    void discard(JS::Realm&);
 +    void send(JsonObject, GC::Ref<WebIDL::Promise>, ReadonlyBytes = {});
 +    void write_bytes(GC::Root<WebIDL::Promise>, ByteBuffer, size_t written);
 +
@@ -2275,23 +2277,23 @@ index 00000000000..4206728199f
 +void WriteSession::write_bytes(
 +    GC::Root<WebIDL::Promise> promise, ByteBuffer contents, size_t written)
 +{
-+    if (written == contents.size()) {
++    if (written == contents.size() && !contents.is_empty()) {
 +        WebIDL::resolve_promise(*promise);
 +        return;
 +    }
 +
 +    auto count = min(contents.size() - written, size_t { 256 * 1024 });
-+    if (m_position > NumericLimits<u64>::max() - count) {
-+        reject(*promise, "TypeError"sv);
-+        return;
-+    }
-+
 +    JsonObject options;
 +    options.set("operation"sv, "write"sv);
 +    options.set("token"sv, m_token);
 +    options.set("offset"sv, m_position);
 +    // The provider copies this view before the callback takes ownership of the backing buffer.
-+    auto bytes = MUST(ByteBuffer::copy(contents.bytes().slice(written, count)));
++    auto bytes = ByteBuffer::copy(contents.bytes().slice(written, count));
++    if (bytes.is_error()) {
++        discard(WebIDL::promise_realm(*promise));
++        reject(*promise, "QuotaExceededError"sv);
++        return;
++    }
 +    request(
 +        *m_environment, move(options),
 +        [session = GC::Root { *this }, promise = move(promise), contents = move(contents), written,
@@ -2300,9 +2302,12 @@ index 00000000000..4206728199f
 +                return;
 +
 +            session->m_position += count;
-+            session->write_bytes(move(promise), move(contents), written + count);
++            if (contents.is_empty())
++                WebIDL::resolve_promise(*promise);
++            else
++                session->write_bytes(move(promise), move(contents), written + count);
 +        },
-+        bytes.bytes());
++        bytes.value().bytes());
 +}
 +
 +static JS::ThrowCompletionOr<u64> position_from(JS::VM& vm, JS::Value value)
@@ -2313,11 +2318,28 @@ index 00000000000..4206728199f
 +    return static_cast<u64>(number);
 +}
 +
++void WriteSession::discard(JS::Realm& realm)
++{
++    WebIDL::mark_promise_as_handled(*finish(realm, false));
++}
++
 +JS::ThrowCompletionOr<JS::Value> WriteSession::write(JS::VM& vm)
++{
++    auto result = write_chunk(vm);
++    // Streams retire a failed sink without invoking its abort callback.
++    if (result.is_error())
++        discard(*vm.current_realm());
++    return result;
++}
++
++JS::ThrowCompletionOr<JS::Value> WriteSession::write_chunk(JS::VM& vm)
 +{
 +    auto& realm = *vm.current_realm();
 +    auto promise = WebIDL::create_promise(realm);
 +    auto value = vm.argument(0);
++    if (value.is_undefined())
++        return vm.throw_completion<JS::TypeError>("Missing file write data"_utf16);
++
 +    auto data = value;
 +    GC::Ptr<FileAPI::Blob> blob;
 +    auto is_buffer = [](JS::Value candidate) {
@@ -2333,14 +2355,20 @@ index 00000000000..4206728199f
 +            auto type = TRY(value.as_object().get("type"_utf16));
 +            auto command = TRY(type.to_utf16_string(vm));
 +            if (command == "seek"_utf16) {
-+                auto offset = TRY(position_from(vm, TRY(value.as_object().get("position"_utf16))));
++                auto position = TRY(value.as_object().get("position"_utf16));
++                if (position.is_nullish())
++                    return vm.throw_completion<JS::TypeError>("Missing seek position"_utf16);
++                auto offset = TRY(position_from(vm, position));
 +                m_position = offset;
 +                WebIDL::resolve_promise(*promise);
 +                return promise->promise();
 +            }
 +
 +            if (command == "truncate"_utf16) {
-+                auto size = TRY(position_from(vm, TRY(value.as_object().get("size"_utf16))));
++                auto size_value = TRY(value.as_object().get("size"_utf16));
++                if (size_value.is_nullish())
++                    return vm.throw_completion<JS::TypeError>("Missing truncate size"_utf16);
++                auto size = TRY(position_from(vm, size_value));
 +                JsonObject options;
 +                options.set("operation"sv, "truncate"sv);
 +                options.set("size"sv, size);
@@ -2380,10 +2408,14 @@ index 00000000000..4206728199f
 +        return ByteBuffer::copy(input.bytes());
 +    }(vm, data, blob, is_buffer(data));
 +    auto buffer = TRY(move(bytes));
-+    if (buffer.is_error())
++    if (buffer.is_error()) {
++        discard(realm);
 +        reject(*promise, "QuotaExceededError"sv);
-+    else
++    } else {
++        if (m_position > NumericLimits<u64>::max() - buffer.value().size())
++            return vm.throw_completion<JS::TypeError>("Invalid file offset"_utf16);
 +        write_bytes(GC::Root { promise }, buffer.release_value(), 0);
++    }
 +    return promise->promise();
 +}
 +

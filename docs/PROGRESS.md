@@ -17689,6 +17689,22 @@ coercion, strict import errors and existing ESM/CJS behavior. Runtime
 bundle integrity and documentation generation passed. Fresh Windows
 and Linux verification and broader package-condition parity remain open.
 
+
+## Discard failed writable streams and preserve sparse writes
+
+Patch 0002 now discards the staged writer when a renderer-side write
+command fails and the stream errors before the browser sees the command.
+The same handle can immediately reopen a writer. Empty writes at an
+offset past end of file now stage the zero-filled gap and honor the
+origin-private quota. The final file stays unchanged until close.
+
+The macOS Release Firefly build and the native picker and hidden browser
+probes passed. They cover writer recovery after malformed commands,
+preservation of committed bytes, zero padding, and quota rejection.
+The pinned checkout is clean and the patch stack verifies. Windows
+support, Linux and additional worker acceptance, drag-and-drop handles
+and private-browsing behavior remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

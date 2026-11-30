@@ -353,7 +353,14 @@ ErrorOr<void> FileAccessGrants::write(
         || offset > static_cast<u64>(NumericLimits<off_t>::max()) - bytes.size())
         return Error::from_errno(EINVAL);
 
-    if (writer->private_bucket && !bytes.is_empty()) {
+    if (bytes.is_empty()) {
+        auto size = static_cast<u64>(TRY(Core::System::fstat(writer->file->fd())).st_size);
+        if (offset > size)
+            return truncate(owner, token, offset);
+        return {};
+    }
+
+    if (writer->private_bucket) {
         auto size = static_cast<u64>(TRY(Core::System::fstat(writer->file->fd())).st_size);
         auto end = offset + bytes.size();
         if (end > size)

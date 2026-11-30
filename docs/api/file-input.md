@@ -123,6 +123,9 @@ saveButton.addEventListener('click', async () => {
 
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.
+If a write fails, the stream releases its staged file so the same handle
+can open another writer. A positioned write past the end fills the gap
+with zero bytes, including when the supplied data is empty.
 The named Desktop, Documents, Downloads, Music, Pictures, and Videos start
 locations are available through `startIn`. A handle from the current document
 can also provide the initial location. Each view remembers selections by
