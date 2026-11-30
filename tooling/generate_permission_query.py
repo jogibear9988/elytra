@@ -9,10 +9,10 @@ import tempfile
 from generate_byte_bootstrap import GENERATOR, GENERATOR_SHA, message_ids, option, replace_option
 
 ENDPOINT = ("Services", "WebContent", "WebContentClient.ipc")
-# Reviewed f9acbe91: routed media, input and session history messages were added.
+# Reviewed 55a562cf: the endpoint added media, input and credential messages.
 # The appended synchronous NotRouted query retains its C++ stub/claim semantics;
 # compare original and extended generation to preserve the candidate's actual IDs.
-INPUT_SHA = "e7d4e02520f485c020a65228bfa41987d1ae649b89fa954c99d4f449b9a25990"
+INPUT_SHA = "d87c90ed77b8823e2a38e251ea21fb85878fde3c6adb8c2f56cfd12508031915"
 METHOD = "\n    [NotRouted] firefly_permission_check(u64 page, u64 document_ns, u64 document_local, u64 epoch, String name) => (bool granted)\n"
 INCLUDE = "#include <LibIPC/FireflyBootstrap.h>\n"
 DECLARATION = "    virtual Messages::WebContentClient::FireflyPermissionCheckResponse firefly_permission_check(u64 page, u64 document_ns, u64 document_local, u64 epoch, String name) = 0;"

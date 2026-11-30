@@ -18670,6 +18670,20 @@ check and protocol probe. Runtime acceptance still requires the
 upstream helper executable names in staging and package manifests.
 No browser window was launched in this step.
 
+## Preserve native WebContent IPC IDs on the new generator
+
+The native File System Access request and reply, permission query and
+byte-channel bootstrap compose against the candidate's current C++
+endpoint generator. The audited source includes the new upstream
+credential, camera and text service messages. Firefly's private routes
+still append after the pinned endpoints with their original routing.
+
+Both actual Release code generators passed. The generated server and
+client held all 264 and 265 existing upstream message IDs respectively,
+along with the expected private stubs. The resumed Release build passed
+those targets and stopped later at the CustomEvent native composition.
+Browser-process IPC acceptance remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

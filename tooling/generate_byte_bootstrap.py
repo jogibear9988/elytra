@@ -11,10 +11,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 ENDPOINT = ("Services", "WebContent", "WebContentServer.ipc")
 GENERATOR = ROOT / "vendor/ladybird/Meta/Generators/generate_ipc_definitions.py"
-# Reviewed f9acbe91: the new raw synchronous Rust replies leave these C++
-# routed endpoints, NotRouted dispatch and argument claims intact.
-INPUT_SHA = "e577277ceb88dcffbc7fcd91cb0a58d8c407158eb2e150e766879b48ddcd5eeb"
-GENERATOR_SHA = "87ec4095aeee0ed0359acf7b36dc27a35af616031166cf6fa8459e070a964686"
+# Reviewed 55a562cf: the new media, credential and text services retain
+# the C++ endpoint routing and preserve the private NotRouted handoffs.
+INPUT_SHA = "25a8d2bea03affa60a7401e48c3226940d108f39489bcbeeb8b44ead845ce129"
+GENERATOR_SHA = "5323d871c42d0e157ac33a3a42ef1ecbebbfe81ad5971213fa76aaf374265564"
 INCLUDE = "#include <LibIPC/FireflyBootstrap.h>\n"
 METHOD = "\n    [NotRouted] firefly_connect_byte_channel(IPC::TransportHandle handle, u64 high, u64 low) =|\n"
 DECLARATION = "    virtual void firefly_connect_byte_channel(IPC::TransportHandle handle, u64 high, u64 low) = 0;"
