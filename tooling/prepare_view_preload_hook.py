@@ -7,8 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "View.cpp": "9bfbe1dd4d0c1facba1457b13a9d8e4f881258cd58b91b38cb5bc760afa06d09",
-    "View.h": "ff92a8f757f1654ad114796c7f25fa89b735ca4e907c0749ca40c9c94296b0c0",
+    "View.cpp": "77dfeabb499576938b153671afb2b0e71f3adf77ccb21bf5aaf5a30e85733b0c",
+    "View.h": "fae023729c3494c32e00df0c5122864bea73e9cde136829de8197cbc46c0d4b8",
 }
 PREFIX = '#include "native/qt/PreloadHooks.h"\n'
 

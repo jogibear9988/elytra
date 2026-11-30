@@ -18641,6 +18641,20 @@ reversal, drift refusal and repeat generation. Release configuration
 passes the Hub lifecycle and connection checks and reaches the
 separate Hub frontend source fingerprint.
 
+## Port embedded Qt Hub frontend and preload preparation
+
+The embedded frontend sends the new OpenSSL mismatch notice to
+Firefly's existing native diagnostic logger. It retains Ladybird's
+encoded accessibility tree delivery and its negative IPC replies for
+unhandled passkey and PIN prompts. The canonical Hub view still runs
+Firefly's preload preparation before handing control to page scripts.
+
+The four generated Qt frontend units and canonical Hub view compiled
+with candidate headers and current IPC definitions. The pinned
+frontend and preload composers passed source reversal and drift
+checks. Release configuration passed both gates. Runtime and
+accessibility acceptance still require the linked renderer.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

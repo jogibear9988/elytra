@@ -15,10 +15,10 @@ import re
 # Reviewed f9acbe91: retain upstream backing-store retirement, compositor
 # frame snapshots and the guarded HubConnection destructor.
 PINS = {
-    "RemoteView.h": "3a12b067baf682fbfdc70244ebb9fc1838abe0e9fa6a573266ca62d0dde300d2",
+    "RemoteView.h": "6d80303bbbf5250354a3c4413a6fca49c5833054a88689e0f4b4dc118b58a71b",
     "RemoteView.cpp": "6e62f34a89d3c2a158d824ec0bfd0175b93f32088f08c446fd1296a100b9f758",
-    "HubConnection.cpp": "77550fd2cef94a208fb4c038b60356fc083f4627601ba38a886ab2dc2bab5c70",
-    "WebContentView.cpp": "05229ac2f91d476e5d3fdc31ef8a6937b5d2e4df44df6f3a21159dfd0e327a2a",
+    "HubConnection.cpp": "d4c6ffc9586600e14b53bb557fcb9f47613a7eba4dcb4f205d1bdb7c02738d24",
+    "WebContentView.cpp": "cbf48071242d92f94bec768f5ac7a84afc0cd6bcc6f2ff957d84f8818196702f",
     "ContextMenus.cpp": "1597a3e68f6ff66585b1a473ac304ca6acd7e41b8eec8261839972ee054b3bcf",
 }
 
@@ -291,6 +291,13 @@ void retire_ui_client(Ladybird::HubConnection& connection)
             "HubConnection",
             "app_read_clipboard_item",
             "    async_answer_clipboard_item(request_id, Firefly::HubFrontend::clipboard_item());",
+        )
+        c.method(
+            "HubConnection",
+            "app_display_openssl_mismatch",
+            '    Firefly::HubFrontend::display_error_dialog(ByteString::formatted('
+            '"OpenSSL version mismatch between curl ({}) and the linked library ({})", '
+            'curl_openssl_version, linked_openssl_version));',
         )
         c.method("HubConnection", "app_quit_for_signal", "    Core::EventLoop::current().quit(0);")
         c.replace(
