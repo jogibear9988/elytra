@@ -92,6 +92,28 @@ int main(int argc, char** argv)
         auto bytes = MUST(descriptor->read_until_eof());
         require(bytes.bytes() == "committed"sv.bytes(),
             "a persistent OPFS snapshot remains readable after removing its source");
+
+        auto retained_root = MUST(grants.admit_private(worker, view(persistent_profile), origin));
+        auto protected_root
+            = MUST(grants.admit_private(page, view(persistent_profile), "other-origin"sv));
+        auto protected_file = MUST(
+            grants.child(page, protected_root.token, "unrelated"sv, Grants::Kind::File, true));
+        auto pending = MUST(grants.child(page, root.token, "pending"sv, Grants::Kind::File, true));
+        auto lock = MUST(grants.begin_write(page, pending.token, false));
+        auto locked = grants.remove_private_entry(worker, retained_root.token, false);
+        require(locked.is_error() && locked.error().code() == ENOLCK,
+            "resetting a bucket respects active descendant writers");
+        MUST(grants.finish_write(page, lock, false));
+
+        MUST(grants.remove_private_entry(page, root.token, false));
+        auto new_root = MUST(grants.admit_private(page, view(persistent_profile), origin));
+        auto removed = grants.child(page, new_root.token, "pending"sv, Grants::Kind::File);
+        require(removed.is_error() && removed.error().code() == ENOENT,
+            "getting the origin directory after root removal opens a fresh empty bucket");
+        auto stale = grants.remove_private_entry(worker, retained_root.token, false);
+        require(stale.is_error() && stale.error().code() == ENOENT,
+            "a retained root cannot remove a newer bucket at the same path");
+        MUST(grants.remove_private_entry(page, protected_file.token, false));
     }
 
     QByteArray first_profile;

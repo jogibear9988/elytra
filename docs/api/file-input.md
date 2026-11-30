@@ -387,6 +387,9 @@ file or an empty directory. Use `await directory.remove({ recursive: true })`
 for a populated directory. The provider checks live file locks and
 protected profile paths before recursing. A picker-granted file handle
 cannot delete a different file that replaces its selected path.
+Calling `remove()` on the origin-private root clears that origin's bucket.
+The next `navigator.storage.getDirectory()` opens a fresh empty root.
+The reset respects open writer locks, including on descendants.
 
 ### Remaining compatibility
 

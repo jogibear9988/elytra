@@ -19738,6 +19738,20 @@ The native macOS ARM64 session fixture passed both lookup variants and
 both absent-entry cases against the rebuilt `676a261e5` provider.
 The linked `6ac468845` JavaScript acceptance run is pending.
 
+## Support removal of an origin-private root handle
+
+Removing an origin-private root resets its authenticated bucket and
+retains the recursive removal lock and depth checks. The provider uses
+the held root descriptor and its original parent and name. An alias
+to the old root cannot remove a new bucket at the same name. The
+operation is limited to the caller's origin-private data.
+
+The macOS ARM64 native session probe passed with production provider
+objects in the `676a261e5` graph. It covers conflicting writers,
+recreation through `navigator.storage.getDirectory()`'s provider,
+stale root handles and isolation from a second origin. The
+`6ac468845` JavaScript acceptance run is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -64,8 +64,11 @@ public:
 };
 
 struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
-    explicit PrivateBucket(NonnullOwnPtr<Core::File> directory)
+    PrivateBucket(
+        NonnullOwnPtr<Core::File> directory, NonnullOwnPtr<Core::File> parent, ByteString name)
         : directory(move(directory))
+        , parent(move(parent))
+        , name(move(name))
     {
     }
 
@@ -77,6 +80,8 @@ struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
     ErrorOr<bool> is_same_bucket(PrivateBucket const&) const;
 
     NonnullOwnPtr<Core::File> directory;
+    NonnullOwnPtr<Core::File> parent;
+    ByteString name;
 };
 
 struct FileAccessGrants::EntryFile : RefCounted<EntryFile> {
@@ -1355,13 +1360,19 @@ ErrorOr<void> FileAccessGrants::remove_private_entry(
     Document owner, String const& token, bool recursive)
 {
     auto entry = TRY(lookup(owner, token));
-    if (!entry->private_bucket || !entry->private_path.has_value()
-        || entry->private_path->is_empty())
+    if (!entry->private_bucket || !entry->private_path.has_value())
         return Error::from_errno(ENOTSUP);
     if (!entry->writable)
         return Error::from_errno(EACCES);
 
     auto components = entry->private_path->span();
+    auto const& bucket = *entry->private_bucket;
+    if (components.is_empty()) {
+        // Removing the OPFS root resets the whole bucket. The held descriptor
+        // prevents a stale root from removing a newly created bucket.
+        return remove_child(*bucket.parent, bucket.name.view(), true, true, bucket.directory.ptr());
+    }
+
     // Check that the locator still identifies an entry of the handle's kind.
     auto current = TRY(entry->private_bucket->open_locator(components, entry->kind));
     auto parent = TRY(entry->private_bucket->open_locator(
@@ -2148,7 +2159,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_private(
     auto duplicate = TRY(open_entry(bucket_directory->fd(), "."sv, Kind::Directory));
 #endif
 
-    auto bucket = TRY(try_make_ref_counted<PrivateBucket>(move(duplicate)));
+    auto bucket = TRY(try_make_ref_counted<PrivateBucket>(
+        move(duplicate), move(private_area), ByteString { bucket_key }));
     return remember(owner, ""sv, Kind::Directory, move(bucket_directory), true, move(bucket),
         Vector<String> {});
 }
