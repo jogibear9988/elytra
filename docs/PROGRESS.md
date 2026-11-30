@@ -18103,6 +18103,29 @@ conflicting candidate and of an abbreviated input, unchanged index and
 checkout state, and verification of the existing generated renderer
 source. The full macOS Release build for the accepted pin continues.
 
+## Port GeometryUtils to the November 30 Ladybird candidate
+
+The local candidate branch carries the GeometryUtils port at
+`950f7d7dff7`, based on upstream `55a562cf3673c11cfd91a8a6aab862668157466a`.
+Its implementation is a separate translation unit, leaving upstream
+`Node.cpp` untouched. The port uses the typed Rust geometry cell ABI and
+preserves upstream CSSOM View baseline changes while carrying forward the
+52 GeometryUtils expectation changes.
+
+The exported candidate patch reapplied into a fresh temporary index and
+reconstructed the committed tree exactly. Rust formatting and the isolated
+C++ translation unit passed with the accepted SDK headers. The candidate
+LibJS embedding headers generated successfully. Checking against candidate
+sources now needs the new LibWeb-generated node class headers, so full
+candidate compilation and WPT execution remain pending.
+
+A three-way preflight for the File System Access patch identified the moved
+Rust DataTransferItem implementation and six further conflict files. The
+accepted pin is unchanged. The local review checkout at
+`build/ladybird-review/2026-11-30` contains the committed geometry port,
+and `build/ladybird-review/0001-geometry-utils-55a562cf.patch` records the
+candidate patch for the next step.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
