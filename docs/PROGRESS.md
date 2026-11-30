@@ -18900,6 +18900,14 @@ Release headers. Rust source composition passed its pin and
 byte-reversal guards. The resumed Release link and browser
 acceptance remain pending.
 
+## Supply the embedded Hub's scrollbar visibility preference
+
+The candidate Hub requires its host to supply the platform scrollbar
+visibility preference. On Cocoa the embedded host uses the same
+native query as upstream Qt. Other platforms keep the Hub's default.
+The host compiled in the candidate macOS Release build. Runtime
+verification is still pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

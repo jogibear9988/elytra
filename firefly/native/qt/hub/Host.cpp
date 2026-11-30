@@ -14,6 +14,10 @@
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 
+#ifdef AK_OS_MACOS
+#include <UI/Qt/ScrollbarPreferencesMac.h>
+#endif
+
 namespace Firefly {
 HubHost::HubHost(Core::EventLoop& loop, ByteString binary_directory,
     Function<void()> initialize_frontend, Function<void()> close_frontend)
@@ -171,6 +175,15 @@ bool HubHost::platform_scrolls_elastically() const
 bool HubHost::platform_scrollbar_track_press_jumps() const
 {
     return false;
+}
+
+bool HubHost::platform_scrollbars_always_shown() const
+{
+#ifdef AK_OS_MACOS
+    return platform_reports_scroll_momentum() && Ladybird::scrollbars_always_shown();
+#else
+    return false;
+#endif
 }
 
 bool HubHost::platform_prefers_reduced_motion() const

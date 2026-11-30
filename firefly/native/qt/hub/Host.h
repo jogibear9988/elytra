@@ -69,6 +69,8 @@ private:
 
     bool platform_scrollbar_track_press_jumps() const override;
 
+    bool platform_scrollbars_always_shown() const override;
+
     bool platform_prefers_reduced_motion() const override;
 
     bool platform_prefers_more_contrast() const override;
