@@ -91,6 +91,8 @@ int main(int argc, char** argv)
         auto save_path = QDir(QString::fromUtf8(canonical)).filePath("native-save.txt").toUtf8();
         auto save_handle = MUST(page_grants.admit_save(page, view(save_path)));
         auto other_native = MUST(worker_grants.admit_save(worker, view(save_path)));
+        auto read_only = MUST(worker_grants.admit(worker, view(save_path), Grants::Kind::File));
+        auto empty_version = MUST(worker_grants.file_version(worker, read_only.token)).fingerprint;
         auto external_writer = MUST(
             page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Exclusive));
         auto other_shared = worker_grants.begin_write(worker, other_native.token, false);
@@ -112,6 +114,15 @@ int main(int argc, char** argv)
         auto saved_contents = MUST(page_grants.read(page, save_handle.token, 0, 32));
         require(saved_contents.bytes() == "native bytes"sv.bytes(),
             "a native exclusive writer commits after the competing stream is closed");
+        auto other_contents = MUST(worker_grants.read(worker, other_native.token, 0, 32));
+        require(other_contents.bytes() == "native bytes"sv.bytes(),
+            "another writable grant continues to see the file after atomic save");
+        auto published_version
+            = MUST(worker_grants.file_version(worker, read_only.token)).fingerprint;
+        require(published_version != empty_version,
+            "a read-only grant reports the current published file version");
+        require(worker_grants.begin_write(worker, read_only.token, false).is_error(),
+            "sharing a saved file does not grant write permission");
         auto sibling_native = MUST(worker_grants.admit_save(worker, view(save_path)));
         auto first_stage = MUST(
             page_grants.begin_write(page, save_handle.token, false, Grants::WriterLock::Siloed));
@@ -144,6 +155,26 @@ int main(int argc, char** argv)
             "a siloed writer cannot overwrite an unrelated external change");
         auto outside = MUST(page_grants.read(page, save_handle.token, 0, 32));
         require(outside.bytes() == "outside"sv.bytes(), "the external edit stays on disk");
+        auto read_only_contents = MUST(worker_grants.read(worker, read_only.token, 0, 32));
+        require(read_only_contents.bytes() == "outside"sv.bytes(),
+            "a read-only grant follows published bytes and sees in-place edits");
+        auto displaced = QDir(QString::fromUtf8(canonical)).filePath("displaced.txt");
+        require(external_file.rename(displaced), "move the selected native file away");
+        QFile replacement(QString::fromUtf8(save_path));
+        require(replacement.open(QIODevice::WriteOnly) && replacement.write("different") == 9,
+            "place a different file at the old location");
+        replacement.close();
+
+        auto new_grant = MUST(page_grants.admit(page, view(save_path), Grants::Kind::File));
+        auto new_contents = MUST(page_grants.read(page, new_grant.token, 0, 32));
+        read_only_contents = MUST(worker_grants.read(worker, read_only.token, 0, 32));
+        require(new_contents.bytes() == "different"sv.bytes()
+                && read_only_contents.bytes() == "outside"sv.bytes(),
+            "an external replacement keeps separate file authorities at the same path");
+        require(page_grants.begin_write(page, save_handle.token, false).is_error(),
+            "an older save grant cannot write through an external replacement");
+        page_grants.release(page, new_grant.token);
+        worker_grants.release(worker, read_only.token);
         worker_grants.release(worker, sibling_native.token);
         page_grants.release(page, save_handle.token);
         worker_grants.release(worker, other_native.token);

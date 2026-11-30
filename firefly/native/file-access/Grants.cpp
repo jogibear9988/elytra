@@ -72,6 +72,45 @@ struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
     NonnullOwnPtr<Core::File> directory;
 };
 
+struct FileAccessGrants::EntryFile : RefCounted<EntryFile> {
+    EntryFile(NonnullOwnPtr<Core::File> descriptor, OwnPtr<Core::File> parent, ByteString name)
+        : descriptor(move(descriptor))
+        , parent(move(parent))
+        , name(move(name))
+    {
+        if (this->parent)
+            native_files().append(*this);
+    }
+
+    ~EntryFile()
+    {
+        if (parent)
+            native_files().remove(*this);
+    }
+
+    static ErrorOr<NonnullRefPtr<EntryFile>> acquire(NonnullOwnPtr<Core::File>, bool native_file);
+
+    NonnullOwnPtr<Core::File> descriptor;
+    OwnPtr<Core::File> parent;
+    ByteString name;
+
+private:
+    // These are live file capabilities on the browser application thread.
+    // The registry holds no authority after the last grant has been released.
+    IntrusiveListNode<EntryFile> m_native_node;
+
+    static IntrusiveList<&EntryFile::m_native_node>& native_files()
+    {
+        static IntrusiveList<&EntryFile::m_native_node> files;
+        return files;
+    }
+};
+
+Core::File& FileAccessGrants::Entry::descriptor() const
+{
+    return *file->descriptor;
+}
+
 struct FileAccessGrants::WriteSequence : RefCounted<WriteSequence> {
     WriteSequence(ByteString name, WriterLock mode, NonnullOwnPtr<Core::File> parent,
         NonnullOwnPtr<Core::File> current, String version)
@@ -189,10 +228,11 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::remember(Document owner, Str
     Optional<Vector<String>> private_path)
 {
     auto display_name = TRY(String::from_utf8(name));
+    auto entry_file = TRY(EntryFile::acquire(move(file), kind == Kind::File && !bucket));
     auto token = new_token();
     TRY(m_entries.try_set(token,
-        Entry { owner, kind, move(file), writable, false, display_name, move(bucket), private_path,
-            {} }));
+        Entry { owner, kind, move(entry_file), writable, false, display_name, move(bucket),
+            private_path, {} }));
     return Handle { move(token), move(display_name), kind, move(private_path), {} };
 }
 
@@ -426,7 +466,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::duplicate_read_grant(
     auto entry = TRY(lookup(owner, token));
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
-    auto file = TRY(duplicate_file(*entry->descriptor));
+    auto file = TRY(duplicate_file(entry->descriptor()));
     // Keep the display name alive if adding an entry relocates the table.
     auto name = entry->name;
     auto reference = entry->native_reference;
@@ -506,6 +546,15 @@ static ErrorOr<FileAccessGrants::FileVersion> file_version_for(Core::File const&
 #endif
 }
 
+static ErrorOr<bool> same_file_descriptor(Core::File const& left, Core::File const& right)
+{
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::is_same_entry(left, right);
+#else
+    return identical(TRY(Core::System::fstat(left.fd())), TRY(Core::System::fstat(right.fd())));
+#endif
+}
+
 ErrorOr<NonnullRefPtr<FileAccessGrants::WriteSequence>> FileAccessGrants::WriteSequence::acquire(
     ByteString const& name, WriterLock mode, NonnullOwnPtr<Core::File> parent,
     NonnullOwnPtr<Core::File> original)
@@ -515,13 +564,7 @@ ErrorOr<NonnullRefPtr<FileAccessGrants::WriteSequence>> FileAccessGrants::WriteS
         for (auto& sequence : active()) {
             if (sequence.name != name)
                 continue;
-#ifdef AK_OS_WINDOWS
-            bool same_parent = TRY(WindowsFileAccess::is_same_entry(*sequence.parent, *parent));
-#else
-            bool same_parent = identical(TRY(Core::System::fstat(sequence.parent->fd())),
-                TRY(Core::System::fstat(parent->fd())));
-#endif
-            if (!same_parent)
+            if (!TRY(same_file_descriptor(*sequence.parent, *parent)))
                 continue;
             if (sequence.version != version)
                 return Error::from_errno(EAGAIN);
@@ -572,7 +615,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     auto original
         = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
     if (!entry->private_bucket
-        && !TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original)))
+        && !TRY(WindowsFileAccess::is_same_entry(entry->descriptor(), *original)))
         return Error::from_errno(EAGAIN);
 
     auto sequence
@@ -619,7 +662,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
     if (!entry->private_bucket) {
         TRY(check_public_directory(parent->fd()));
         if (!identical(TRY(Core::System::fstat(original->fd())),
-                TRY(Core::System::fstat(entry->descriptor->fd()))))
+                TRY(Core::System::fstat(entry->descriptor().fd()))))
             return Error::from_errno(EAGAIN);
     }
 
@@ -855,9 +898,9 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
         auto version = file_version_for(*sequence.current);
         sequence.version
             = version.is_error() ? Optional<String> {} : version.release_value().fingerprint;
-        entry->value.descriptor = published.release_nonnull();
+        entry->value.file->descriptor = published.release_nonnull();
     } else {
-        entry->value.descriptor = move(writer->file);
+        entry->value.file->descriptor = move(writer->file);
     }
 
     return {};
@@ -1179,14 +1222,14 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
         if (create)
             TRY(bucket->check_growth(0));
     } else {
-        TRY(check_public_directory(parent->descriptor->fd()));
+        TRY(check_public_directory(parent->descriptor().fd()));
         if (create
             && TRY(WindowsFileAccess::child_is_within(
-                *parent->descriptor, name, m_private_area.bytes_as_string_view())))
+                parent->descriptor(), name, m_private_area.bytes_as_string_view())))
             return Error::from_errno(EACCES);
     }
 
-    auto& parent_file = current_parent ? *current_parent : *parent->descriptor;
+    auto& parent_file = current_parent ? *current_parent : parent->descriptor();
     auto file = TRY(WindowsFileAccess::open_child(parent_file, name, kind, create));
     if (!bucket)
         TRY(check_public_directory(file->fd()));
@@ -1210,7 +1253,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
 #else
     if (bucket)
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
-    auto fd = current_parent ? current_parent->fd() : parent->descriptor->fd();
+    auto fd = current_parent ? current_parent->fd() : parent->descriptor().fd();
     if (private_path.has_value()) {
         if (private_path->size() >= 64)
             return Error::from_errno(E2BIG);
@@ -1253,7 +1296,7 @@ ErrorOr<void> FileAccessGrants::remove(
     if (!directory->writable)
         return Error::from_errno(EACCES);
     if (!directory->private_bucket)
-        return remove_child(*directory->descriptor, name, recursive, false);
+        return remove_child(directory->descriptor(), name, recursive, false);
 
     auto current = TRY(
         directory->private_bucket->open_locator(directory->private_path->span(), Kind::Directory));
@@ -1317,10 +1360,10 @@ ErrorOr<bool> FileAccessGrants::is_same_entry(
             && TRY(a->private_bucket->is_same_bucket(*b->private_bucket));
 
 #ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::is_same_entry(*a->descriptor, *b->descriptor);
+    return WindowsFileAccess::is_same_entry(a->descriptor(), b->descriptor());
 #else
-    return identical(TRY(Core::System::fstat(a->descriptor->fd())),
-        TRY(Core::System::fstat(b->descriptor->fd())));
+    return identical(TRY(Core::System::fstat(a->descriptor().fd())),
+        TRY(Core::System::fstat(b->descriptor().fd())));
 #endif
 }
 
@@ -1351,14 +1394,14 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
 
 #ifdef AK_OS_WINDOWS
     return WindowsFileAccess::resolve(
-        *directory->descriptor, *descendant->descriptor, descendant->kind);
+        directory->descriptor(), descendant->descriptor(), descendant->kind);
 #else
-    auto identity = TRY(Core::System::fstat(descendant->descriptor->fd()));
-    if (identical(TRY(Core::System::fstat(directory->descriptor->fd())), identity))
+    auto identity = TRY(Core::System::fstat(descendant->descriptor().fd()));
+    if (identical(TRY(Core::System::fstat(directory->descriptor().fd())), identity))
         return Optional<Vector<String>> { Vector<String> {} };
 
-    auto root = TRY(descriptor_path(directory->descriptor->fd()));
-    auto path = TRY(descriptor_path(descendant->descriptor->fd()));
+    auto root = TRY(descriptor_path(directory->descriptor().fd()));
+    auto path = TRY(descriptor_path(descendant->descriptor().fd()));
     auto prefix = TRY(String::formatted("{}{}", root, root.ends_with('/') ? ""sv : "/"sv));
     if (!path.starts_with_bytes(prefix.bytes_as_string_view()))
         return Optional<Vector<String>> {};
@@ -1370,7 +1413,7 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
         return Optional<Vector<String>> {};
 
     Vector<String> relative;
-    auto current = TRY(open_entry(directory->descriptor->fd(), "."sv, Kind::Directory));
+    auto current = TRY(open_entry(directory->descriptor().fd(), "."sv, Kind::Directory));
     for (size_t index = 0; index < parts.size(); ++index) {
         auto name = parts[index];
         if (!is_entry_name(name))
@@ -1766,20 +1809,57 @@ static ErrorOr<NonnullOwnPtr<Core::File>> native_reference_anchor(
     return parent;
 }
 
+ErrorOr<NonnullRefPtr<FileAccessGrants::EntryFile>> FileAccessGrants::EntryFile::acquire(
+    NonnullOwnPtr<Core::File> file, bool native_file)
+{
+    auto keep_granted_descriptor = [&] {
+        return adopt_nonnull_ref_or_enomem(new (nothrow) EntryFile { move(file), {}, {} });
+    };
+
+    if (!native_file)
+        return keep_granted_descriptor();
+#ifdef AK_OS_WINDOWS
+    auto path = WindowsFileAccess::path(*file);
+#else
+    auto path = descriptor_path(file->fd());
+#endif
+    // Keep descriptor-only grants usable when the filesystem cannot
+    // recover or reopen their location.
+    if (path.is_error())
+        return keep_granted_descriptor();
+    auto bytes = path.value().bytes_as_string_view();
+    auto anchor = native_reference_anchor(*file, bytes, Kind::File);
+    if (anchor.is_error())
+        return keep_granted_descriptor();
+
+    auto parent = anchor.release_value();
+    auto name = ByteString { LexicalPath::basename(bytes) };
+    for (auto& entry : native_files()) {
+        // An external replacement at this pathname has a different identity.
+        // Match both the location and the file already granted to the caller.
+        if (entry.name == name && TRY(same_file_descriptor(*entry.parent, *parent))
+            && TRY(same_file_descriptor(*entry.descriptor, *file)))
+            return NonnullRefPtr { entry };
+    }
+
+    return adopt_nonnull_ref_or_enomem(
+        new (nothrow) EntryFile { move(file), move(parent), move(name) });
+}
+
 ErrorOr<void> FileAccessGrants::issue_native_reference(
     Document owner, Handle& handle, StringView profile_data, StringView origin_key)
 {
     auto entry = TRY(lookup(owner, handle.token));
     if (entry->private_bucket || entry->native_reference.has_value())
         return Error::from_errno(EINVAL);
-    TRY(check_public_directory(entry->descriptor->fd()));
+    TRY(check_public_directory(entry->descriptor().fd()));
 #ifdef AK_OS_WINDOWS
-    auto path = TRY(WindowsFileAccess::path(*entry->descriptor));
+    auto path = TRY(WindowsFileAccess::path(entry->descriptor()));
 #else
-    auto path = TRY(descriptor_path(entry->descriptor->fd()));
+    auto path = TRY(descriptor_path(entry->descriptor().fd()));
 #endif
     auto anchor = TRY(
-        native_reference_anchor(*entry->descriptor, path.bytes_as_string_view(), entry->kind));
+        native_reference_anchor(entry->descriptor(), path.bytes_as_string_view(), entry->kind));
     TRY(check_public_directory(anchor->fd()));
     auto directory = TRY(native_reference_directory(profile_data, origin_key, true));
     auto ticket = AK::generate_random_uuid();
@@ -1840,8 +1920,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_native(Document owner
     auto current = TRY(admit(owner, path->bytes_as_string_view(), root_kind));
     ArmedScopeGuard release_current = [&] { release(owner, current.token); };
     auto entry = TRY(lookup(owner, current.token));
-    auto anchor
-        = TRY(native_reference_anchor(*entry->descriptor, path->bytes_as_string_view(), root_kind));
+    auto anchor = TRY(
+        native_reference_anchor(entry->descriptor(), path->bytes_as_string_view(), root_kind));
     TRY(check_public_directory(anchor->fd()));
 #ifdef AK_OS_WINDOWS
     auto identity = metadata.get_string("identity"sv);
@@ -1924,9 +2004,9 @@ ErrorOr<String> FileAccessGrants::directory_hint(Document owner, String const& t
     if (entry->private_bucket)
         return Error::from_errno(EACCES);
 #ifdef AK_OS_WINDOWS
-    auto path = TRY(WindowsFileAccess::path(*entry->descriptor));
+    auto path = TRY(WindowsFileAccess::path(entry->descriptor()));
 #else
-    auto path = TRY(descriptor_path(entry->descriptor->fd()));
+    auto path = TRY(descriptor_path(entry->descriptor().fd()));
 #endif
     if (entry->kind == Kind::Directory)
         return path;
@@ -1998,7 +2078,7 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
 
     if (entry.kind == Kind::File) {
 #ifdef AK_OS_WINDOWS
-        auto path = TRY(WindowsFileAccess::path(*entry.descriptor));
+        auto path = TRY(WindowsFileAccess::path(entry.descriptor()));
         auto bytes = path.bytes_as_string_view();
         auto separator = bytes.find_last('/').value();
         auto basename = bytes.substring_view(separator + 1);
@@ -2006,16 +2086,16 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
             bytes.substring_view(0, max(separator, size_t { 3 })), Kind::Directory));
         TRY(check_public_directory(parent->fd()));
         auto current = TRY(WindowsFileAccess::open_writable_child(*parent, basename, false));
-        if (!TRY(WindowsFileAccess::is_same_entry(*current, *entry.descriptor)))
+        if (!TRY(WindowsFileAccess::is_same_entry(*current, entry.descriptor())))
             return Error::from_errno(EAGAIN);
 #else
-        auto path = TRY(descriptor_path(entry.descriptor->fd()));
+        auto path = TRY(descriptor_path(entry.descriptor().fd()));
         auto dirname = LexicalPath::dirname(path.to_byte_string());
         auto parent = TRY(open_entry(AT_FDCWD, dirname.view(), Kind::Directory));
         auto basename = LexicalPath::basename(path.to_byte_string());
         auto current = TRY(open_entry(parent->fd(), basename.view(), Kind::File));
         if (!identical(TRY(Core::System::fstat(current->fd())),
-                TRY(Core::System::fstat(entry.descriptor->fd()))))
+                TRY(Core::System::fstat(entry.descriptor().fd()))))
             return Error::from_errno(EAGAIN);
 #endif
         auto target = TRY(adopt_nonnull_own_or_enomem(
@@ -2037,7 +2117,7 @@ ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     OwnPtr<Core::File> current;
     if (entry->private_bucket)
         current = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
-    auto const& file = current ? *current : *entry->descriptor;
+    auto const& file = current ? *current : entry->descriptor();
     return file_version_for(file);
 }
 
@@ -2054,7 +2134,7 @@ ErrorOr<ByteBuffer> FileAccessGrants::read(
         return WindowsFileAccess::read(*file, offset, count);
     }
 
-    return WindowsFileAccess::read(*entry->descriptor, offset, count);
+    return WindowsFileAccess::read(entry->descriptor(), offset, count);
 #else
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
         return Error::from_errno(EINVAL);
@@ -2065,7 +2145,7 @@ ErrorOr<ByteBuffer> FileAccessGrants::read(
         return read_at(file->fd(), offset, count);
     }
 
-    return read_at(entry->descriptor->fd(), offset, count);
+    return read_at(entry->descriptor().fd(), offset, count);
 #endif
 }
 
@@ -2090,7 +2170,7 @@ ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& 
         current = TRY(directory->private_bucket->open_locator(
             directory->private_path->span(), Kind::Directory));
     auto stream = TRY(
-        WindowsFileAccess::DirectoryCursor::open(current ? *current : *directory->descriptor));
+        WindowsFileAccess::DirectoryCursor::open(current ? *current : directory->descriptor()));
     auto cursor = TRY(
         adopt_nonnull_own_or_enomem(new (nothrow) Cursor { owner, directory_token, move(stream) }));
     auto token = new_token();
@@ -2101,7 +2181,7 @@ ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& 
     auto file = directory->private_bucket
         ? TRY(directory->private_bucket->open_locator(
               directory->private_path->span(), Kind::Directory))
-        : TRY(open_entry(directory->descriptor->fd(), "."sv, Kind::Directory));
+        : TRY(open_entry(directory->descriptor().fd(), "."sv, Kind::Directory));
     auto* stream = fdopendir(file->fd());
     if (!stream)
         return Error::from_errno(errno);
@@ -2134,7 +2214,7 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
 #ifdef AK_OS_WINDOWS
     auto directory = TRY(lookup(owner, it->value->directory_token, Kind::Directory));
     if (!directory->private_bucket)
-        TRY(check_public_directory(directory->descriptor->fd()));
+        TRY(check_public_directory(directory->descriptor().fd()));
     ArmedScopeGuard retire = [&] { m_cursors.remove(it); };
     auto& stream = *it->value->stream;
     for (size_t scans = 0; scans < max_scans_per_page && page.entries.size() < count; ++scans) {
@@ -2148,7 +2228,7 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
             continue;
         if (!directory->private_bucket && !m_private_area.is_empty()) {
             auto candidate = WindowsFileAccess::open_child(
-                *directory->descriptor, entry->name.bytes_as_string_view(), entry->kind);
+                directory->descriptor(), entry->name.bytes_as_string_view(), entry->kind);
             if (candidate.is_error() || check_public_directory(candidate.value()->fd()).is_error())
                 continue;
         }

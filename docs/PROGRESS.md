@@ -19249,6 +19249,22 @@ when checking garbage collection so another siloed stream cannot mask a
 leaked writer. Script and source-style checks passed. The refreshed renderer
 and the Windows and Linux storage paths still need runtime acceptance.
 
+## Keep selected file handles live after an atomic save
+
+Live native grants share the file descriptor for the same verified file at
+the same containing directory and basename. A successful Firefly save
+updates that descriptor for existing aliases, including read-only grants.
+Each grant keeps its own read and write permissions. A separate application
+replacing the file at the same path does not transfer an existing grant to
+the new file. Origin-private grants continue to open their bucket location.
+
+The macOS ARM64 headless session target passed. It checked the current
+bytes and fingerprint from separate grants after a save, retained permission
+boundaries, and confirmed that fresh and older handles remain separate
+after an unrelated replacement. The browser fixture now checks a restored
+read-only clone after saving through another handle. JavaScript syntax
+checks passed. Runtime acceptance on the refreshed renderer is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

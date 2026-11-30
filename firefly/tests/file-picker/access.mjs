@@ -410,6 +410,11 @@ const operations = [
     check(await changed === 'granted', 'Permissions API observes the implicit write approval');
     await stream.write('modified with permission');
     await stream.close();
+    if (new URL(location.href).searchParams.has('check-direct-removal')) {
+      check(await selected.isSameEntry(rememberedNative), 'the saved file retains its clone identity');
+      check(await (await rememberedNative.getFile()).text() === 'modified with permission',
+        'a read-only clone sees another handle publish the file');
+    }
   },
   async () => {
     let cancelled = false;

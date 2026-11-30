@@ -150,11 +150,14 @@ public:
 
 private:
     struct PrivateBucket;
+    struct EntryFile;
 
     struct Entry {
         Document owner;
         Kind kind;
-        NonnullOwnPtr<Core::File> descriptor;
+        NonnullRefPtr<EntryFile> file;
+        Core::File& descriptor() const;
+
         bool writable;
         bool write_denied { false };
         String name;
