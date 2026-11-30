@@ -92,3 +92,10 @@ def stage_data(build, directory, package_root, *, shared=None):
         "sha256": expected,
         "storage": "shared-hardlink" if shared is not None and shared != target else "physical",
     }
+
+
+def stage_runtime_icu_data(build, directory, package_root, *, shared=None):
+    """Stage external data for older SDKs and identify SDKs with linked data."""
+    if not cache_value(Path(build), "LADYBIRD_ICU_DATA_FILE"):
+        return {"mode": "linked"}
+    return stage_data(build, directory, package_root, shared=shared)

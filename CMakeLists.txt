@@ -1,14 +1,17 @@
 cmake_minimum_required(VERSION 3.30)
-project(
-    mite
-    VERSION 0.1.0
-    LANGUAGES C CXX)
 
 # Reuse upstream library targets without configuring the browser dependency graph.
 set(LADYBIRD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ladybird")
 if(NOT EXISTS "${LADYBIRD_SOURCE_DIR}/Libraries/LibJS/CMakeLists.txt")
     message(FATAL_ERROR "Initialize Ladybird: git submodule update --init --recursive")
 endif()
+include(mite/cmake/IcuData.cmake)
+elytra_use_full_icu_data("${LADYBIRD_SOURCE_DIR}")
+project(
+    mite
+    VERSION 0.1.0
+    LANGUAGES C CXX)
+
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tooling/check_upstream.py"
@@ -66,7 +69,6 @@ find_package(zmij CONFIG REQUIRED)
 find_package(mimalloc CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(ICU 78.3 EXACT REQUIRED COMPONENTS data i18n uc)
-include(mite/cmake/IcuData.cmake)
 find_path(LLVM_LIBC_INCLUDE_DIR NAMES llvm-libc/shared/math.h REQUIRED)
 pkg_check_modules(LIBPSL REQUIRED IMPORTED_TARGET libpsl)
 if(WIN32)

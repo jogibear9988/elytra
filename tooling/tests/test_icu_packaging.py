@@ -13,7 +13,8 @@ import tarfile
 import tempfile
 import zipfile
 
-from native_package.icu_data import data_source, digest, stage_data
+from native_package.icu_data import data_source, digest, stage_data, stage_runtime_icu_data
+from native_package.notices import cache_value
 
 
 def refused(operation):
@@ -58,6 +59,19 @@ def main():
     )
     args = parser.parse_args()
     build = args.build.resolve(strict=True)
+    if not cache_value(build, "LADYBIRD_ICU_DATA_FILE"):
+        with tempfile.TemporaryDirectory(prefix="elytra-icu-linked-") as temporary:
+            package = Path(temporary)
+            data = package / "share/Lagom/icu"
+            assert stage_runtime_icu_data(build, data, package) == {"mode": "linked"}
+            assert not data.exists()
+            if args.mite:
+                binary = package / "mite"
+                shutil.copy2(args.mite.resolve(strict=True), binary)
+                exercise_cli(binary, package)
+        print("PASS linked ICU package layout and requested relocated decoder checks")
+        return
+
     source = data_source(build)
     original = digest(source)
     with tempfile.TemporaryDirectory(prefix="elytra-icu-package-") as temporary:

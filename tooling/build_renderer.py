@@ -139,6 +139,7 @@ def main():
         "Ninja",
         "-DCMAKE_BUILD_TYPE=Release",
         f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",
+        f"-DCMAKE_PROJECT_INCLUDE_BEFORE={ROOT}/firefly/renderer/Dependencies.cmake",
         f"-DCMAKE_PROJECT_ladybird_INCLUDE={ROOT}/firefly/renderer/Inject.cmake",
         # CMake embeds the patch glob path verbatim in VerifyGlobs.cmake.
         f"-DFIREFLY_SOURCE_DIR={ROOT.as_posix()}",

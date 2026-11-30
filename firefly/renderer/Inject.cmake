@@ -19,7 +19,6 @@ if(FIREFLY_CHECK_LADYBIRD_PATCH_STACK)
         PROPERTY CMAKE_CONFIGURE_DEPENDS ${firefly_ladybird_patches})
 endif()
 
-include("${FIREFLY_SOURCE_DIR}/mite/cmake/IcuData.cmake")
 include("${FIREFLY_SOURCE_DIR}/firefly/native/protocol/RustOrigin.cmake")
 cmake_path(CONVERT "${FIREFLY_SOURCE_DIR}/firefly/cmake" TO_CMAKE_PATH_LIST firefly_module_path
            NORMALIZE)

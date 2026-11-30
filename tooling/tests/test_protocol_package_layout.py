@@ -42,6 +42,14 @@ class PackageLayoutTests(unittest.TestCase):
                 package_layout(directory, "linux"),
                 (root / "firefly-runtime/share/Lagom", libraries, {library}),
             )
+            external_data = metadata["icuData"]["helpers"]
+            metadata["icuData"]["helpers"] = {"mode": "linked"}
+            manifest.write_text(json.dumps(metadata))
+            self.assertEqual(
+                package_layout(directory, "linux"),
+                (root / "firefly-runtime/share/Lagom", libraries, {library}),
+            )
+            metadata["icuData"]["helpers"] = external_data
             # A manifest must not redirect the observer to SDK resources/libraries.
             metadata["icuData"]["helpers"]["path"] = "sdk/share/Lagom/icu/icudt78l.dat"
             manifest.write_text(json.dumps(metadata))

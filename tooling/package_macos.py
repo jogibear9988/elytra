@@ -12,7 +12,7 @@ import subprocess
 from npm_payload import copy_dependencies
 from designer_shell import verify_designer_shell
 from native_package.notices import cache_value, notices
-from native_package.icu_data import stage_data
+from native_package.icu_data import stage_runtime_icu_data
 from native_package.helper_inventory import helper_inventory
 from native_package.runtime_options import verify_libjs_revision
 from package_size import bundle_size
@@ -96,7 +96,7 @@ def stage_bundle(
     # Physical resources keep sandbox access inside the new bundle.
     upstream = build / "bin/Ladybird.app/Contents"
     shutil.copytree(upstream / "Resources", resources, dirs_exist_ok=True)
-    stage_data(build, resources / "icu", destination)
+    icu_data = stage_runtime_icu_data(build, resources / "icu", destination)
     dependency_lock = application / "designer-package-lock.json"
     dependency_root = application / "web/node_modules"
     metadata = (
@@ -203,6 +203,7 @@ def stage_bundle(
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": re.split(r"[-+]", version)[0],
         "CFBundleVersion": re.split(r"[-+]", version)[0],
+        "ElytraICUDataMode": icu_data.get("mode", "external"),
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": output("sw_vers", "-productVersion").strip(),
     }
@@ -275,7 +276,7 @@ def main():
         shutil.copytree(code_oss / "licenses", stage / "licenses/Code-OSS")
     (stage / "bin").mkdir()
     shutil.copy2(mite / "bin/mite", stage / "bin/mite")
-    icu_data = {"mite": stage_data(mite, stage / "share/Lagom/icu", stage)}
+    icu_data = {"mite": stage_runtime_icu_data(mite, stage / "share/Lagom/icu", stage)}
     if args.symbols == "stripped":
         run("xcrun", "strip", "-S", "-x", stage / "bin/mite", stderr=subprocess.DEVNULL)
     run("codesign", "--force", "--sign", "-", stage / "bin/mite", stderr=subprocess.DEVNULL)
@@ -303,7 +304,7 @@ def main():
             args.electron_compat or app == code_oss,
             code_oss=app == code_oss,
         )
-        icu_data[name] = stage_data(renderer, bundle / "Contents/Resources/icu", stage)
+        icu_data[name] = stage_runtime_icu_data(renderer, bundle / "Contents/Resources/icu", stage)
     shutil.rmtree(hello)
     manifest = {
         "icuData": icu_data,

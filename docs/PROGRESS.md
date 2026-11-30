@@ -18908,6 +18908,23 @@ native query as upstream Qt. Other platforms keep the Hub's default.
 The host compiled in the candidate macOS Release build. Runtime
 verification is still pending.
 
+## Keep the needed ICU converters in the linked data library
+
+The November 30 Ladybird pin links ICU data into the runtime and
+its vcpkg port removes the converter tables used by Mite. Both
+Elytra builds select a generated copy of that same pinned port
+before vcpkg runs, with its data trim removed. No upstream source
+changes are needed. macOS and Linux packaging recognize the linked
+layout and retain staging support for an SDK with external data.
+
+The pinned full-data ICU port built for macOS ARM64. With its
+archive linked, Mite passed all 1,657 encoding comparisons and
+decoded real CJK inputs after relocation without ICU environment
+overrides. The prior SDK passed the external-data tar and ZIP
+relocation checks, and the Linux layout tests passed for both data
+modes. Native desktop packaging and non-macOS runtime acceptance
+remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

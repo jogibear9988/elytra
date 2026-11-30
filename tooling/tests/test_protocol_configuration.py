@@ -7,6 +7,7 @@ import argparse
 import json
 import ctypes
 import os
+import plistlib
 import queue
 import sys
 import tempfile
@@ -59,9 +60,11 @@ def package_layout(directory, platform):
     assert elf["platform"] == "linux-x64", elf
     assert "firefly-runtime/bin/ladybird-render" in elf["binaries"], elf
     resources = directory.parent / "share/Lagom"
-    icu_path = Path(metadata["icuData"]["helpers"]["path"])
-    assert icu_path.parent == Path("firefly-runtime/share/Lagom/icu"), icu_path
-    assert icu_path.name.startswith("icudt") and icu_path.suffix == ".dat", icu_path
+    icu_data = metadata["icuData"]["helpers"]
+    if icu_data != {"mode": "linked"}:
+        icu_path = Path(icu_data["path"])
+        assert icu_path.parent == Path("firefly-runtime/share/Lagom/icu"), icu_path
+        assert icu_path.name.startswith("icudt") and icu_path.suffix == ".dat", icu_path
     libraries = root / "lib"
     assert libraries.is_dir() and not libraries.is_symlink(), libraries
     assert libraries.resolve() == libraries, libraries
@@ -76,6 +79,14 @@ def package_layout(directory, platform):
         assert library.is_relative_to(libraries), library
         allowed.add(library)
     return resources, libraries, allowed
+
+
+def expects_linked_icu(directory, library_root):
+    if sys.platform == "darwin":
+        with (directory.parent / "Info.plist").open("rb") as manifest:
+            return plistlib.load(manifest).get("ElytraICUDataMode") == "linked"
+    metadata = json.loads((library_root.parent / "BUILD.json").read_text())
+    return metadata["icuData"]["helpers"] == {"mode": "linked"}
 
 
 def packaged_evidence(probe, directory, page):
@@ -132,11 +143,18 @@ def packaged_evidence(probe, directory, page):
             assert executable == (directory / "ladybird-render").resolve(), executable
             resources, library_root, allowed_libraries = package_layout(directory, sys.platform)
             icu = set((resources / "icu").glob("icudt*.dat"))
-            assert icu and {path.resolve() for path in icu} & files, (
-                "ICU not observed mapped/open",
-                files,
-            )
             libraries = {path for path in files if path.name.startswith("liblagom-")}
+            if expects_linked_icu(directory, library_root):
+                assert not icu, ("Linked ICU package contains external data", icu)
+                assert any(path.name.startswith("liblagom-unicode.") for path in libraries), (
+                    "The linked ICU consumer was not observed",
+                    libraries,
+                )
+            else:
+                assert {path.resolve() for path in icu} & files, (
+                    "External ICU data was not observed mapped or open",
+                    files,
+                )
             assert any("web." in path.name for path in libraries), libraries
             assert libraries and all(path.is_relative_to(library_root) for path in libraries), (
                 libraries
@@ -147,7 +165,7 @@ def packaged_evidence(probe, directory, page):
             assert f"PROBE_RESOURCE_ROOT={resources}\n" in stdout, stdout
             assert any(f"FIREFLY_ORIGIN_POLICY_READY pid={pid} " in line for line in stderr), stderr
             print(
-                "PASS owned packaged WebContent OS executable, relocated liblagom mappings and actual ICU mapping/open evidence"
+                "PASS owned packaged WebContent OS executable, relocated libraries and ICU provider mapping evidence"
             )
             print(
                 f"OBSERVED packaged WebContent pid={pid} executable={executable} ICU={sorted(map(str, icu))}"
