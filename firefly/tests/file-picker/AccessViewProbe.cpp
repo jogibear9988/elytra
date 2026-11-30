@@ -52,8 +52,11 @@ public:
         if (!dialog || dialog->property("fileAccessProbeHandled").toBool())
             return false;
         dialog->setProperty("fileAccessProbeHandled", true);
+        auto const index = ++m_dialogs;
+        // The first chooser stays open beyond Ladybird's five-second activation timeout.
+        auto const delay_ms = index == 1 ? 5500 : 0;
         QTimer::singleShot(
-            0, dialog, [dialog = QPointer { dialog }, title = m_last_title, index = ++m_dialogs] {
+            delay_ms, dialog, [dialog = QPointer { dialog }, title = m_last_title, index] {
                 if (!dialog)
                     return;
                 if (title.starts_with("PICKER_READY_picker-"sv)) {
@@ -112,13 +115,18 @@ private:
                 continue;
             }
 
+            if (title == "PASS_FILE_ACCESS_IPC"sv) {
+                // Enable the GC hook for the later partition test only. It also bypasses
+                // the browser's trusted input checks, which the picker test exercises.
+                WebView::Application::web_content_options().expose_internals_object
+                    = WebView::ExposeInternalsObject::Yes;
+                continue;
+            }
+
             if (!title.starts_with("PICKER_READY_"sv) || title == m_last_title)
                 continue;
 
             m_last_title = move(title);
-            // Later test windows use the engine's deterministic, test-only GC hook.
-            WebView::Application::web_content_options().expose_internals_object
-                = WebView::ExposeInternalsObject::Yes;
             QPointF position(90, 40);
             auto global = view->mapToGlobal(position.toPoint());
             QMouseEvent press(QEvent::MouseButtonPress, position, global, Qt::LeftButton,

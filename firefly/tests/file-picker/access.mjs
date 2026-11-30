@@ -171,11 +171,23 @@ let restoredReadStatus;
 let selectedWriteStatus;
 const operations = [
   async () => {
-    const [handle] = await showOpenFilePicker({
+    const pending = showOpenFilePicker({
       types: [{ description: 'Text', accept: { 'text/plain': ['.txt'] } }],
       excludeAcceptAllOption: true,
       startIn: 'documents',
     });
+    let activationExpired = false;
+    const expiry = setInterval(() => {
+      if (!navigator.userActivation.isActive) activationExpired = true;
+    }, 50);
+    let handle;
+    try {
+      [handle] = await pending;
+    } finally {
+      clearInterval(expiry);
+    }
+    check(activationExpired, 'activation expires while selection is pending');
+    check(navigator.userActivation.isActive, 'successful selection renews activation');
     check(handle instanceof FileSystemFileHandle && handle.kind === 'file', 'open handle type');
     const file = await handle.getFile();
     check(handle.name === 'selected.txt' && await file.text() === 'original', 'selected file bytes');
@@ -213,8 +225,7 @@ const operations = [
     catch (error) { deniedClone = error.name === 'NotAllowedError'; }
     check(deniedClone, 'native clone cannot read before permission');
     await persistHandle(rememberedNative, 'native');
-  },
-  async () => {
+    // No second input event: the selection itself authorizes this permission prompt.
     const changed = new Promise((resolve) => {
       restoredReadStatus.onchange = () => resolve(restoredReadStatus.state);
     });
@@ -223,6 +234,8 @@ const operations = [
     check(selectedWriteStatus.state === 'prompt', 'read approval leaves the separate write status pending');
     check(await (await rememberedNative.getFile()).text() === 'original', 'restored read sees selected file');
     check(await rememberedNative.queryPermission({ mode: 'readwrite' }) === 'prompt', 'read approval does not grant write');
+  },
+  async () => {
     const recipient = new Worker('/native-handle-worker.js', { type: 'module' });
     const observed = await new Promise((resolve, reject) => {
       recipient.onmessage = ({ data }) => resolve(data);

@@ -85,7 +85,9 @@ not the production-helper/JavaScript application/Designer workflow or interactiv
 Firefly's second Ladybird patch adds `showOpenFilePicker()`,
 `showSaveFilePicker()`, and `showDirectoryPicker()`. Call a picker from a
 user gesture in an active secure document whose origin matches the top-level
-document. Cancelling rejects the promise with `AbortError`.
+document. A successful selection renews transient user activation. You can use
+that activation to call `requestPermission()` on a handle immediately after the
+picker resolves. Cancelling rejects the promise with `AbortError`.
 
 The [local text editor example](../examples/file-system-access.md) shows all three
 pickers, directory iteration, write permission, and staged saves together.

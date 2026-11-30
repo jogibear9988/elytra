@@ -2040,10 +2040,10 @@ index 00000000000..97e348aac69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Pickers.cpp b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 new file mode 100644
-index 00000000000..ef4a097f05a
+index 00000000000..bb6af4c11da
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,237 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2221,6 +2221,10 @@ index 00000000000..ef4a097f05a
 +                    handles.append(Bindings::wrap(
 +                        Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *handle }));
 +                }
++
++                // A native dialog can outlast the activation that opened it.
++                // Renew activation before script can ask for more permissions.
++                Window::run_activation_notification_steps(*document);
 +
 +                if (as_array)
 +                    WebIDL::resolve_promise(

@@ -1202,6 +1202,9 @@ void Bridge::Impl::initialize_file_access()
 
                 JsonObject metadata;
                 metadata.set("handles"sv, move(handles));
+                // This success is backed by the native dialog. Renew the browser-side
+                // gesture before the helper resolves the picker promise.
+                reply.page->give_user_activation();
                 reply.send(move(metadata));
             });
         if (started.is_error())

@@ -18151,6 +18151,23 @@ StorageManager, and Worker PageHost. Full Elytra adapter integration,
 linking, runtime verification, and native Linux and Windows acceptance
 remain open. The accepted gitlink and manifest are unchanged.
 
+## Renew transient activation after successful native file selection
+
+The File System Access patch renews renderer activation before resolving a
+successful picker. The browser renews its own trusted activation after
+validating the native dialog result and confirming the original document
+is still active. This lets a page request further permission immediately
+after a selection, even when the initial gesture has expired.
+
+The hidden macOS ARM64 Release picker fixture waited past the original
+activation and then requested permission without a second click. The updated
+LibWeb translation unit, browser bridge, and fixture linked against the
+accepted Release build objects. The fixture passed with real gesture checks
+enabled. A negative control using the unchanged browser bridge failed with
+`SecurityError`. The existing native picker, writable stream, worker storage,
+and partition checks passed in the same fixture. A clean build and native
+Linux and Windows execution of this change remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
