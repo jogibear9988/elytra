@@ -617,8 +617,22 @@ try {
     const restored = structuredClone(file);
     check(restored.name === 'renamed.txt' && await restored.isSameEntry(file), 'serialized move uses the new locator');
     check(await (await restored.getFile()).text() === 'portable file move', 'the moved handle reopens after cloning');
-    await destination.removeEntry('renamed.txt');
-    await privateRoot.removeEntry(destination.name);
+    const parentDirectory = await privateRoot.getDirectoryHandle('move-parent', { create: true });
+    const nested = await destination.getDirectoryHandle('nested', { create: true });
+    let refusedOwnDescendant = false;
+    try {
+      await destination.move(nested);
+    } catch (error) {
+      refusedOwnDescendant = error.name === 'InvalidModificationError';
+    }
+    check(refusedOwnDescendant, 'a private directory cannot move into itself');
+    await destination.move(parentDirectory, 'relocated');
+    check(destination.name === 'relocated', 'the moved directory handle exposes its new name');
+    const nestedFile = await destination.getFileHandle('renamed.txt');
+    check(await (await nestedFile.getFile()).text() === 'portable file move', 'the directory move preserves descendants');
+    check((await parentDirectory.resolve(nestedFile)).join('/') === 'relocated/renamed.txt',
+      'resolve follows the directory to its new location');
+    await privateRoot.removeEntry(parentDirectory.name, { recursive: true });
   }
 
   const oldDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });

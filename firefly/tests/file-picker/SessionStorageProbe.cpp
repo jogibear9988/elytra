@@ -235,26 +235,29 @@ int main(int argc, char** argv)
             = MUST(page_grants.admit_private(page, view(first_profile), "other-origin"sv));
         auto source_writer = MUST(page_grants.begin_write(page, moving.token, false));
         MUST(page_grants.write(page, source_writer, 0, "contents"sv.bytes()));
-        require(page_grants.move_private_file(page, moving.token, destination.token, {}).is_error(),
+        require(
+            page_grants.move_private_entry(page, moving.token, destination.token, {}).is_error(),
             "a staged source cannot be moved");
         MUST(page_grants.finish_write(page, source_writer, true));
         require(
-            page_grants.move_private_file(page, moving.token, foreign_root.token, {}).is_error(),
+            page_grants.move_private_entry(page, moving.token, foreign_root.token, {}).is_error(),
             "an origin-private move cannot cross a bucket");
-        require(page_grants.move_private_file(worker, moving.token, {}, "renamed.txt"_string)
+        require(page_grants.move_private_entry(worker, moving.token, {}, "renamed.txt"_string)
                     .is_error(),
             "a different document cannot move a file by token");
-        require(page_grants.move_private_file(page, moving.token, {}, ".."_string).is_error(),
+        require(page_grants.move_private_entry(page, moving.token, {}, ".."_string).is_error(),
             "a move accepts a single filename component");
 
         auto destination_lock
             = MUST(page_grants.begin_sync(page, old_destination.token, false, false));
-        auto during_move = page_grants.move_private_file(page, moving.token, destination.token, {});
+        auto during_move
+            = page_grants.move_private_entry(page, moving.token, destination.token, {});
         require(during_move.is_error() && during_move.error().code() == ENOLCK,
             "a move cannot replace a locked destination");
         page_grants.close_sync(page, destination_lock);
 
-        auto moved = MUST(page_grants.move_private_file(page, moving.token, destination.token, {}));
+        auto moved
+            = MUST(page_grants.move_private_entry(page, moving.token, destination.token, {}));
         require(moved.token == moving.token && moved.name == "moving.txt"sv
                 && moved.private_path->size() == 2
                 && moved.private_path->first() == "destination"sv,
@@ -265,7 +268,7 @@ int main(int argc, char** argv)
                     .is_error(),
             "moving replaces the destination and clears the old name");
         auto renamed
-            = MUST(page_grants.move_private_file(page, moving.token, {}, "renamed.txt"_string));
+            = MUST(page_grants.move_private_entry(page, moving.token, {}, "renamed.txt"_string));
         require(renamed.name == "renamed.txt"sv && renamed.private_path->last() == "renamed.txt"sv,
             "renaming updates the path within the current parent");
         auto after_move = MUST(page_grants.begin_write(page, moving.token, true));
@@ -280,6 +283,67 @@ int main(int argc, char** argv)
         page_grants.release(page, destination.token);
         page_grants.release(page, old_destination.token);
         page_grants.release(page, foreign_root.token);
+
+        auto tree
+            = MUST(page_grants.child(page, root.token, "tree"sv, Grants::Kind::Directory, true));
+        auto branch
+            = MUST(page_grants.child(page, tree.token, "branch"sv, Grants::Kind::Directory, true));
+        auto leaf
+            = MUST(page_grants.child(page, branch.token, "leaf.txt"sv, Grants::Kind::File, true));
+        auto target_folder
+            = MUST(page_grants.child(page, root.token, "target"sv, Grants::Kind::Directory, true));
+        auto occupied = MUST(page_grants.child(
+            page, target_folder.token, "occupied"sv, Grants::Kind::Directory, true));
+        auto worker_leaf = MUST(worker_grants.reopen_private(worker, view(first_profile), origin,
+            { "tree"_string, "branch"_string, "leaf.txt"_string }, Grants::Kind::File));
+
+        auto leaf_writer = MUST(worker_grants.begin_write(worker, worker_leaf.token, false));
+        MUST(worker_grants.write(worker, leaf_writer, 0, "nested bytes"sv.bytes()));
+        auto while_staging
+            = page_grants.move_private_entry(page, tree.token, target_folder.token, {});
+        require(while_staging.is_error() && while_staging.error().code() == ENOLCK,
+            "a directory move refuses a descendant's staged write");
+        MUST(worker_grants.finish_write(worker, leaf_writer, true));
+
+        auto leaf_lock = MUST(worker_grants.begin_sync(worker, worker_leaf.token, false, false));
+        auto while_reading
+            = page_grants.move_private_entry(page, tree.token, target_folder.token, {});
+        require(while_reading.is_error() && while_reading.error().code() == ENOLCK,
+            "a directory move refuses a descendant's sync read lock");
+        worker_grants.close_sync(worker, leaf_lock);
+
+        auto into_child = page_grants.move_private_entry(page, tree.token, branch.token, {});
+        require(into_child.is_error() && into_child.error().code() == EXDEV,
+            "a directory cannot move into its own descendant");
+        auto root_move = page_grants.move_private_entry(page, root.token, target_folder.token, {});
+        require(root_move.is_error() && root_move.error().code() == EXDEV,
+            "the private bucket root cannot move");
+        auto collision = page_grants.move_private_entry(
+            page, tree.token, target_folder.token, "occupied"_string);
+        require(collision.is_error() && collision.error().code() == EEXIST,
+            "a directory move cannot replace an existing empty directory");
+
+        auto moved_tree = MUST(
+            page_grants.move_private_entry(page, tree.token, target_folder.token, "moved"_string));
+        require(moved_tree.kind == Grants::Kind::Directory && moved_tree.private_path->size() == 2
+                && moved_tree.private_path->first() == "target"sv
+                && moved_tree.private_path->last() == "moved"sv,
+            "a directory move updates the moving handle and keeps its kind");
+        auto moved_branch
+            = MUST(page_grants.child(page, tree.token, "branch"sv, Grants::Kind::Directory));
+        auto moved_leaf
+            = MUST(page_grants.child(page, moved_branch.token, "leaf.txt"sv, Grants::Kind::File));
+        auto moved_leaf_bytes = MUST(page_grants.read(page, moved_leaf.token, 0, 32));
+        require(moved_leaf_bytes.bytes() == "nested bytes"sv.bytes()
+                && page_grants.child(page, root.token, "tree"sv, Grants::Kind::Directory)
+                    .is_error(),
+            "a directory move keeps the entire subtree and clears the previous name");
+
+        MUST(page_grants.remove_private_entry(page, target_folder.token, true));
+        worker_grants.release(worker, worker_leaf.token);
+        for (auto const* handle :
+            { &tree, &branch, &leaf, &target_folder, &occupied, &moved_branch, &moved_leaf })
+            page_grants.release(page, handle->token);
 
         auto sync = MUST(worker_grants.begin_sync(worker, copied.token, true, true));
         constexpr u64 private_quota = 64 * 1024 * 1024;

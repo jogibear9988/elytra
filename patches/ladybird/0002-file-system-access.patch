@@ -856,7 +856,7 @@ index b95ce27b00f085c490e36c228d09139f816725a2..557201cb59100cb1457061256f693457
 +    );
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
-index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b78044ddb 100644
+index 304339a02c676776bd41aef0933e2232593a583f..558521c33ad99a1449b418f274f70f4dfe79749e 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 @@ -7,31 +7,50 @@
@@ -1098,7 +1098,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b
 +    ) -> WebIdlResult<WebIdlPromise> {
 +        let name = name.to_utf8();
 +        if self.native().is_some() {
-+            return self.move_provider_file(cx, None, Some(&name));
++            return self.move_provider_entry(cx, None, Some(&name));
 +        }
 +        Ok(self.r#move(cx, None, Some(name)))
      }
@@ -1113,7 +1113,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b
 +        let parent = parent.parent();
 +        let name = name.map(|name| name.to_utf8());
 +        if self.native().is_some() {
-+            return self.move_provider_file(cx, Some(parent), name.as_deref());
++            return self.move_provider_entry(cx, Some(parent), name.as_deref());
 +        }
 +        if parent.native().is_some() {
 +            return Err(Exception::Dom(
@@ -1124,7 +1124,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b
 +        Ok(self.r#move(cx, Some(parent.locator()), name))
 +    }
 +
-+    fn move_provider_file(
++    fn move_provider_entry(
 +        &self,
 +        cx: &mut CallContext,
 +        destination: Option<&Self>,
@@ -1143,7 +1143,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b
 +        let result = create_promise(cx.vm(), self.realm);
 +        // SAFETY: The provider roots the handles and promise across IPC and copies the name here.
 +        unsafe {
-+            web_provider_move_private_file(
++            web_provider_move_private_entry(
 +                native.as_ptr(),
 +                parent,
 +                ak::Span::new(name.unwrap_or_default().as_bytes()),
@@ -1381,7 +1381,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b
 +        out: *mut c_void,
 +        copy: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
 +    );
-+    fn web_provider_move_private_file(
++    fn web_provider_move_private_entry(
 +        handle: *mut c_void,
 +        destination: *mut c_void,
 +        name: ak::Span<'_, u8>,
@@ -3268,7 +3268,7 @@ index 0000000000000000000000000000000000000000..d9b2235fdc8cfae36870a7abd8bbee69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..11bb1c83e46dcee93124469891f652672bd2769f
+index 0000000000000000000000000000000000000000..79a4fcb7ce942cee79383f69ec83ce722fc7b9dc
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 @@ -0,0 +1,86 @@
@@ -3306,7 +3306,7 @@ index 0000000000000000000000000000000000000000..11bb1c83e46dcee93124469891f65267
 +
 +    WebIDL::ExceptionOr<void> is_same_entry(FileSystemHandle&, GC::Ref<WebIDL::Promise>);
 +    void remove_private_entry(bool recursive, GC::Ref<WebIDL::Promise>);
-+    void move_private_file(FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise>);
++    void move_private_entry(FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise>);
 +
 +    bool is_origin_private() const { return m_private_path.has_value(); }
 +
@@ -3445,7 +3445,7 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f67a3d8080
+index 0000000000000000000000000000000000000000..9315ea5b101c135342e2708f28782f7fe326b896
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 @@ -0,0 +1,722 @@
@@ -3481,7 +3481,7 @@ index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f6
 +
 +extern "C" {
 +void web_provider_remove_private_entry(FileSystemHandle*, bool recursive, WebIDL::Promise*);
-+void web_provider_move_private_file(FileSystemHandle*, FileSystemHandle*, ReadonlyBytes name, bool has_name,
++void web_provider_move_private_entry(FileSystemHandle*, FileSystemHandle*, ReadonlyBytes name, bool has_name,
 +    WebIDL::Promise*);
 +void web_provider_file_system_name(FileSystemHandle const*, void*, CopyReferenceBytes);
 +bool web_native_file_system_serialize(FileSystemHandle const*, void*, CopyReferenceBytes);
@@ -3519,7 +3519,7 @@ index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f6
 +        WebIDL::reject_promise_with_exception(*promise, result.release_error());
 +}
 +
-+void web_provider_move_private_file(FileSystemHandle* handle, FileSystemHandle* destination,
++void web_provider_move_private_entry(FileSystemHandle* handle, FileSystemHandle* destination,
 +    ReadonlyBytes name, bool has_name, WebIDL::Promise* promise)
 +{
 +    Optional<String> requested_name;
@@ -3531,7 +3531,7 @@ index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f6
 +        }
 +        requested_name = decoded.release_value();
 +    }
-+    handle->move_private_file(destination, move(requested_name), *promise);
++    handle->move_private_entry(destination, move(requested_name), *promise);
 +}
 +
 +void web_provider_file_system_name(FileSystemHandle const* handle, void* output, CopyReferenceBytes copy)
@@ -3959,10 +3959,10 @@ index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f6
 +    return {};
 +}
 +
-+void FileSystemHandle::move_private_file(
++void FileSystemHandle::move_private_entry(
 +    FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise> promise)
 +{
-+    if (!is_origin_private() || kind() != Bindings::FileSystemHandleKind::File) {
++    if (!is_origin_private()) {
 +        reject(*promise, "NotSupportedError"sv);
 +        return;
 +    }
@@ -3972,7 +3972,7 @@ index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f6
 +    }
 +
 +    JsonObject options;
-+    options.set("operation"sv, "movePrivateFile"sv);
++    options.set("operation"sv, "movePrivateEntry"sv);
 +    if (name.has_value())
 +        options.set("name"sv, name.release_value());
 +    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](

@@ -109,7 +109,7 @@ public:
 
     ErrorOr<void> remove_private_entry(Document, String const& token, bool recursive);
 
-    ErrorOr<Handle> move_private_file(Document, String const& token,
+    ErrorOr<Handle> move_private_entry(Document, String const& token,
         Optional<String> const& directory, Optional<String> const& name);
 
     ErrorOr<bool> is_same_entry(Document, String const&, String const&) const;

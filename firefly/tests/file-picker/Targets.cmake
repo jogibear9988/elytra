@@ -6,8 +6,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ladybird_check_skia_confinement(firefly-file-access-probe)
     add_custom_target(
         check-firefly-file-access
-        COMMAND "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_file_access.py"
-                --probe "$<TARGET_FILE:firefly-file-access-probe>"
+        COMMAND
+            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_file_access.py"
+            --probe "$<TARGET_FILE:firefly-file-access-probe>" --check-direct-removal
+            --check-private-move
         DEPENDS firefly-file-access-probe
         VERBATIM)
 endif()

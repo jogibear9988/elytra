@@ -419,7 +419,7 @@ namespace {
             return;
         }
 
-        if (operation == "movePrivateFile"sv) {
+        if (operation == "movePrivateEntry"sv) {
             auto directory = options.get_string("other"sv);
             auto name = options.get_string("name"sv);
             if ((options.has("other"sv)
@@ -433,8 +433,8 @@ namespace {
                 = directory.has_value() ? Optional<String> { *directory } : Optional<String> {};
             auto requested_name
                 = name.has_value() ? Optional<String> { *name } : Optional<String> {};
-            auto result
-                = grants.move_private_file(reply.document, *token, directory_token, requested_name);
+            auto result = grants.move_private_entry(
+                reply.document, *token, directory_token, requested_name);
             if (result.is_error()) {
                 reply.fail(result.error());
                 return;

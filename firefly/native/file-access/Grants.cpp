@@ -23,6 +23,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdio.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1321,7 +1322,103 @@ ErrorOr<void> FileAccessGrants::remove_private_entry(
     return remove_child(*parent, components.last().bytes_as_string_view(), recursive, true);
 }
 
-ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document owner,
+#ifndef AK_OS_WINDOWS
+static ErrorOr<void> lock_private_subtree(Core::File const& directory,
+    Core::File const& destination, dev_t volume, size_t depth, size_t& remaining,
+    Vector<NonnullOwnPtr<Core::File>>& locks)
+{
+    auto metadata = TRY(Core::System::fstat(directory.fd()));
+    if (metadata.st_dev != volume || TRY(same_file_descriptor(directory, destination)))
+        return Error::from_errno(EXDEV);
+
+    auto iterator = TRY(open_entry(directory.fd(), "."sv, FileAccessGrants::Kind::Directory));
+    auto* stream = fdopendir(iterator->fd());
+    if (!stream)
+        return Error::from_errno(errno);
+    (void)iterator->leak_fd();
+    ScopeGuard close = [&] { closedir(stream); };
+
+    for (;;) {
+        errno = 0;
+        auto* child = readdir(stream);
+        if (!child) {
+            if (errno)
+                return Error::from_errno(errno);
+            return {};
+        }
+
+        StringView name(child->d_name, strlen(child->d_name));
+        if (name.is_one_of("."sv, ".."sv))
+            continue;
+        if (!depth || !remaining)
+            return Error::from_errno(E2BIG);
+        --remaining;
+
+        // A live staged writer leaves an internal swap file in its parent.
+        if (name.starts_with(".elytra-file-"sv))
+            return Error::from_errno(ENOLCK);
+
+        if (fstatat(dirfd(stream), child->d_name, &metadata, AT_SYMLINK_NOFOLLOW) < 0)
+            return Error::from_errno(errno);
+        if (metadata.st_dev != volume)
+            return Error::from_errno(EXDEV);
+        if (!S_ISDIR(metadata.st_mode) && !S_ISREG(metadata.st_mode))
+            return Error::from_errno(EACCES);
+
+        auto kind = S_ISDIR(metadata.st_mode) ? FileAccessGrants::Kind::Directory
+                                              : FileAccessGrants::Kind::File;
+        auto opened
+            = TRY(open_entry(dirfd(stream), name, kind, kind == FileAccessGrants::Kind::File));
+        if (!identical(metadata, TRY(Core::System::fstat(opened->fd()))))
+            return Error::from_errno(EAGAIN);
+        if (kind == FileAccessGrants::Kind::Directory) {
+            TRY(lock_private_subtree(*opened, destination, volume, depth - 1, remaining, locks));
+        } else {
+            if (flock(opened->fd(), LOCK_EX | LOCK_NB) < 0)
+                return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
+            TRY(locks.try_append(move(opened)));
+        }
+    }
+}
+
+static ErrorOr<void> move_private_directory(Core::File const& source_parent,
+    ByteString const& source_name, Core::File const& destination, ByteString const& name,
+    size_t remaining_depth)
+{
+    auto source = TRY(
+        open_entry(source_parent.fd(), source_name.view(), FileAccessGrants::Kind::Directory));
+    auto metadata = TRY(Core::System::fstat(source->fd()));
+    size_t remaining_entries = 4095;
+    Vector<NonnullOwnPtr<Core::File>> locks;
+    TRY(lock_private_subtree(
+        *source, destination, metadata.st_dev, remaining_depth, remaining_entries, locks));
+
+    struct stat current {};
+    if (fstatat(source_parent.fd(), source_name.characters(), &current, AT_SYMLINK_NOFOLLOW) < 0)
+        return Error::from_errno(errno);
+    if (!identical(metadata, current))
+        return Error::from_errno(EAGAIN);
+
+    // Reject any concurrent destination creation atomically, including an
+    // empty directory that plain renameat() would otherwise replace.
+#if defined(AK_OS_MACOS)
+    if (renameatx_np(source_parent.fd(), source_name.characters(), destination.fd(),
+            name.characters(), RENAME_EXCL)
+        < 0)
+        return Error::from_errno(errno);
+#elif defined(AK_OS_LINUX)
+    if (renameat2(source_parent.fd(), source_name.characters(), destination.fd(), name.characters(),
+            RENAME_NOREPLACE)
+        < 0)
+        return Error::from_errno(errno);
+#else
+    return Error::from_errno(ENOTSUP);
+#endif
+    return {};
+}
+#endif
+
+ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document owner,
     String const& token, Optional<String> const& directory_token,
     Optional<String> const& requested_name)
 {
@@ -1331,10 +1428,9 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document o
     auto const& source_path = *source->private_path;
     if (source_path.is_empty())
         return Error::from_errno(EXDEV);
-    if (source->kind != Kind::File)
-        return Error::from_errno(ENOTSUP);
+    auto kind = source->kind;
     auto save_target = m_save_targets.find(token);
-    if (!source->writable || save_target == m_save_targets.end())
+    if (!source->writable || (kind == Kind::File && save_target == m_save_targets.end()))
         return Error::from_errno(EACCES);
 
     auto parent_path = source_path.span().slice(0, source_path.size() - 1);
@@ -1351,8 +1447,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document o
         return Error::from_errno(EINVAL);
 
     auto name = requested_name.value_or(source_path.last());
-    auto name_bytes = name.bytes_as_string_view();
 #ifndef AK_OS_WINDOWS
+    auto name_bytes = name.bytes_as_string_view();
     if (!is_entry_name(name_bytes) || !Utf8View { name_bytes }.validate())
         return Error::from_errno(EINVAL);
 #endif
@@ -1364,47 +1460,53 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document o
     TRY(new_path.try_append(name));
     Vector<String> reply_path;
     TRY(reply_path.try_append(new_path.data(), new_path.size()));
-    Handle result { token, name, Kind::File, move(reply_path), {} };
+    Handle result { token, name, kind, move(reply_path), {} };
 
     auto source_parent = TRY(source->private_bucket->open_locator(parent_path, Kind::Directory));
     auto new_parent = TRY(source->private_bucket->open_locator(destination_path, Kind::Directory));
     auto is_same_parent = TRY(same_file_descriptor(*source_parent, *new_parent));
     if (is_same_parent && source_name == destination_name) {
-        (void)TRY(source->private_bucket->open_locator(source_path.span(), Kind::File));
+        (void)TRY(source->private_bucket->open_locator(source_path.span(), kind));
         return result;
     }
 
 #ifdef AK_OS_WINDOWS
-    TRY(WindowsFileAccess::move_private_file(
-        *source_parent, source_name.view(), *new_parent, destination_name.view()));
+    TRY(WindowsFileAccess::move_private_entry(*source_parent, source_name.view(), *new_parent,
+        destination_name.view(), kind, 64 - new_path.size()));
 #else
-    auto held_source = TRY(open_entry(source_parent->fd(), source_name.view(), Kind::File, true));
-    TRY(WriteSequence::lock(*held_source, WriterLock::Exclusive));
-    auto target = open_entry(new_parent->fd(), destination_name.view(), Kind::File, true);
-    OwnPtr<Core::File> held_destination;
-    if (target.is_error()) {
-        auto error = target.release_error();
-        if (error.is_errno() && error.code() == EINVAL) {
-            struct stat status {};
-            if (fstatat(
-                    new_parent->fd(), destination_name.characters(), &status, AT_SYMLINK_NOFOLLOW)
-                    == 0
-                && S_ISDIR(status.st_mode))
-                return Error::from_errno(EEXIST);
+    if (kind == Kind::Directory) {
+        TRY(move_private_directory(
+            *source_parent, source_name, *new_parent, destination_name, 64 - new_path.size()));
+    } else {
+        auto held_source
+            = TRY(open_entry(source_parent->fd(), source_name.view(), Kind::File, true));
+        TRY(WriteSequence::lock(*held_source, WriterLock::Exclusive));
+        auto target = open_entry(new_parent->fd(), destination_name.view(), Kind::File, true);
+        OwnPtr<Core::File> held_destination;
+        if (target.is_error()) {
+            auto error = target.release_error();
+            if (error.is_errno() && error.code() == EINVAL) {
+                struct stat status {};
+                if (fstatat(new_parent->fd(), destination_name.characters(), &status,
+                        AT_SYMLINK_NOFOLLOW)
+                        == 0
+                    && S_ISDIR(status.st_mode))
+                    return Error::from_errno(EEXIST);
+            }
+
+            if (!error.is_errno() || error.code() != ENOENT)
+                return error;
+        } else {
+            held_destination = target.release_value();
+            if (!TRY(same_file_descriptor(*held_source, *held_destination)))
+                TRY(WriteSequence::lock(*held_destination, WriterLock::Exclusive));
         }
 
-        if (!error.is_errno() || error.code() != ENOENT)
-            return error;
-    } else {
-        held_destination = target.release_value();
-        if (!TRY(same_file_descriptor(*held_source, *held_destination)))
-            TRY(WriteSequence::lock(*held_destination, WriterLock::Exclusive));
+        if (renameat(source_parent->fd(), source_name.characters(), new_parent->fd(),
+                destination_name.characters())
+            < 0)
+            return Error::from_errno(errno);
     }
-
-    if (renameat(source_parent->fd(), source_name.characters(), new_parent->fd(),
-            destination_name.characters())
-        < 0)
-        return Error::from_errno(errno);
 #endif
 
     // All allocations and lookups precede the rename. Retarget only the
@@ -1412,9 +1514,12 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document o
     auto& entry = m_entries.find(token)->value;
     entry.name = move(name);
     entry.private_path = move(new_path);
-    auto& save = *save_target->value;
-    save.parent = move(new_parent);
-    save.name = move(destination_name);
+    if (kind == Kind::File) {
+        auto& save = *save_target->value;
+        save.parent = move(new_parent);
+        save.name = move(destination_name);
+    }
+
     return result;
 }
 

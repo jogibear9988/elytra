@@ -57,7 +57,7 @@ def main():
     parser.add_argument(
         "--check-private-move",
         action="store_true",
-        help="require FileSystemHandle.move() for origin-private files from --probe",
+        help="require FileSystemHandle.move() in origin-private storage from --probe",
     )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"

@@ -40,6 +40,9 @@ namespace {
             return Error::from_errno(ENOTDIR);
         case ERROR_DIR_NOT_EMPTY:
             return Error::from_errno(ENOTEMPTY);
+        case ERROR_FILE_EXISTS:
+        case ERROR_ALREADY_EXISTS:
+            return Error::from_errno(EEXIST);
         case ERROR_ACCESS_DENIED:
         case ERROR_SHARING_VIOLATION:
             return Error::from_errno(EACCES);
@@ -502,9 +505,62 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     return rename_relative(stage, directory, name, true);
 }
 
-ErrorOr<void> move_private_file(Core::File const& source_directory, StringView source_name,
-    Core::File const& destination_directory, StringView destination_name)
+static ErrorOr<void> lock_private_subtree(Core::File const& directory, Core::File const& target,
+    size_t depth, size_t& remaining, Vector<NonnullOwnPtr<Core::File>>& locks)
 {
+    if (TRY(is_same_entry(directory, target)))
+        return Error::from_errno(EXDEV);
+
+    auto cursor = TRY(DirectoryCursor::open(directory));
+    while (!cursor->is_done()) {
+        auto next = cursor->next(DirectoryCursor::Mode::Remove);
+        if (next.is_error()) {
+            auto error = next.release_error();
+            if (error.is_errno() && error.code() == EBUSY)
+                return Error::from_errno(ENOLCK);
+            return error;
+        }
+
+        auto entry = next.release_value();
+        if (!entry.has_value())
+            continue;
+        if (!depth || !remaining)
+            return Error::from_errno(E2BIG);
+        --remaining;
+
+        auto opened = TRY(open_child(directory, entry->name.bytes_as_string_view(), entry->kind));
+        if (entry->kind == Kind::Directory) {
+            TRY(lock_private_subtree(*opened, target, depth - 1, remaining, locks));
+        } else {
+            TRY(lock_file(*opened, true));
+            TRY(locks.try_append(move(opened)));
+        }
+    }
+
+    return {};
+}
+
+ErrorOr<void> move_private_entry(Core::File const& source_directory, StringView source_name,
+    Core::File const& destination_directory, StringView destination_name, Kind kind,
+    size_t remaining_depth)
+{
+    if (kind == Kind::Directory) {
+        auto source = TRY(open_relative(source_directory, source_name, kind, Access::Remove));
+        auto contents = TRY(open_child(source_directory, source_name, kind));
+        if (!TRY(is_same_entry(*source, *contents)))
+            return Error::from_errno(EAGAIN);
+        size_t remaining = 4095;
+        Vector<NonnullOwnPtr<Core::File>> locks;
+        ScopeGuard unlock = [&] {
+            for (auto const& file : locks)
+                unlock_file(*file);
+        };
+
+        TRY(lock_private_subtree(
+            *contents, destination_directory, remaining_depth, remaining, locks));
+        return rename_relative(*source, destination_directory, destination_name, false);
+    }
+
     auto source
         = TRY(open_relative(source_directory, source_name, Kind::File, Access::RemoveLocked));
     TRY(lock_file(*source, true));

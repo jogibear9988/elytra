@@ -19282,6 +19282,22 @@ refreshed Rust bindings passed Cargo Release checking with generated
 WebIDL bindings. The move-specific browser fixture is opt-in while the
 previous renderer snapshot finishes its existing acceptance run.
 
+## Move origin-private directory trees
+
+An origin-private directory can move within its bucket, including to a
+different parent. The provider holds exclusive locks on descendant files
+through the rename and refuses to replace an existing directory or move
+a directory into its own subtree. The moving handle receives its new
+locator. Picker-granted moves remain unsupported.
+
+The native macOS ARM64 session fixture passed with staged writer and
+sync read conflicts in a nested directory, occupied destination and root
+refusal, subtree preservation, and access through the new locator. The
+refreshed Rust bindings passed Cargo Release checking. Both C++ sides and
+the browser fixture passed syntax checks. The pin candidate requires the
+direct removal and move tests in its macOS and Linux browser acceptance
+target. JavaScript runtime and Windows and Linux execution remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
