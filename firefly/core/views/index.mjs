@@ -116,7 +116,8 @@ export default function createViews(
           prefs.preload,
           prefs.additionalArguments,
           prefs.zoomFactor,
-          prefs.autoplayPolicy
+          prefs.autoplayPolicy,
+          prefs.selection?.id
         ),
         enumerable: true
       });
@@ -143,7 +144,7 @@ export default function createViews(
       };
 
       try {
-        host.webContents = makeContents(host);
+        host.webContents = makeContents(host, prefs.selection?.session);
       } catch (failure) {
         // Failed wrapper construction must not leave an unreachable native document.
         native.closeContents(host.id);

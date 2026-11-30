@@ -98,7 +98,8 @@ export default function createFireflyApi(
     () => sandboxRequired,
     error,
     unsupported,
-    () => native.spellCheckDisabled()
+    () => native.spellCheckDisabled(),
+    selectSession
   );
   let resolveReady;
   const readyPromise = new Promise((resolve) => {
@@ -417,8 +418,90 @@ export default function createFireflyApi(
     unsupported,
     transport?.abortHooks
   );
-  const defaultSession = Object.freeze({ protocol, ...permissions.api, webRequest: requests.api });
-  const session = {};
+  const defaultSession = Object.freeze({
+    protocol,
+    ...permissions.api,
+    webRequest: requests.api,
+
+    isPersistent: () => true
+  });
+  const defaultSelection = { session: defaultSession, id: 0 };
+  const partitions = new Map();
+  const sessions = new WeakMap([[defaultSession, defaultSelection]]);
+
+  function selectPartition(name) {
+    if (typeof name !== 'string' || name.length > 256 || name.includes('\0')) {
+      throw error('ERR_INVALID_ARG_VALUE', 'partition must be a string of at most 256 characters');
+    }
+    if (name === '') {
+      return defaultSelection;
+    }
+    if (name.startsWith('persist:')) {
+      unsupported('persistent browsing partitions');
+    }
+    let selected = partitions.get(name);
+    if (selected) {
+      return selected;
+    }
+    if (partitions.size >= 64) {
+      throw error('ERR_FIREFLY_SESSION_LIMIT', 'Non-persistent session limit exceeded');
+    }
+    const named = Object.freeze({
+      isPersistent: () => false,
+
+      getStoragePath: () => null,
+
+      get protocol() {
+        return unsupported('protocol handlers for named sessions');
+      },
+
+      get webRequest() {
+        return unsupported('webRequest handlers for named sessions');
+      },
+
+      setPermissionCheckHandler() {
+        return unsupported('permission check handlers for named sessions');
+      },
+
+      setPermissionRequestHandler() {
+        return unsupported('permission request handlers for named sessions');
+      }
+    });
+    selected = { session: named, id: partitions.size + 1 };
+    partitions.set(name, selected);
+    sessions.set(named, selected);
+    return selected;
+  }
+
+  function selectSession(prefs) {
+    const supplied = prefs.session;
+    if (supplied !== undefined) {
+      const selected = sessions.get(supplied);
+      if (!selected) {
+        throw error('ERR_INVALID_ARG_TYPE', 'webPreferences.session requires a Firefly Session');
+      }
+      return selected;
+    }
+    const partition = prefs.partition;
+    return partition === undefined ? defaultSelection : selectPartition(partition);
+  }
+
+  const session = {
+    fromPartition(name, options) {
+      if (!ready) {
+        throw error('ERR_FIREFLY_NOT_READY', 'fromPartition requires app readiness');
+      }
+      if (options !== undefined) {
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+          throw error('ERR_INVALID_ARG_TYPE', 'fromPartition options must be an object');
+        }
+        if (Reflect.ownKeys(options).length) {
+          unsupported('fromPartition options');
+        }
+      }
+      return selectPartition(name).session;
+    }
+  };
   Object.defineProperty(session, 'defaultSession', {
     enumerable: true,
 
@@ -485,13 +568,16 @@ export default function createFireflyApi(
   }
 
   class WebContents extends EventEmitter {
-    constructor(win, token) {
+    #session;
+
+    constructor(win, token, selected = defaultSession) {
       super();
       if (token !== contentsToken) {
         throw error('ERR_ILLEGAL_CONSTRUCTOR', 'WebContents is created by its native owner');
       }
       Object.defineProperty(this, 'id', { value: win.id, enumerable: true });
       this._window = win;
+      this.#session = selected;
       this._url = '';
       this._title = '';
       this._pending = null;
@@ -500,7 +586,7 @@ export default function createFireflyApi(
 
     get session() {
       alive(this._window);
-      return defaultSession;
+      return this.#session;
     }
 
     postMessage(channel, message, transfer) {
@@ -773,10 +859,11 @@ export default function createFireflyApi(
           hiddenTitleBar,
           prefs.zoomFactor,
           prefs.autoplayPolicy,
-          titleBarOverlay
+          titleBarOverlay,
+          prefs.selection.id
         )
       });
-      this.webContents = new WebContents(this, contentsToken);
+      this.webContents = new WebContents(this, contentsToken, prefs.selection.session);
       Object.defineProperty(this, 'contentView', {
         value: views.contentView(this),
         enumerable: true
@@ -1015,7 +1102,7 @@ export default function createFireflyApi(
   views = createViews(
     native,
     EventEmitter,
-    (owner) => new WebContents(owner, contentsToken),
+    (owner, selected) => new WebContents(owner, contentsToken, selected),
     preferences,
     () => {
       if (exited) {

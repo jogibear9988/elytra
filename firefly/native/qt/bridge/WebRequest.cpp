@@ -140,6 +140,8 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_webrequest_configure(JS::V
         if (window.closing || !window.native_view() || !window.native_view()->has_traversable())
             continue;
         window.native_view()->traversable().for_each_hosting_page([&](auto& page) {
+            if (&page.client().session() != &WebView::Application::default_session())
+                return;
             if (auto result = web_request->bind(page); result.is_error())
                 warnln("ERR_FIREFLY_WEB_REQUEST_CHANNEL: {}", result.error());
         });

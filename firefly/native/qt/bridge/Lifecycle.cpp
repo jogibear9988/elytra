@@ -9,6 +9,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/PrimitiveString.h>
+#include <LibWebView/PermissionManager.h>
 #include <QTimer>
 #include <UI/Qt/WebContentView.h>
 
@@ -63,6 +64,11 @@ Bridge::Impl::Impl(JS::VM& vm, JS::Realm& realm, Mite::EventLoop& jobs, Core::Ev
     ipc_timer = Core::Timer::create_repeating(AK::Duration::from_seconds(1), [this] {
         expire_ipc_events();
         expire_permissions();
+        for (auto const& partition : partitions) {
+            if (partition)
+                partition->permission_manager->run_expiry();
+        }
+
         sweep_file_access();
         if (web_request)
             web_request->sweep();

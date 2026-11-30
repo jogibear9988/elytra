@@ -13,7 +13,9 @@ namespace {
     void send_file_policy(WebView::WebContentPage& page)
     {
         auto policy = Protocols::file_policy_snapshot();
-        page.client().async_firefly_file_protocol_policy(policy.generation, policy.active);
+        bool default_session = &page.client().session() == &WebView::Application::default_session();
+        page.client().async_firefly_file_protocol_policy(
+            policy.generation, policy.active && default_session);
     }
 }
 
@@ -25,6 +27,7 @@ void Bridge::Impl::initialize_protocols()
                 return false;
             for (auto const& [id, state] : windows)
                 if (!state.closing && state.native_view() && state.native_view()->has_traversable()
+                    && &state.native_view()->session() == &WebView::Application::default_session()
                     && state.native_view()->traversable().id() == root)
                     return true;
             return false;
@@ -60,7 +63,8 @@ void Bridge::Impl::initialize_protocols()
                     continue;
                 state.native_view()->traversable().for_each_hosting_page([&](auto& page) {
                     send_file_policy(page);
-                    if (active) {
+                    if (active
+                        && &page.client().session() == &WebView::Application::default_session()) {
                         auto refreshed = protocols->refresh_document(page);
                         if (refreshed.is_error())
                             warnln("Native file interception refresh: {}", refreshed.error());
@@ -71,6 +75,8 @@ void Bridge::Impl::initialize_protocols()
     auto weak_protocols = protocols->make_weak_ptr();
     set_native_navigation_handler([weak_protocols](auto& page, auto const& request) {
         send_file_policy(page);
+        if (&page.client().session() != &WebView::Application::default_session())
+            return;
         if (auto routes = weak_protocols.strong_ref())
             if (auto result = routes->navigation(page, request); result.is_error())
                 warnln("Native file navigation grant: {}", result.error());
@@ -78,6 +84,8 @@ void Bridge::Impl::initialize_protocols()
     set_native_document_handler(
         [weak_protocols](auto& page, auto const& request, auto const& result) {
             send_file_policy(page);
+            if (&page.client().session() != &WebView::Application::default_session())
+                return;
             if (auto routes = weak_protocols.strong_ref())
                 if (auto granted = routes->document(page, request, result); granted.is_error())
                     warnln("Native file document grant: {}", granted.error());

@@ -17939,6 +17939,24 @@ or incompatible owners. The headless probe joins the macOS Release,
 Linux renderer, and experimental Windows renderer gates. Public named
 partitions and service-worker startup remain open.
 
+## Expose isolated temporary partitions to Firefly applications
+
+`session.fromPartition(name)` returns a shared, non-persistent Session.
+BrowserWindow and WebContentsView select it through `webPreferences.partition`
+or a Session object. An explicit Session takes precedence. The native view
+owns the selected session throughout navigation, renderer replacement, and
+attachment. Cookies, local storage, OPFS, BroadcastChannel delivery, and
+notification grouping use the selected session's identity.
+
+The macOS ARM64 Release build, headless renderer replacement probe, and hidden
+File System Access fixture passed. The fixture checks all three JavaScript
+pickers, staged writes, permissions, sharing between windows with the same
+partition, isolation across partitions, an attached child view, and removal
+of temporary storage on normal shutdown. The documentation site and pinned
+upstream integrity checks passed. Persistent named partitions, per-partition
+protocol and permission hooks, service-worker startup, and native Windows
+and Linux acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

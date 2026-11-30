@@ -48,6 +48,7 @@
 #include <LibJS/Runtime/VM.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/BrowsingSession.h>
 #include <QObject>
 #include <QString>
 #include <array>
@@ -238,6 +239,9 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
     GC::Root<JS::FunctionObject> handler;
     GC::Root<JS::Object> api;
     std::unordered_map<int, State> windows;
+    static constexpr int max_partitions = 64;
+    std::array<RefPtr<WebView::BrowsingSession>, max_partitions + 1> partitions;
+
     int next_id { 1 };
     bool stopping { false };
     u64 ipc_byte_next_epoch { 0 };
@@ -431,8 +435,12 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
 
     void close_contents(int, bool immediate = false);
 
+    Ladybird::WebContentView* create_partition_view(QWidget*, int partition);
+
+    JS::ThrowCompletionOr<int> read_partition(JS::VM&, size_t argument);
+
     Optional<int> create_view(Optional<Preload>, double zoom_factor = 1.0,
-        Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault);
+        Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault, int partition = 0);
 
     void setup_content_callbacks(int);
 
@@ -466,7 +474,7 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
         u32 background_rgb = 0xffffff, WindowLimits const& limits = {},
         Optional<bool> first_mouse = {}, bool hidden_title_bar = false, double zoom_factor = 1.0,
         Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault,
-        bool title_bar_overlay = false);
+        bool title_bar_overlay = false, int partition = 0);
 
     // Preload file/source budgets are checked before configuring the native session.
     JS::Completion preload_error(JS::VM&, char const* code, StringView message);

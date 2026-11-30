@@ -13,7 +13,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = canvas.SOURCE
 DIGEST = canvas.DIGEST
-PREFIX = '#include "native/zoom/View.h"\n'
+PREFIX = '#include "native/zoom/View.h"\n#include "native/session/Selection.h"\n'
 NEEDLE = "void ViewImplementation::apply_zoom_for_current_host()\n{\n"
 REPLACEMENT = NEEDLE + "    if (Firefly::Zoom::owns_view(*this))\n        return;\n"
 TAB_PROCESS = (
@@ -23,6 +23,10 @@ TAB_PROCESS = (
 )
 TAB_SESSION = "    VERIFY(page().client().is_private() == m_is_private);"
 SESSION_SEAMS = (
+    (
+        "    , m_session(Application::session_for_new_view(is_private))",
+        "    , m_session(Firefly::Partitions::session_for_view(is_private))",
+    ),
     (
         TAB_PROCESS,
         """        auto& application = Application::the();

@@ -1,8 +1,10 @@
 /** Create native windows and bind view/navigation/chrome callbacks to their bridge owner. */
 #include "../../window/Geometry.h"
 #include "../ChromeWindow.h"
+#include "../hub/Frontend.h"
 #include "AppRegions.h"
 #include "Impl.h"
+#include "native/session/Selection.h"
 #include <AK/JsonArray.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/VM.h>
@@ -53,11 +55,30 @@ void Bridge::Impl::destroy(int id, bool immediate)
         current.window->deleteLater();
 }
 
+Ladybird::WebContentView* Bridge::Impl::create_partition_view(QWidget* parent, int partition)
+{
+    if (!partition)
+        return new Ladybird::WebContentView(parent);
+    VERIFY(partition > 0 && partition <= max_partitions);
+    auto& slot = partitions[partition];
+    Partitions::Selection select(slot);
+    Ladybird::WebContentViewInitialState initial_state;
+    initial_state.is_private = WebView::IsPrivate::Yes;
+    auto* view = new Ladybird::WebContentView(parent, {}, initial_state);
+    auto canonical = HubFrontend::canonical_view(*view);
+    if (!canonical.has_value() || !slot || &canonical->session() != slot.ptr()) {
+        delete view;
+        return nullptr;
+    }
+
+    return view;
+}
+
 Variant<int, Bridge::Impl::WindowCreationError> Bridge::Impl::create(int width, int height,
     QString const& title, bool show, bool frame, Optional<Preload> preload, bool use_content_size,
     Optional<int> x, Optional<int> y, u32 background_rgb, WindowLimits const& limits,
     Optional<bool> first_mouse, bool hidden_title_bar, double zoom_factor,
-    Autoplay::Policy autoplay_policy, bool title_bar_overlay)
+    Autoplay::Policy autoplay_policy, bool title_bar_overlay, int partition)
 {
     Tracing::Recorder::Scope scope(tracing, "firefly.window", "create");
     if (stopping || windows.size() >= 256 || !WindowSizeConstraints::valid(limits))
@@ -84,7 +105,12 @@ Variant<int, Bridge::Impl::WindowCreationError> Bridge::Impl::create(int width, 
     layout->addWidget(content);
     auto* content_layout = new QVBoxLayout(content);
     content_layout->setContentsMargins(0, 0, 0, 0);
-    auto* view = new Ladybird::WebContentView(content);
+    auto* view = create_partition_view(content, partition);
+    if (!view) {
+        delete window;
+        return WindowCreationError::Geometry;
+    }
+
     initialize_content_zoom(*view, zoom_factor);
     initialize_content_background(*view, background_rgb);
     content_layout->addWidget(view);

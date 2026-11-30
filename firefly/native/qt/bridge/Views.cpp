@@ -74,7 +74,7 @@ JS::ThrowCompletionOr<Bridge::Impl::State*> Bridge::Impl::view_state(JS::VM& vm,
 }
 
 Optional<int> Bridge::Impl::create_view(
-    Optional<Preload> preload, double zoom_factor, Autoplay::Policy autoplay_policy)
+    Optional<Preload> preload, double zoom_factor, Autoplay::Policy autoplay_policy, int partition)
 {
     if (stopping)
         return {};
@@ -84,7 +84,9 @@ Optional<int> Bridge::Impl::create_view(
     if (windows.size() >= 256 || count >= 64)
         return {};
     auto id = next_id++;
-    auto* view = new Ladybird::WebContentView(nullptr);
+    auto* view = create_partition_view(nullptr, partition);
+    if (!view)
+        return {};
     initialize_content_zoom(*view, zoom_factor);
     initialize_content_background(*view);
     view->hide();
@@ -376,7 +378,7 @@ void Bridge::Impl::setup_content_callbacks(int id)
 void Bridge::Impl::install_views(JS::Object& host)
 {
     host.define_native_function(realm, "createView"_utf16,
-        native_binding<&Impl::native_views_create_view>(), 4, JS::default_attributes);
+        native_binding<&Impl::native_views_create_view>(), 5, JS::default_attributes);
     host.define_native_function(realm, "attachView"_utf16,
         native_binding<&Impl::native_views_attach_view>(), 3, JS::default_attributes);
     host.define_native_function(realm, "detachView"_utf16,
@@ -416,7 +418,8 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_create_view(JS::VM& 
         return SandboxPolicy::fail(vm, *failure);
     auto zoom_factor = TRY(read_zoom(vm, 2, true));
     auto autoplay_policy = TRY(read_autoplay(vm, 3));
-    auto id = create_view(TRY(read_preload(vm, 0, 1)), zoom_factor, autoplay_policy);
+    auto id = create_view(
+        TRY(read_preload(vm, 0, 1)), zoom_factor, autoplay_policy, TRY(read_partition(vm, 4)));
     if (!id.has_value())
         return vm.throw_completion<JS::RangeError>("Native view budget exceeded"_utf16);
     return JS::Value(*id);

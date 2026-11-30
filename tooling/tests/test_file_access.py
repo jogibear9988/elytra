@@ -37,6 +37,8 @@ def main():
             raise SystemExit(f"{result.stdout}\n{result.stderr}")
         if target.read_bytes() != b"hello Elytra":
             raise SystemExit("Unexpected on-disk result")
+        if list((profile / "ElytraOriginFiles").glob(".session-*")):
+            raise SystemExit("Temporary partition data survived clean desktop shutdown")
         print(result.stdout.strip())
 
 

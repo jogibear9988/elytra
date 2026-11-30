@@ -1,6 +1,6 @@
 # session
 
-Status: partial default-session protocol, document-bound permissions and request policy.
+Status: named non-persistent partitions and partial default-session protocol, permission and request policy.
 Import from firefly, or the explicit Electron alias. ESM/CommonJS share the same
 main-process object. See [the compatibility matrix](../compatibility/firefly-0.1.md)
 for accepted platform scope.
@@ -9,9 +9,9 @@ for accepted platform scope.
 
 Available after app readiness; earlier access throws ERR_FIREFLY_NOT_READY. Returns
 the existing frozen default desktop browsing-session facade. Its protocol property
-is the same singleton as the top-level protocol export. An owned
-webContents.session returns this same default Session; custom sessions remain
-unsupported. Access on destroyed contents throws.
+is the same singleton as the top-level protocol export. Contents created
+without a partition return it from `webContents.session`. Access on
+destroyed contents throws.
 
 ```js
 import { app, protocol, session } from 'firefly';
@@ -107,13 +107,34 @@ privacy entitlement or implements a missing device backend.
   requirements. Permission policy acceptance alone does not establish location
   results, notification delivery or microphone/camera access.
 
-fromPartition, fromPath, custom BrowserWindow partitions/sessions, cookies,
-display-media request handlers, download APIs and wider session methods
-remain unimplemented. A requested custom partition is never silently routed through
-the default session. The [architecture decision](../architecture/0178-session-permissions.md)
-describes the native boundary and acceptance gates.
+## Named non-persistent partitions
 
-Reference: [Electron session API](https://www.electronjs.org/docs/latest/api/session).
+Call `session.fromPartition(name)` after app readiness or pass
+`webPreferences.partition` to a `BrowserWindow` or `WebContentsView`.
+A name reuses the same native session and JavaScript Session for the life
+of the application. An empty name selects `session.defaultSession`.
+Passing `webPreferences.session` takes precedence over the partition name.
+
+```js
+import { app, BrowserWindow, session } from 'firefly';
+
+await app.whenReady();
+const workspace = session.fromPartition('preview');
+const window = new BrowserWindow({ webPreferences: { session: workspace } });
+await window.loadURL('https://example.com');
+```
+
+Each named session has independent cookies, site storage, workers and
+origin-private files. `isPersistent()` returns `false` and
+`getStoragePath()` returns `null`. OPFS data and remembered picker grants
+use protected temporary directories that the browser removes at clean
+shutdown. See [the file access API](file-input.md) for exit behavior.
+
+The `persist:` prefix, `fromPartition` options, `fromPath`, and named
+session protocol, webRequest and permission handlers are unavailable.
+Electron's Session APIs also include cookie inspection, download handling
+and display-media request handlers, which remain outside Firefly's
+current implementation. [Electron session reference](https://www.electronjs.org/docs/latest/api/session)
 
 ## Validation scope
 

@@ -1,5 +1,5 @@
 /** Browser-level acceptance for picked files, capability IPC, and real writable streams. */
-import { app, BrowserWindow } from 'firefly';
+import { app, BrowserWindow, session, WebContentsView } from 'firefly';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -598,8 +598,136 @@ const otherOrigin = createServer((request, response) => {
   response.end(reloaded);
 });
 
+const partitionPage = `<!doctype html><title>LOADING</title>
+<script type="module">
+const channel = new BroadcastChannel('session-boundary');
+const mode = new URL(location.href).searchParams.get('mode');
+function fail(message) {
+  document.title = 'FAIL:' + message;
+}
+try {
+  const root = await navigator.storage.getDirectory();
+  if (mode === 'watch') {
+    channel.onmessage = () => fail('cross-partition BroadcastChannel delivery');
+    setInterval(() => {
+      if (document.cookie.includes('partitionFixture=alpha')) fail('cross-partition cookie');
+    }, 10);
+    document.title = 'WATCHING';
+  } else if (mode === 'listen') {
+    channel.onmessage = (event) => {
+      document.title = event.data === 'alpha' ? 'MESSAGE' : 'FAIL:unexpected message';
+    };
+    document.title = 'LISTENING';
+  } else if (mode === 'write') {
+    const file = await root.getFileHandle('partition.txt', { create: true });
+    const stream = await file.createWritable();
+    await stream.write('alpha');
+    await stream.close();
+    localStorage.setItem('partitionFixture', 'alpha');
+    document.cookie = 'partitionFixture=alpha; Path=/';
+    channel.postMessage('alpha');
+    document.title = 'WRITTEN';
+  } else {
+    let text = 'empty';
+    try {
+      const file = await root.getFileHandle('partition.txt');
+      text = await (await file.getFile()).text();
+    } catch (error) {
+      if (error.name !== 'NotFoundError') throw error;
+    }
+    const local = localStorage.getItem('partitionFixture');
+    const cookie = document.cookie.includes('partitionFixture=alpha');
+    document.title = text === 'alpha' && local === 'alpha' && cookie
+      ? 'SHARED' : text === 'empty' && local === null && !cookie
+        ? 'ISOLATED' : 'FAIL:inconsistent partition storage';
+  }
+} catch (error) {
+  fail(error.name + ': ' + error.message);
+}
+</script>`;
+
+const partitionWindows = [];
+
+async function checkPartitions(base) {
+  const alpha = session.fromPartition('alpha');
+  const beta = session.fromPartition('beta');
+  if (
+    alpha === beta ||
+    alpha !== session.fromPartition('alpha') ||
+    alpha.isPersistent() ||
+    alpha.getStoragePath() !== null
+  ) {
+    throw Error('Unexpected named session identity');
+  }
+
+  function open(webPreferences) {
+    const window = new BrowserWindow({ show: false, webPreferences });
+    partitionWindows.push(window);
+    return window;
+  }
+
+  const writer = open({ partition: 'alpha' });
+  const receiver = open({ session: alpha, partition: 'beta' });
+  const watcher = open({ partition: 'beta' });
+  const ordinary = open({});
+  if (
+    writer.webContents.session !== alpha ||
+    receiver.webContents.session !== alpha ||
+    watcher.webContents.session !== beta ||
+    ordinary.webContents.session !== session.defaultSession
+  ) {
+    throw Error('BrowserWindow selected the wrong public session');
+  }
+
+  async function waitForTitle(window, expected) {
+    for (let index = 0; index < 500; ++index) {
+      const title = window.webContents.getTitle();
+      if (title === expected) {
+        return;
+      }
+      if (title.startsWith('FAIL:')) {
+        throw Error(title);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw Error(`Expected ${expected}, got ${window.webContents.getTitle()}`);
+  }
+
+  async function run(window, mode, expected) {
+    await window.loadURL(`${base}/partition?mode=${mode}`);
+    await waitForTitle(window, expected);
+  }
+
+  await run(receiver, 'listen', 'LISTENING');
+  await run(watcher, 'watch', 'WATCHING');
+  await run(writer, 'write', 'WRITTEN');
+  await waitForTitle(receiver, 'MESSAGE');
+  await run(receiver, 'read', 'SHARED');
+  await run(ordinary, 'read', 'ISOLATED');
+  const child = new WebContentsView({ webPreferences: { session: alpha } });
+  ordinary.contentView.addChildView(child);
+  if (child.webContents.session !== alpha) {
+    throw Error('Child view lost its partition on attachment');
+  }
+  await child.webContents.loadURL(`${base}/partition?mode=read`);
+  await waitForTitle(child, 'SHARED');
+  child.webContents.close();
+  if (watcher.webContents.getTitle() !== 'WATCHING') {
+    throw Error(watcher.webContents.getTitle());
+  }
+  await run(watcher, 'read', 'ISOLATED');
+  for (const window of partitionWindows) {
+    window.destroy();
+  }
+}
+
 const server = createServer((request, response) => {
   response.setHeader('connection', 'close');
+  if (request.url?.startsWith('/partition?')) {
+    response.setHeader('content-type', 'text/html');
+    response.end(partitionPage);
+    return;
+  }
   if (request.url === '/shared-storage-worker.js') {
     response.setHeader('content-type', 'text/javascript');
     response.end(sharedStorageWorker);
@@ -665,9 +793,10 @@ try {
 
   await expectStorageTitle(`http://127.0.0.1:${server.address().port}/reload`, 'PASS_RELOAD');
   await expectStorageTitle(`${origin}/`, 'PASS_ISOLATED');
+  await checkPartitions(`http://127.0.0.1:${server.address().port}`);
   await new Promise((resolve) => otherOrigin.close(resolve));
   console.log(
-    'PASS File System Access WebIDL, permission changes, native picker IPC and on-disk commit'
+    'PASS File System Access WebIDL, native pickers, permission changes and named partition isolation'
   );
   window.destroy();
   await new Promise((resolve) => server.close(resolve));
@@ -675,6 +804,11 @@ try {
 } catch (error) {
   console.error(error);
   window?.destroy();
+  for (const partitionWindow of partitionWindows) {
+    if (!partitionWindow.isDestroyed()) {
+      partitionWindow.destroy();
+    }
+  }
   server.close();
   otherOrigin.close();
   app.exit(1);

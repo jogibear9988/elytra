@@ -22,6 +22,10 @@ and the navigation helper launch in `tooling/prepare_crash_hooks.py`.
 Keep session identity attached to the existing view or prepared page when
 replacing a renderer, including after a private-session reset. Run
 `check-firefly-renderer-session-routing` with the normal renderer gate.
+Also review the cookie notification, BroadcastChannel, and notification
+grouping checks in `tooling/prepare_partition_boundaries.py`. Compare exact
+session identity where separate temporary partitions can coexist. Run
+`check-firefly-file-access` to verify sharing and isolation from JavaScript.
 
 The indexed gitlink and vendor/ladybird.json must name the same full commit.
 The manifest supplies the generated process.versions.libjs value. Historical

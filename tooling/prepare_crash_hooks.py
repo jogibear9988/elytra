@@ -10,6 +10,7 @@ from pathlib import Path
 # profile-local storage and retirement policy outside the embedded session.
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "native/crash/Reporter.h"\n'
+SESSION_PREFIX = '#include "native/session/Selection.h"\n'
 # Keep site sidecars, retention and the owned-file/atomic-write paths intact.
 FILES = {
     "CrashReportStore.cpp": (
@@ -38,6 +39,23 @@ FILES = {
 
 APPLICATION_SOURCE = "Libraries/LibWebView/Application.cpp"
 APPLICATION_DIGEST = "64fd7359a9b48ba637a4051b8306e9ee7223584c327e50cddd437fe6f1cbf4c1"
+SESSION_FACTORY = """    if (auto session = the().m_private_session.strong_ref())
+        return *session;
+"""
+OWNED_SESSION_FACTORY = """    auto* partition = Firefly::Partitions::take_factory_slot();
+    if (partition && *partition)
+        return **partition;
+    if (!partition) {
+        if (auto session = the().m_private_session.strong_ref())
+            return *session;
+    }
+"""
+SESSION_PUBLICATION = "    the().m_private_session = session;"
+OWNED_SESSION_PUBLICATION = """    if (partition)
+        *partition = session;
+    else
+        the().m_private_session = session;"""
+
 SESSION_LOOKUP = (
     "    auto client = TRY(create_web_content_client(session_for_new_view(is_private), "
     "page_id, root_navigable_id, initial_document_state_id, move(remote_navigables), "
@@ -81,6 +99,8 @@ def application_changes(source):
     )
     coordination = "    bool coordinate_browser_process = !headless_mode.has_value() && !webdriver_browser_endpoint.has_value() && !m_stats_log && should_coordinate_browser_process();"
     return [
+        (SESSION_FACTORY, OWNED_SESSION_FACTORY),
+        (SESSION_PUBLICATION, OWNED_SESSION_PUBLICATION),
         (SESSION_LOOKUP, OWNED_SESSION_LOOKUP),
         (
             coordination,
@@ -116,7 +136,7 @@ def adapt_application(source):
         restored = restored.replace(replacement, original)
     if restored != source:
         raise ValueError("Application composition altered unrelated upstream bytes")
-    return PREFIX + result
+    return SESSION_PREFIX + PREFIX + result
 
 
 def adapt(source, seams):

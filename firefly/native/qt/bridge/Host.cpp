@@ -122,7 +122,7 @@ GC::Ref<JS::Object> Bridge::Impl::install()
     host->define_native_function(realm, "replyIpc"_utf16,
         native_binding<&Impl::native_host_reply_ipc>(), 6, JS::default_attributes);
     host->define_native_function(realm, "create"_utf16, native_binding<&Impl::native_host_create>(),
-        17, JS::default_attributes);
+        18, JS::default_attributes);
     host->define_native_function(realm, "destroy"_utf16,
         native_binding<&Impl::native_host_destroy>(), 1, JS::default_attributes);
     host->define_native_function(realm, "destroyNow"_utf16,
@@ -288,6 +288,16 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_set_window_button_pos
     return JS::js_undefined();
 }
 
+JS::ThrowCompletionOr<int> Bridge::Impl::read_partition(JS::VM& vm, size_t argument)
+{
+    auto value = vm.argument(argument);
+    if (value.is_undefined())
+        return 0;
+    if (!value.is_int32() || value.as_i32() < 0 || value.as_i32() > max_partitions)
+        return preload_error(vm, "ERR_INVALID_ARG_VALUE", "Invalid browsing session"sv);
+    return value.as_i32();
+}
+
 JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_create(JS::VM& vm)
 {
     if (!WebView::Application::is_initialized())
@@ -342,7 +352,8 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_create(JS::VM& vm)
         vm.argument(8).is_undefined() ? Optional<int> {} : TRY(vm.argument(8).to_i32(vm)),
         background, limits,
         first_mouse.is_undefined() ? Optional<bool> {} : Optional<bool> { first_mouse.as_bool() },
-        hidden_title_bar, zoom_factor, autoplay_policy, title_bar_overlay);
+        hidden_title_bar, zoom_factor, autoplay_policy, title_bar_overlay,
+        TRY(read_partition(vm, 17)));
     if (id.has<WindowCreationError>()) {
         if (id.get<WindowCreationError>() == WindowCreationError::TitleBarPolicy)
             return preload_error(vm, "ERR_FIREFLY_WINDOW_TITLE_BAR",

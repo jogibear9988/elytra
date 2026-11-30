@@ -7,7 +7,8 @@ export default function createWebPreferences(
   isSandboxRequired,
   error,
   unsupported,
-  isSpellCheckDisabled
+  isSpellCheckDisabled,
+  selectSession
 ) {
   return function validate(prefs = {}) {
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) {
@@ -16,7 +17,11 @@ export default function createWebPreferences(
     let zoomFactor = 1;
     let autoplayPolicy;
     for (const key of Object.keys(prefs)) {
-      if (key === 'preload' || key === 'additionalArguments') {
+      if (
+        key === 'preload' ||
+        key === 'additionalArguments' ||
+        (selectSession && (key === 'partition' || key === 'session'))
+      ) {
         continue;
       }
       if (key === 'enableBlinkFeatures') {
@@ -102,6 +107,7 @@ export default function createWebPreferences(
       preload: prefs.preload,
       additionalArguments,
       zoomFactor,
+      selection: selectSession?.(prefs),
       ...(autoplayPolicy === undefined ? {} : { autoplayPolicy })
     };
   };

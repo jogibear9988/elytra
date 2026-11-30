@@ -289,8 +289,9 @@ The private-session backend keeps origin-private files and remembered
 picker permissions in a protected temporary directory shared by the views
 and workers of that session. Normal session closure removes the directory.
 An abrupt process exit can leave the temporary files on disk. The native
-session backend is tested on macOS. Firefly's public desktop API has yet to
-expose private window creation.
+session backend is tested on macOS. Use [a named
+non-persistent session](session.md#named-non-persistent-partitions) to
+select it for a window or view.
 
 The pinned Ladybird build cannot yet start a service worker, so
 service-worker storage remains unavailable. The compatibility surface is tracked against the

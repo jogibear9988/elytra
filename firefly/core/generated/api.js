@@ -4978,7 +4978,8 @@ function createViews(native, EventEmitter, makeContents, validatePreferences, re
           prefs.preload,
           prefs.additionalArguments,
           prefs.zoomFactor,
-          prefs.autoplayPolicy
+          prefs.autoplayPolicy,
+          prefs.selection?.id
         ),
         enumerable: true
       });
@@ -5001,7 +5002,7 @@ function createViews(native, EventEmitter, makeContents, validatePreferences, re
         return true;
       };
       try {
-        host.webContents = makeContents(host);
+        host.webContents = makeContents(host, prefs.selection?.session);
       } catch (failure) {
         native.closeContents(host.id);
         throw failure;
@@ -5206,7 +5207,7 @@ function createZoomPolicy() {
 
 // firefly/core/window/preferences.mjs
 var zoom = createZoomPolicy();
-function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSpellCheckDisabled) {
+function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSpellCheckDisabled, selectSession) {
   return function validate(prefs = {}) {
     if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) {
       throw error("ERR_INVALID_ARG_TYPE", "webPreferences must be an object");
@@ -5214,7 +5215,7 @@ function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSp
     let zoomFactor = 1;
     let autoplayPolicy;
     for (const key of Object.keys(prefs)) {
-      if (key === "preload" || key === "additionalArguments") {
+      if (key === "preload" || key === "additionalArguments" || selectSession && (key === "partition" || key === "session")) {
         continue;
       }
       if (key === "enableBlinkFeatures") {
@@ -5287,6 +5288,7 @@ function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSp
       preload: prefs.preload,
       additionalArguments,
       zoomFactor,
+      selection: selectSession?.(prefs),
       ...autoplayPolicy === void 0 ? {} : { autoplayPolicy }
     };
   };
@@ -8524,7 +8526,8 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
     () => sandboxRequired,
     error,
     unsupported,
-    () => native.spellCheckDisabled()
+    () => native.spellCheckDisabled(),
+    selectSession
   );
   let resolveReady;
   const readyPromise = new Promise((resolve) => {
@@ -8819,8 +8822,81 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
     unsupported,
     transport?.abortHooks
   );
-  const defaultSession = Object.freeze({ protocol, ...permissions.api, webRequest: requests.api });
-  const session = {};
+  const defaultSession = Object.freeze({
+    protocol,
+    ...permissions.api,
+    webRequest: requests.api,
+    isPersistent: () => true
+  });
+  const defaultSelection = { session: defaultSession, id: 0 };
+  const partitions = /* @__PURE__ */ new Map();
+  const sessions = new WeakMap([[defaultSession, defaultSelection]]);
+  function selectPartition(name) {
+    if (typeof name !== "string" || name.length > 256 || name.includes("\0")) {
+      throw error("ERR_INVALID_ARG_VALUE", "partition must be a string of at most 256 characters");
+    }
+    if (name === "") {
+      return defaultSelection;
+    }
+    if (name.startsWith("persist:")) {
+      unsupported("persistent browsing partitions");
+    }
+    let selected = partitions.get(name);
+    if (selected) {
+      return selected;
+    }
+    if (partitions.size >= 64) {
+      throw error("ERR_FIREFLY_SESSION_LIMIT", "Non-persistent session limit exceeded");
+    }
+    const named = Object.freeze({
+      isPersistent: () => false,
+      getStoragePath: () => null,
+      get protocol() {
+        return unsupported("protocol handlers for named sessions");
+      },
+      get webRequest() {
+        return unsupported("webRequest handlers for named sessions");
+      },
+      setPermissionCheckHandler() {
+        return unsupported("permission check handlers for named sessions");
+      },
+      setPermissionRequestHandler() {
+        return unsupported("permission request handlers for named sessions");
+      }
+    });
+    selected = { session: named, id: partitions.size + 1 };
+    partitions.set(name, selected);
+    sessions.set(named, selected);
+    return selected;
+  }
+  function selectSession(prefs) {
+    const supplied = prefs.session;
+    if (supplied !== void 0) {
+      const selected = sessions.get(supplied);
+      if (!selected) {
+        throw error("ERR_INVALID_ARG_TYPE", "webPreferences.session requires a Firefly Session");
+      }
+      return selected;
+    }
+    const partition = prefs.partition;
+    return partition === void 0 ? defaultSelection : selectPartition(partition);
+  }
+  const session = {
+    fromPartition(name, options) {
+      if (!ready) {
+        throw error("ERR_FIREFLY_NOT_READY", "fromPartition requires app readiness");
+      }
+      if (options !== void 0) {
+        if (!options || typeof options !== "object" || Array.isArray(options)) {
+          throw error("ERR_INVALID_ARG_TYPE", "fromPartition options must be an object");
+        }
+        if (Reflect.ownKeys(options).length) {
+          unsupported("fromPartition options");
+        }
+      }
+      return selectPartition(name).session;
+    }
+  };
   Object.defineProperty(session, "defaultSession", {
     enumerable: true,
     get() {
@@ -8882,13 +8958,15 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
     return value;
   }
   class WebContents extends EventEmitter {
-    constructor(win, token) {
+    #session;
+    constructor(win, token, selected = defaultSession) {
       super();
       if (token !== contentsToken) {
         throw error("ERR_ILLEGAL_CONSTRUCTOR", "WebContents is created by its native owner");
       }
       Object.defineProperty(this, "id", { value: win.id, enumerable: true });
       this._window = win;
+      this.#session = selected;
       this._url = "";
       this._title = "";
       this._pending = null;
@@ -8896,7 +8974,7 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
     }
     get session() {
       alive(this._window);
-      return defaultSession;
+      return this.#session;
     }
     postMessage(channel, message, transfer) {
       alive(this._window);
@@ -9136,10 +9214,11 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
           hiddenTitleBar,
           prefs.zoomFactor,
           prefs.autoplayPolicy,
-          titleBarOverlay
+          titleBarOverlay,
+          prefs.selection.id
         )
       });
-      this.webContents = new WebContents(this, contentsToken);
+      this.webContents = new WebContents(this, contentsToken, prefs.selection.session);
       Object.defineProperty(this, "contentView", {
         value: views.contentView(this),
         enumerable: true
@@ -9333,7 +9412,7 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
   views = createViews(
     native,
     EventEmitter,
-    (owner) => new WebContents(owner, contentsToken),
+    (owner, selected) => new WebContents(owner, contentsToken, selected),
     preferences,
     () => {
       if (exited) {

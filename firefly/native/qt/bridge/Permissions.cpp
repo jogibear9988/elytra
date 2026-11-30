@@ -86,7 +86,8 @@ void Bridge::Impl::initialize_permissions()
         .may_use =
             [this](auto& page, auto doc, auto name) {
                 int id = permission_contents(page, doc);
-                if (!id || name == Permissions::Name::Microphone)
+                if (&page.client().session() != &WebView::Application::default_session() || !id
+                    || name == Permissions::Name::Microphone)
                     return false;
                 bool granted = std::any_of(
                     permission_grants.begin(), permission_grants.end(), [&](auto const& grant) {
@@ -117,7 +118,8 @@ int Bridge::Impl::permission_contents(WebView::WebContentPage& page, Permissions
 
 void Bridge::Impl::configure_permission_page(WebView::WebContentPage& page)
 {
-    if (!stopping && permission_epoch)
+    if (!stopping && permission_epoch
+        && &page.client().session() == &WebView::Application::default_session())
         page.client().async_firefly_permission_policy(
             permission_epoch, !!permission_check, permission_requests);
 }
@@ -142,7 +144,8 @@ bool Bridge::Impl::check_permission(
     WebView::WebContentPage& page, Permissions::DocumentId doc, u64 epoch, Permissions::Name name)
 {
     auto id = permission_contents(page, doc);
-    if (!id || epoch != permission_epoch || !permission_check || jobs.is_busy()
+    if (&page.client().session() != &WebView::Application::default_session() || !id
+        || epoch != permission_epoch || !permission_check || jobs.is_busy()
         || (dialogs && dialogs->is_synchronous()))
         return false;
     RefPtr<WebView::WebContentPage> keep_page_alive = &page;
@@ -205,7 +208,8 @@ void Bridge::Impl::request_permission(WebView::WebContentPage& page, Permissions
             ++count;
     }
 
-    if (!id || !permission_requests || permission_pending.size() >= 64 || count >= 16
+    if (&page.client().session() != &WebView::Application::default_session() || !id
+        || !permission_requests || permission_pending.size() >= 64 || count >= 16
         || permission_next == 2147483647) {
         decision(Web::Permissions::EffectiveState::Denied);
         return;
