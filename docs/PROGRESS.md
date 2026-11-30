@@ -18842,6 +18842,14 @@ the wire probe, compiled in syntax checks with the candidate Release
 headers. Linked isolation and desktop acceptance remain pending.
 The local build reused the installed SDK-versioned dependencies.
 
+## Invalidate title bar media on live navigable references
+
+The current Ladybird registry yields live local navigable references.
+The overlay invalidation loop uses those references while retaining
+the destroyed, top-level and active-document checks. The overlay
+compiled against the exact macOS Release headers and the renderer
+build resumed. GUI acceptance remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

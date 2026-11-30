@@ -202,11 +202,11 @@ ErrorOr<void> extract(Web::WebDriver::BiDiSessionState& state)
         [](auto const& record) { return record.id == "firefly.title-bar-overlay.v1"sv; });
     if (!previous.is_empty() || !regions->is_empty()) {
         for (auto const& navigation : Web::HTML::all_local_navigables()) {
-            if (navigation->has_been_destroyed() || !navigation->is_top_level_traversable()
-                || !navigation->active_document())
+            if (navigation.has_been_destroyed() || !navigation.is_top_level_traversable()
+                || !navigation.active_document())
                 continue;
-            auto& document = *navigation->active_document();
-            auto old = previous.get(Web::WebDriver::BiDi::navigable_id(*navigation));
+            auto& document = *navigation.active_document();
+            auto old = previous.get(Web::WebDriver::BiDi::navigable_id(navigation));
             auto current = geometry(document);
             if (old != current) {
                 // The document publishes a new media snapshot for CSS substitution.
