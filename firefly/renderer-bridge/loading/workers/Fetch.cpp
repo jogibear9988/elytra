@@ -320,12 +320,12 @@ bool headers(Params const& params, NonnullRefPtr<Response> response, WebRequestG
     return true;
 }
 
-void finish(Params const& params)
+static void finish(Web::Fetch::Infrastructure::FetchControllerToken token)
 {
     if (!worker_state())
         return;
     for (size_t i = 0; i < worker_state()->logical.size(); ++i)
-        if (worker_state()->logical[i].controller == params.controller_token()) {
+        if (worker_state()->logical[i].controller == token) {
             auto key = worker_state()->logical[i].key;
             auto scope = worker_state()->scope;
             worker_state()->logical.remove(i);
@@ -336,17 +336,17 @@ void finish(Params const& params)
         }
 }
 
-void cancel(Params const& params)
+void cancel(Web::Fetch::Infrastructure::FetchControllerToken token)
 {
     if (!worker_state())
         return;
     Vector<u32> ids;
     for (auto const& [id, job] : worker_state()->jobs)
-        if (job.params->controller_token() == params.controller_token())
+        if (job.params->controller_token() == token)
             ids.append(id);
     for (auto id : ids)
         reject(id);
-    finish(params);
+    finish(token);
 }
 
 NonnullRefPtr<Pending> dispatch(Params const& params)

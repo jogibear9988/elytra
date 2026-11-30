@@ -157,7 +157,7 @@ RefPtr<Web::Fetch::Fetching::PendingResponse> dispatch(
     if (Workers::current()
         && (file || Protocols::is_standard_scheme(request->current_url().scheme())))
         return WorkersFetch::dispatch(params);
-    if (!file && (!provider || !Protocols::is_standard_scheme(request->current_url().scheme())))
+    if (!file && !Protocols::is_standard_scheme(request->current_url().scheme()))
         return nullptr;
     auto deny = [&] {
         return Pending::create(params,

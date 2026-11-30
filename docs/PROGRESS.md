@@ -18564,6 +18564,27 @@ native stop commands. Running the probes requires the linked candidate.
 The configure gate remains in place until the engine and agent
 composition invokes these callbacks for real requests.
 
+## Connect the inline Fetch engine to Firefly protocol and policy hooks
+
+LibFetch calls the owned protocol and request-policy table from its
+inline executor. The WebContent and worker agents bind it alongside
+their upstream controller registries. The build verifies both entry
+points still use the inline executor. The engine keeps the existing
+local module admission and calls the native handlers before upstream
+scheme I/O. Requests for registered schemes without a provider fail
+in the dispatch path. HTTP response headers reach the Firefly policy
+before Ladybird's existing WebDriver BiDi response handling. Stop,
+abort, termination and Fetch completion retire native jobs by
+controller token.
+
+Source fingerprints, exact reversal, and missing and duplicate seam
+checks passed. The generated Fetch, agent, event sink and controller
+units and their owned protocol, policy and worker sources compiled
+with the candidate headers. The candidate Release configure passed
+both Fetch checks and now stops at the native canvas background
+adapter's Document.cpp source pin. Linked protocol, navigation,
+request-policy and File System Access regression tests remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

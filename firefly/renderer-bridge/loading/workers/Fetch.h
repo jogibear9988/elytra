@@ -37,9 +37,7 @@ WEB_API NonnullRefPtr<Pending> before(Params const&, WebRequestGate::Before);
 
 WEB_API bool headers(Params const&, NonnullRefPtr<Response>, WebRequestGate::Head);
 
-WEB_API void cancel(Params const&);
-
-WEB_API void finish(Params const&);
+WEB_API void cancel(Web::Fetch::Infrastructure::FetchControllerToken);
 
 WEB_API NonnullRefPtr<Pending> dispatch(Params const&);
 }

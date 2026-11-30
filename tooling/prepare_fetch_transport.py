@@ -1,117 +1,188 @@
 #!/usr/bin/env python3
-"""Compose protocol dispatch and request observation without editing Ladybird."""
+"""Compose Firefly's protocol and request policy at the pinned Fetch boundaries."""
 
 import argparse
 import hashlib
 from pathlib import Path
 
-# Reviewed f9acbe91: keep the new HSTS helper and fetch timing handover in place.
-# Custom file dispatch still precedes the upstream file navigation body handling.
+import prepare_file_module_hook as file_modules
+
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "004f4fffd6919c4bcc2aa1b653cc545315d2c0a80505b85185b09475c7f9fed9"
-PREFIX = '#include "loading/protocol/Dispatch.h"\n#include "native/protocol/OriginPolicy.h"\n#include "loading/web-request/Gate.h"\n'
-PROTOCOL_SEAM = "    // 3. Switch on request’s current URL’s scheme and run the associated steps:\n"
-PROTOCOL_HOOK = "    if (auto response = Firefly::ProtocolFetch::dispatch(fetch_params))\n        return *response;\n\n"
-
-CORS_SEAM = (
-    "        if (!Infrastructure::is_http_or_https_scheme(request->current_url().scheme())\n"
+AGENT = "Libraries/LibWeb/Fetch/Fetching/AgentFetching.cpp"
+EVENTS = "Libraries/LibWeb/Fetch/Fetching/FetchEventSink.cpp"
+ENGINE_PREFIX = '#include "renderer-bridge/loading/FetchHooks.h"\n'
+AGENT_PREFIX = (
+    ENGINE_PREFIX
+    + '#include "renderer-bridge/loading/protocol/Dispatch.h"\n'
+    + '#include "renderer-bridge/loading/web-request/Gate.h"\n'
+    + '#include "native/protocol/OriginPolicy.h"\n'
 )
-CORS_HOOK = "            && !Firefly::Protocols::is_cors_scheme(request->current_url().scheme())\n"
-NETWORK_SEAM = "GC::Ref<PendingResponse> http_network_or_cache_fetch(JS::Realm& realm, Infrastructure::FetchParams const& fetch_params, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch)\n{\n"
-NETWORK_HOOK = "    if (auto response = Firefly::ProtocolFetch::dispatch(fetch_params))\n        return *response;\n\n"
-
-FILE_INTERCEPT_SEAM = '        // -> request’s current URL’s origin is same origin with request’s origin, and request’s response tainting is "basic"\n'
-FILE_INTERCEPT_HOOK = "        if (auto intercepted = Firefly::ProtocolFetch::dispatch_file_interception(*fetch_params))\n            return *intercepted;\n\n"
-
-
-BEFORE_SEAM = "    if (recursive == Recursive::Yes) {\n        // 12. If response is null, then set response to the result of running the steps corresponding to the first\n"
-BEFORE_HOOK = """    auto firefly_upstream_get_response = get_response;
-    get_response = GC::create_function<GC::Ref<PendingResponse>()>(GC::Heap::the(), GC::captures(realm, NonnullRefPtr { fetch_params }, firefly_upstream_get_response), [](auto& realm, auto& fetch_params, auto& firefly_upstream_get_response) -> GC::Ref<PendingResponse> {
-        return Firefly::WebRequestGate::before(realm, *fetch_params, firefly_upstream_get_response);
-    });
-
+EVENT_PREFIX = '#include "renderer-bridge/loading/web-request/Gate.h"\n'
+SCHEME = "    // 3. Switch on request’s current URL’s scheme and run the associated steps:\n"
+FILE = "    // -> request’s current URL’s origin is same origin with request’s origin,"
+CORS = "    if (!Infrastructure::is_http_or_https_scheme(request->current_url().scheme())\n"
+RECURSIVE = "        ? get_response(fetch_params)\n"
+MAIN = "        pending_response = get_response(*fetch_params);\n"
+NETWORK = "NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::FetchParams const& fetch_params, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch)\n{\n"
+HEAD = "        response->set_url_list(http_request->url_list());\n"
+HEAD_CODE_START = "        // AD-HOC: The WebDriver BiDi response started steps run here, "
+HEAD_CODE_END = (
+    "\n    });\n\n    // 19. Return response.\n"
+    "    // NOTE: Typically response’s body’s stream is still being enqueued to after returning."
+)
+CONTINUATION = """        Firefly::FetchHooks::headers(*fetch_params, response.release_nonnull(),
+            [fetch_params, http_fetch_params, http_request, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, include_credentials](NonnullRefPtr<Infrastructure::Response> response) {
 """
-HEAD_START = "        response->set_url_list(http_request->url_list());\n\n"
-HEAD_OPEN = """        auto firefly_continue_response = GC::create_function<void(NonnullRefPtr<Infrastructure::Response>)>(GC::Heap::the(), GC::captures(realm, fetch_params, http_fetch_params, http_request, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, include_credentials), [](auto& realm, auto& fetch_params, auto& http_fetch_params, auto& http_request, auto& returned_pending_response, auto& is_authentication_fetch, auto& is_new_connection_fetch, auto& include_credentials, NonnullRefPtr<Infrastructure::Response> response) {
+BIND = "    return Engine::InlineFetchExecutor::create(move(services), make<FetchEngine>(move(network_activity_observers), make<Engine::FetchEngineRecords::Agent>()));\n"
+BIND_HOOK = """    static constexpr Firefly::FetchHooks::Hooks firefly_hooks {
+        .dispatch = Firefly::ProtocolFetch::dispatch,
+        .dispatch_file_interception = Firefly::ProtocolFetch::dispatch_file_interception,
+        .is_cors_scheme = Firefly::Protocols::is_cors_scheme,
+        .before = Firefly::WebRequestGate::before,
+        .headers = Firefly::WebRequestGate::headers,
+    };
+    Firefly::FetchHooks::bind_inline_executor(firefly_hooks);
 """
-HEAD_END = "        process_http_network_or_cache_response(realm.global_object(), *fetch_params, *http_request, *response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, include_credentials);\n    }));\n\n    // 18. Return response."
-HEAD_CLOSE = """        });
-        NonnullRefPtr firefly_head_response { *response };
-        if (!Firefly::WebRequestGate::headers(*fetch_params, firefly_head_response, firefly_continue_response))
-            firefly_continue_response->function()(move(firefly_head_response));
-"""
-FINISH_SEAM = "    auto process_response_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { fetch_params }, controller, response_view, agent_timing_info, setup_report_timing_steps, report_timing_if_appropriate), [](auto& fetch_params, auto& controller, auto& response_view, auto& agent_timing_info, auto& setup_report_timing_steps, auto& report_timing_if_appropriate) {\n"
-FINISH_HOOK = "        Firefly::WebRequestGate::finish(*fetch_params);\n"
-WEB_SEAMS = (BEFORE_SEAM, HEAD_START, HEAD_END, FINISH_SEAM)
+END = "            controller->did_end_fetch();\n"
+END_HOOK = "            Firefly::WebRequestGate::cancel(controller->token());\n"
+
+ENGINE_EDITS = (
+    (
+        SCHEME,
+        "    if (auto response = Firefly::FetchHooks::dispatch(fetch_params))\n"
+        "        return response.release_nonnull();\n\n" + SCHEME,
+    ),
+    (
+        FILE,
+        "    if (auto response = Firefly::FetchHooks::dispatch_file_interception(fetch_params))\n"
+        "        return response.release_nonnull();\n\n" + FILE,
+    ),
+    (
+        CORS,
+        CORS + "        && !Firefly::FetchHooks::is_cors_scheme(request->current_url().scheme())\n",
+    ),
+    (
+        RECURSIVE,
+        "        ? Firefly::FetchHooks::before(fetch_params, [params = NonnullRefPtr { fetch_params }] { return get_response(*params); })\n",
+    ),
+    (
+        MAIN,
+        "        pending_response = Firefly::FetchHooks::before(*fetch_params, [fetch_params] { return get_response(*fetch_params); });\n",
+    ),
+    (
+        NETWORK,
+        NETWORK + "    if (auto response = Firefly::FetchHooks::dispatch(fetch_params))\n"
+        "        return response.release_nonnull();\n\n",
+    ),
+)
 
 
-def adapt(source):
-    if any(
-        source.count(seam) != 1
-        for seam in (PROTOCOL_SEAM, CORS_SEAM, NETWORK_SEAM, FILE_INTERCEPT_SEAM, *WEB_SEAMS)
+def engine_edits(original):
+    if (
+        original.count(HEAD) != 1
+        or original.count(HEAD_CODE_START) != 1
+        or original.count(HEAD_CODE_END) != 1
     ):
-        raise ValueError("Review the protocol and request interception seams")
-    source = (
-        source.replace(BEFORE_SEAM, BEFORE_HOOK + BEFORE_SEAM)
-        .replace(HEAD_START, HEAD_START + HEAD_OPEN)
-        .replace(HEAD_END, HEAD_END.replace("\n    }));", "\n" + HEAD_CLOSE + "    }));", 1))
-        .replace(FINISH_SEAM, FINISH_SEAM + FINISH_HOOK)
-    )
-    return PREFIX + source.replace(PROTOCOL_SEAM, PROTOCOL_HOOK + PROTOCOL_SEAM).replace(
-        CORS_SEAM, CORS_SEAM + CORS_HOOK
-    ).replace(NETWORK_SEAM, NETWORK_SEAM + NETWORK_HOOK).replace(
-        FILE_INTERCEPT_SEAM, FILE_INTERCEPT_HOOK + FILE_INTERCEPT_SEAM
-    )
+        raise ValueError("Review the HTTP response handover")
+    prefix, rest = original.split(HEAD, 1)
+    before_code, code = rest.split(HEAD_CODE_START, 1)
+    if prefix.count(HEAD_CODE_END) or before_code != "\n":
+        raise ValueError("Review the HTTP response handover position")
+    body, _ = code.split(HEAD_CODE_END, 1)
+    body = HEAD_CODE_START + body
+    wrapped = CONTINUATION + "\n".join("    " + line if line else line for line in body.split("\n"))
+    return (*ENGINE_EDITS, (body + HEAD_CODE_END, wrapped + "\n        });" + HEAD_CODE_END))
+
+
+def compose(original, prefix, edits):
+    if prefix in original:
+        raise ValueError("Fetch source has already been adapted")
+    output = original
+    for old, new in edits:
+        if output.count(old) != 1 or new in output:
+            raise ValueError("Review the pinned Fetch source seam")
+        output = output.replace(old, new, 1)
+
+    reversed_output = output
+    for old, new in reversed(edits):
+        if reversed_output.count(new) != 1:
+            raise ValueError("Fetch source composition is ambiguous")
+        reversed_output = reversed_output.replace(new, old, 1)
+    if reversed_output != original:
+        raise ValueError("Fetch source composition changed upstream behavior outside its seams")
+    return prefix + output
+
+
+def read_source(root, path, digest):
+    source = (root / path).read_bytes()
+    if hashlib.sha256(source).hexdigest() != digest:
+        raise ValueError(f"Review Fetch adapter drift in {path}")
+    return source.decode()
+
+
+def write(path, output):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text() != output:
+        path.write_text(output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--upstream", type=Path, default=ROOT / "vendor/ladybird")
+    parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    source = ROOT / "vendor/ladybird/Libraries/LibWeb/Fetch/Fetching/Fetching.cpp"
-    if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != EXPECTED:
-        raise SystemExit(
-            "Port the protocol and request interception transport to this Fetch engine"
-        )
-    original = source.read_text()
-    output = adapt(original)
-    assert (
-        output.removeprefix(PREFIX)
-        .replace(PROTOCOL_HOOK + PROTOCOL_SEAM, PROTOCOL_SEAM)
-        .replace(CORS_SEAM + CORS_HOOK, CORS_SEAM)
-        .replace(NETWORK_SEAM + NETWORK_HOOK, NETWORK_SEAM)
-        .replace(FILE_INTERCEPT_HOOK + FILE_INTERCEPT_SEAM, FILE_INTERCEPT_SEAM)
-        .replace(BEFORE_HOOK + BEFORE_SEAM, BEFORE_SEAM)
-        .replace(HEAD_START + HEAD_OPEN, HEAD_START)
-        .replace(HEAD_END.replace("\n    }));", "\n" + HEAD_CLOSE + "    }));", 1), HEAD_END)
-        .replace(FINISH_SEAM + FINISH_HOOK, FINISH_SEAM)
-        == original
+
+    # Both native entrances use the same executor as the agent's controller
+    # registry. Treat changes here as an upstream threading contract review.
+    for source in ("main.cpp", "Worker/WorkerThread.cpp"):
+        entry = (args.upstream / "Services/WebContent" / source).read_text()
+        if (
+            entry.count(
+                "agent.fetch_executor = Web::Fetch::Fetching::create_inline_fetch_executor(agent.network_activity_observers);"
+            )
+            != 1
+        ):
+            raise ValueError(f"Review the owner-thread Fetch executor in {source}")
+
+    original = read_source(args.upstream, file_modules.SOURCE, file_modules.DIGEST)
+    engine = file_modules.compose(original)
+    units = (
+        ("Fetching.cpp", engine, ENGINE_PREFIX, engine_edits(engine)),
+        (
+            "AgentFetching.cpp",
+            read_source(
+                args.upstream,
+                AGENT,
+                "94635dea8ef920d9ce13839b87185bb88291e73599ad7844c93d05cf6c2e921b",
+            ),
+            AGENT_PREFIX,
+            ((BIND, BIND_HOOK + BIND),),
+        ),
+        (
+            "FetchEventSink.cpp",
+            read_source(
+                args.upstream,
+                EVENTS,
+                "f06f137360e155dbaeb55ffaff2cbd75cc5ef2c9cc7daf7ccdabd0e467203948",
+            ),
+            EVENT_PREFIX,
+            ((END, END + END_HOOK),),
+        ),
     )
-    for invalid in [
-        "",
-        original + PROTOCOL_SEAM,
-        original.replace(PROTOCOL_SEAM, ""),
-        original + CORS_SEAM,
-        original.replace(CORS_SEAM, ""),
-        original + NETWORK_SEAM,
-        original.replace(NETWORK_SEAM, ""),
-        original + FILE_INTERCEPT_SEAM,
-        original.replace(FILE_INTERCEPT_SEAM, ""),
-        *(original + seam for seam in WEB_SEAMS),
-        *(original.replace(seam, "") for seam in WEB_SEAMS),
-    ]:
-        try:
-            adapt(invalid)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Missing/ambiguous fetch seam accepted")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    if not args.output.exists() or args.output.read_text() != output:
-        args.output.write_text(output)
-    print(
-        "PASS protocol and request interception seams, source fingerprint, exact byte preservation and drift rejection"
-    )
+    for name, source, prefix, edits in units:
+        output = compose(source, prefix, edits)
+        for invalid in (
+            output,
+            *(source + old for old, _ in edits),
+            *(source.replace(old, "") for old, _ in edits),
+        ):
+            try:
+                compose(invalid, prefix, edits)
+            except ValueError:
+                continue
+            raise AssertionError("Missing, duplicate or previously composed Fetch source accepted")
+        write(args.output / name, output)
+    print("PASS Fetch engine, agent, and terminal callback seams with exact source reversal")
 
 
 if __name__ == "__main__":

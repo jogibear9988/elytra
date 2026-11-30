@@ -50,9 +50,7 @@ WEB_API NonnullRefPtr<Web::Fetch::Fetching::PendingResponse> before(
     Web::Fetch::Infrastructure::FetchParams const&, Before);
 
 WEB_API bool headers(Web::Fetch::Infrastructure::FetchParams const&,
-    NonnullRefPtr<Web::Fetch::Infrastructure::Response>, Head);
+    NonnullRefPtr<Web::Fetch::Infrastructure::Response>, Head&);
 
-WEB_API void cancel(Web::Fetch::Infrastructure::FetchParams const&);
-
-WEB_API void finish(Web::Fetch::Infrastructure::FetchParams const&);
+WEB_API void cancel(Web::Fetch::Infrastructure::FetchControllerToken);
 }

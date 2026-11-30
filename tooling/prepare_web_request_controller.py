@@ -6,10 +6,10 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "e76efcce8250a241904299944d20c666514ad073881097f526bd62c5c54b17cb"
+EXPECTED = "164dd89dd68c32953671aa52ba1e192c836e681b9f15de6a829a66d9dc9f6379"
 PREFIX = '#include "loading/web-request/Gate.h"\n'
-SEAM = "void FetchController::cancel_webdriver_bidi_network_interception() const\n{\n"
-HOOK = "    if (auto params = original_fetch_params())\n        Firefly::WebRequestGate::cancel(*params);\n"
+SEAM = "    m_started_fetch->fetch_executor->post(stop_command(state(), m_started_fetch->fetch_id));\n"
+HOOK = "    Firefly::WebRequestGate::cancel(token());\n"
 
 
 def adapt(source):

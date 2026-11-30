@@ -119,7 +119,7 @@ void Response::fail()
         return;
     Protocols::diagnostic(Protocols::DiagnosticStage::ResponseFail, m_received);
     m_finished = true;
-    WebRequestGate::cancel(*m_params);
+    WebRequestGate::cancel(m_params->controller_token());
     m_gate->detach_transport();
     if (m_channel)
         (void)m_channel->error({ MUST(ByteBuffer::copy("Protocol resource failed"sv.bytes())) });
@@ -281,7 +281,7 @@ ErrorOr<void> Response::receive(ReadonlyBytes wire)
         response->url_list().append(m_params->request()->current_url());
         for (auto const& header : m_head->headers)
             response->header_list()->append(header);
-        auto continuation
+        WebRequestGate::Head continuation
             = [weak = make_weak_ptr()](NonnullRefPtr<Infrastructure::Response> accepted) {
                   auto owner = weak.strong_ref();
                   if (!owner || owner->m_finished)
@@ -294,7 +294,7 @@ ErrorOr<void> Response::receive(ReadonlyBytes wire)
                   owner->finish_head(move(accepted));
               };
 
-        if (!WebRequestGate::headers(*m_params, response, move(continuation)))
+        if (!WebRequestGate::headers(*m_params, response, continuation))
             finish_head(move(response));
 
         return {};

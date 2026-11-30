@@ -1,46 +1,44 @@
 include("${FIREFLY_SOURCE_DIR}/firefly/renderer/SourceAdapter.cmake")
-set(file_module_source "Libraries/LibFetch/Fetch/Fetching/Fetching.cpp")
-set(file_module_fetch "${CMAKE_BINARY_DIR}/firefly-adapters/LocalFileFetching.cpp")
-set(file_module_prepare "${FIREFLY_SOURCE_DIR}/tooling/prepare_file_module_hook.py")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${file_module_prepare}" --output
-                        "${file_module_fetch}" RESULT_VARIABLE file_module_check)
-if(NOT file_module_check EQUAL 0)
-    message(FATAL_ERROR "Review the owned file module loading adapter")
-endif()
-set_property(
-    DIRECTORY
-    APPEND
-    PROPERTY CMAKE_CONFIGURE_DEPENDS "${file_module_prepare}"
-             "${LADYBIRD_SOURCE_DIR}/${file_module_source}")
-firefly_replace_source(LibFetch "${file_module_source}" "${file_module_fetch}")
-target_sources(LibFetch PRIVATE "${CMAKE_CURRENT_LIST_DIR}/FileModules.cpp")
-add_custom_target(
-    check-firefly-file-module-hook
-    COMMAND "${Python3_EXECUTABLE}" "${file_module_prepare}" --output "${file_module_fetch}"
-    VERBATIM)
-add_dependencies(LibFetch check-firefly-file-module-hook)
-
-# Keep the protocol and interception build gate until their response transport is ported.
-set(fetch_transport_source "Libraries/LibWeb/Fetch/Fetching/Fetching.cpp")
-set(fetch_transport "${CMAKE_BINARY_DIR}/firefly-adapters/FetchTransport.cpp")
-set(fetch_transport_prepare "${FIREFLY_SOURCE_DIR}/tooling/prepare_fetch_transport.py")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${fetch_transport_prepare}" --output
-                        "${fetch_transport}" RESULT_VARIABLE fetch_transport_check)
-if(NOT fetch_transport_check EQUAL 0)
+set(fetch_sources
+    "Libraries/LibFetch/Fetch/Fetching/Fetching.cpp"
+    "Libraries/LibWeb/Fetch/Fetching/AgentFetching.cpp"
+    "Libraries/LibWeb/Fetch/Fetching/FetchEventSink.cpp")
+set(fetch_output "${CMAKE_BINARY_DIR}/firefly-adapters/fetch")
+set(fetch_prepare "${FIREFLY_SOURCE_DIR}/tooling/prepare_fetch_transport.py")
+set(fetch_args --upstream "${LADYBIRD_SOURCE_DIR}" --output "${fetch_output}")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${fetch_prepare}" ${fetch_args}
+                RESULT_VARIABLE fetch_check)
+if(NOT fetch_check EQUAL 0)
     message(FATAL_ERROR "Review the owned protocol and request interception adapter")
 endif()
+foreach(original IN LISTS fetch_sources)
+    get_filename_component(filename "${original}" NAME)
+    if(original MATCHES "^Libraries/LibFetch/")
+        set(fetch_owner LibFetch)
+    else()
+        set(fetch_owner LibWeb)
+    endif()
+    firefly_replace_source("${fetch_owner}" "${original}" "${fetch_output}/${filename}")
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS "${LADYBIRD_SOURCE_DIR}/${original}")
+endforeach()
 set_property(
     DIRECTORY
     APPEND
-    PROPERTY CMAKE_CONFIGURE_DEPENDS "${fetch_transport_prepare}"
-             "${LADYBIRD_SOURCE_DIR}/${fetch_transport_source}")
-firefly_replace_source(LibWeb "${fetch_transport_source}" "${fetch_transport}")
-set_property(
-    SOURCE "${fetch_transport}" TARGET_DIRECTORY LibWeb
-    APPEND
-    PROPERTY INCLUDE_DIRECTORIES "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge")
+    PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${fetch_prepare}"
+             "${FIREFLY_SOURCE_DIR}/tooling/prepare_file_module_hook.py"
+             "${LADYBIRD_SOURCE_DIR}/Services/WebContent/main.cpp"
+             "${LADYBIRD_SOURCE_DIR}/Services/WebContent/Worker/WorkerThread.cpp")
+target_sources(LibFetch PRIVATE "${CMAKE_CURRENT_LIST_DIR}/FileModules.cpp"
+                                "${CMAKE_CURRENT_LIST_DIR}/FetchHooks.cpp")
 add_custom_target(
     check-firefly-fetch-transport
-    COMMAND "${Python3_EXECUTABLE}" "${fetch_transport_prepare}" --output "${fetch_transport}"
+    COMMAND "${Python3_EXECUTABLE}" "${fetch_prepare}" ${fetch_args}
     VERBATIM)
+add_custom_target(check-firefly-file-module-hook)
+add_dependencies(check-firefly-file-module-hook check-firefly-fetch-transport)
+add_dependencies(LibFetch check-firefly-fetch-transport)
 add_dependencies(LibWeb check-firefly-fetch-transport)

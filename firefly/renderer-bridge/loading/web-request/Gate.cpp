@@ -270,7 +270,7 @@ namespace {
             if (!reason)
                 WebRequest::rejection_diagnostic("gate-mutation", 5);
             stop_body(*job);
-            cancel(*job->params);
+            cancel(job->params->controller_token());
             auto error = Response::network_error(
                 "Firefly webRequest canceled or retired this request"_string);
             if (job->pending)
@@ -596,6 +596,8 @@ NonnullRefPtr<Pending> before(Params const& params, Before continuation)
     auto selected = policy();
     if (!selected.before && !selected.headers)
         return continuation();
+    if (params.is_canceled())
+        return Pending::create(params, Response::appropriate_network_error(params));
     if (!state().owner.is_current_thread())
         return WorkersFetch::before(params, move(continuation));
     auto doc = source(params);
@@ -650,7 +652,7 @@ NonnullRefPtr<Pending> before(Params const& params, Before continuation)
     return pending.release_nonnull();
 }
 
-bool headers(Params const& params, NonnullRefPtr<Response> response, Head continuation)
+bool headers(Params const& params, NonnullRefPtr<Response> response, Head& continuation)
 {
     if (!policy().headers || response->is_network_error())
         return false;
@@ -731,15 +733,10 @@ void cancel_worker(u64 token, u32 key)
     });
 }
 
-void finish(Params const& params)
+static void finish(Web::Fetch::Infrastructure::FetchControllerToken token)
 {
-    if (!state().owner.is_current_thread()) {
-        WorkersFetch::finish(params);
-        return;
-    }
-
     for (auto it = state().logical.begin(); it != state().logical.end();) {
-        if (it->controller && it->controller->token() == params.controller_token()) {
+        if (it->controller && it->controller->token() == token) {
             auto id = it->id;
             it = state().logical.erase(it);
             if (state().finish)
@@ -749,14 +746,13 @@ void finish(Params const& params)
     }
 }
 
-void cancel(Params const& params)
+void cancel(Web::Fetch::Infrastructure::FetchControllerToken token)
 {
     if (!state().owner.is_current_thread()) {
-        WorkersFetch::cancel(params);
+        WorkersFetch::cancel(token);
         return;
     }
 
-    auto token = params.controller_token();
     if (state().cancelling.contains_slow(token))
         return;
     state().cancelling.append(token);
@@ -769,6 +765,6 @@ void cancel(Params const& params)
             settle(job, {});
         }
 
-    finish(params);
+    finish(token);
 }
 }
