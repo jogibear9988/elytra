@@ -18585,6 +18585,22 @@ both Fetch checks and now stops at the native canvas background
 adapter's Document.cpp source pin. Linked protocol, navigation,
 request-policy and File System Access regression tests remain pending.
 
+## Keep canvas defaults on the new weak navigable registry
+
+The current engine still blends author CSS over the surface base color
+and decides when child canvases need an opaque color. The owned hooks
+preserve both operations. Canvas configuration now takes a rooted
+snapshot of live top-level navigables from the candidate's weak
+registry before invalidating their paint state.
+
+Both generated canvas consumers and the owned repaint adapter compiled
+with candidate headers and current WebRTC IPC definitions. The canvas
+composition test passed its reversal, idempotence and drift checks.
+The independent legacy file-origin portion of the combined source test
+still targets an older engine. Release configuration passes the canvas
+adapter and reaches the autoplay source pin. Visual acceptance awaits
+the linked renderer.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -9,18 +9,19 @@ from pathlib import Path
 # canvas fallback seams and authored-background/opaque-canvas decisions remain native.
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "canvas/Canvas.h"\n'
-# Reviewed candidate changes retain both authored-background blend and opaque
-# child-canvas conditions. Composition changes only the native fallback base.
+# Reviewed 55a562cf: the new layout and child color-scheme inputs retain
+# the authored-background blend and opaque child-canvas conditions. The
+# composition changes only the native fallback base.
 ENTRIES = {
     "Document.cpp": (
         "Libraries/LibWeb/DOM/Document.cpp",
-        "b9638705bfb38cfb912b9e3bb04b6d474e4dd79ce4f8c527b9e7c731a23a0986",
+        "83316cc59f2cd3f6d95f0961d45330d091edf54bb6251bc42da2da319f8ff4ff",
         "    return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));\n",
         "    return Firefly::Canvas::base(*this, CSS::SystemColor::canvas(canvas_color_scheme(read))).blend(background_color(read));\n",
     ),
     "PaintingRustBridge.cpp": (
         "Libraries/LibWeb/Painting/PaintingRustBridge.cpp",
-        "fe6e65ad46b5eb4a802ac5a0955d06756100218c4ad37f42fdd9f9fb39268df7",
+        "1f3c005f30d50c1823c1aea9ee8cd1b70b4ff4e60cd99e44bc8878859b6eeb3d",
         "        inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);\n",
         "        inputs.canvas_color = Firefly::Canvas::base(document, CSS::SystemColor::canvas(color_scheme));\n",
     ),

@@ -3,6 +3,7 @@
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ThreadID.h>
+#include <LibGC/RootVector.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -67,10 +68,14 @@ ErrorOr<void> apply(Vector<Configuration> configurations)
     auto previous = move(state().values);
     state().values
         = move(next); // Commit the complete bounded snapshot before requesting new paint.
-    for (auto const& navigable : Web::HTML::all_local_navigables()) {
-        if (navigable->has_been_destroyed() || !navigable->is_top_level_traversable()
-            || !navigable->active_document())
-            continue;
+    GC::RootVector<GC::Ref<Web::HTML::LocalNavigable>> top_level_navigables;
+    for (auto& navigable : Web::HTML::all_local_navigables()) {
+        if (!navigable.has_been_destroyed() && navigable.is_top_level_traversable()
+            && navigable.active_document())
+            top_level_navigables.append(navigable);
+    }
+
+    for (auto const& navigable : top_level_navigables) {
         auto handle = Web::WebDriver::BiDi::navigable_id(*navigable);
         auto old = previous.find(handle), current = state().values.find(handle);
         bool changed = (old == previous.end()) != (current == state().values.end());
