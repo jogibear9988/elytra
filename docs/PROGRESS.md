@@ -17653,6 +17653,26 @@ Cocoa backend reached reparenting but retained the old viewport size.
 Hosted Linux X11 verification and the Cocoa viewport behavior remain
 open.
 
+## Preserve native child bounds through Cocoa reparenting
+
+The hidden Cocoa WebContentsView fixture reached the new native size
+and sent it through to WebContent, then received the old size as Cocoa
+completed the move. A deferred Qt observation confirmed that the
+widget itself had returned to its pre-move geometry while the Firefly
+view retained the new public bounds.
+
+After a Cocoa move, the owning bridge now compares the actual geometry
+with the latest public bounds on the next Qt turn. It reapplies the
+bounds and pushes the viewport if the widget changed behind the bridge.
+Closed views are skipped. The same logic covers attachment, detachment,
+and restoring the previous parent after a failed attachment.
+
+The production Cocoa and test-only offscreen macOS Release builds and
+both hidden public WebContentsView batches passed. The checks exercise
+same-turn reparent and resize, preserved process and document identity,
+detached navigation, and teardown. Interactive Cocoa and hosted
+cross-platform acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

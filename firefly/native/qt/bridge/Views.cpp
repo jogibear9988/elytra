@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QTimer>
 #include <UI/Qt/WebContentView.h>
 #include <algorithm>
 #include <limits>
@@ -106,6 +107,29 @@ void Bridge::Impl::restack_views(int host_id)
             child->second.view->raise();
 }
 
+void Bridge::Impl::restore_view_geometry_after_move(int child_id)
+{
+    if (QApplication::platformName() != QStringLiteral("cocoa"))
+        return;
+
+    // Cocoa can deliver the native view's pre-move geometry after setParent().
+    // Read the current public bounds after that event, since setBounds() may
+    // have run in the same turn as the move.
+    QTimer::singleShot(0, context.get(), [this, child_id] {
+        auto found = windows.find(child_id);
+        if (found == windows.end() || found->second.closing)
+            return;
+
+        auto& child = found->second;
+        auto bounds = native_bounds(child.view_bounds);
+        if (child.view->geometry() == bounds)
+            return;
+
+        child.view->setGeometry(bounds);
+        child.view->push_viewport_size();
+    });
+}
+
 void Bridge::Impl::detach_view(int host_id, int child_id)
 {
     auto found = windows.find(child_id);
@@ -126,6 +150,7 @@ void Bridge::Impl::detach_view(int host_id, int child_id)
     move_content_widget(*child.view, nullptr);
     child.view->setGeometry(native_bounds(child.view_bounds));
     child.view->push_viewport_size();
+    restore_view_geometry_after_move(child_id);
 }
 
 bool Bridge::Impl::attach_view(int host_id, int child_id, size_t index)
@@ -160,6 +185,7 @@ bool Bridge::Impl::attach_view(int host_id, int child_id, size_t index)
 
         child.view->setGeometry(native_bounds(child.view_bounds));
         child.view->push_viewport_size();
+        restore_view_geometry_after_move(child_id);
         return false;
     }
 
@@ -175,6 +201,7 @@ bool Bridge::Impl::attach_view(int host_id, int child_id, size_t index)
     ids.insert(ids.begin() + std::min(index, ids.size()), child_id);
     child.view->setVisible(child.desired_visible);
     restack_views(host_id);
+    restore_view_geometry_after_move(child_id);
     return true;
 }
 

@@ -436,6 +436,8 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
 
     bool attach_view(int host_id, int child_id, size_t index);
 
+    void restore_view_geometry_after_move(int child_id);
+
     void detach_view(int host_id, int child_id);
 
     void restack_views(int host_id);
