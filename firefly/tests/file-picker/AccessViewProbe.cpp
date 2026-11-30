@@ -34,10 +34,12 @@ public:
             if (auto* box = qobject_cast<QMessageBox*>(object);
                 box && box->text().startsWith("Allow ")) {
                 box->setOption(QMessageBox::Option::DontUseNativeDialog);
-                QTimer::singleShot(0, box, [box] {
-                    if (box->checkBox() && box->text().contains(" to read "))
+                auto decision = ++m_permission_prompts == 3 ? QMessageBox::No : QMessageBox::Yes;
+                QTimer::singleShot(0, box, [box, decision] {
+                    if (decision == QMessageBox::Yes && box->checkBox()
+                        && box->text().contains(" to read "))
                         box->checkBox()->setChecked(true);
-                    box->button(QMessageBox::Yes)->click();
+                    box->button(decision)->click();
                 });
             }
         }
@@ -120,6 +122,7 @@ private:
     bool m_dropped { false };
     ByteString m_last_title;
     unsigned m_dialogs { 0 };
+    unsigned m_permission_prompts { 0 };
 };
 
 void begin_file_access_probe()

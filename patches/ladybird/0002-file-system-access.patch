@@ -97,6 +97,369 @@ index 8e7fb81267e..f33b19d7145 100644
  }
  
  // The version after every serializable object's interface identifier in a storage record. Changing it requires
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
+index 5f3ae2d5b92..6bd1ef32dcb 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/exports.rs
+@@ -11,9 +11,10 @@ use core::ffi::c_void;
+ 
+ use libjs_rust::api::Vm;
+ 
+-use crate::bindings::interface::{allocate, cell_into_abi};
++use crate::bindings::interface::{allocate, cell_from_abi, cell_into_abi};
++use crate::permissions_api::permission_status::PermissionStatus;
+ use crate::permissions_api::permission_store::update_statuses_of_this_agent;
+-use crate::permissions_api::permissions::Permissions;
++use crate::permissions_api::permissions::{Permissions, permission_state_from};
+ 
+ /// # Safety
+ ///
+@@ -38,3 +39,18 @@ pub unsafe extern "C" fn web_rust_permissions_api_update_statuses_of_this_agent(
+     let vm = unsafe { &*vm.cast::<Vm>() };
+     update_statuses_of_this_agent(vm, revision, store_changed)
+ }
++
++/// # Safety
++///
++/// The caller passes the live VM and a rooted file-system PermissionStatus.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn web_rust_file_system_permission_changed(
++    vm: *const c_void,
++    status: *mut c_void,
++    read: u8,
++    write: u8,
++) {
++    // SAFETY: The caller roots the status and lends the current VM for this call.
++    let (vm, status) = unsafe { (&*vm.cast::<Vm>(), cell_from_abi::<PermissionStatus>(status)) };
++    PermissionStatus::update_file_system(status, vm, permission_state_from(read), permission_state_from(write));
++}
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
+index 5dc930bab41..10626bb748d 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permission_status.rs
+@@ -12,7 +12,7 @@ use core::ffi::c_void;
+ use core::ptr::NonNull;
+ 
+ use ak::Utf16String;
+-use libjs_rust::api::{Gc, Realm, Trace, Vm};
++use libjs_rust::api::{Gc, Object, Realm, Trace, Vm};
+ 
+ use crate::bindings::environment_settings_object::relevant_settings_object;
+ use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+@@ -49,13 +49,28 @@ pub(crate) struct PermissionStatus {
+     #[gc(untraced)]
+     name: Utf16String,
+     #[gc(untraced)]
+-    permission_name: PermissionName,
+-    #[gc(untraced)]
+     state: Cell<PermissionState>,
+ 
+     // https://w3c.github.io/permissions/#dfn-query
+-    #[gc(untraced)]
+-    query: PermissionDescriptor,
++    query: PermissionQuery,
++}
++
++#[derive(Trace)]
++#[gc(crate = libjs_rust)]
++enum PermissionQuery {
++    Feature {
++        #[gc(untraced)]
++        name: PermissionName,
++        #[gc(untraced)]
++        descriptor: PermissionDescriptor,
++    },
++    FileSystem {
++        // The status can outlive the wrapper supplied to query().
++        _handle: Gc<Object>,
++        writable: bool,
++        #[gc(untraced)]
++        initialized: Cell<bool>,
++    },
+ }
+ 
+ impl Wrappable for PermissionStatus {
+@@ -83,6 +98,39 @@ impl PermissionStatus {
+         // 2. Assert: The feature identified by name is supported by the user agent.
+         let permission_name = PermissionName::from_name(&name).expect("the name is supported");
+ 
++        let status = Self::create_status(
++            vm,
++            realm,
++            name,
++            PermissionQuery::Feature {
++                name: permission_name,
++                descriptor: permission_desc,
++            },
++        );
++        register_status(vm, status);
++        status
++    }
++
++    pub(crate) fn create_for_file_system(
++        vm: &Vm,
++        realm: Gc<Realm>,
++        name: Utf16String,
++        handle: Gc<Object>,
++        writable: bool,
++    ) -> Ref<Self> {
++        Self::create_status(
++            vm,
++            realm,
++            name,
++            PermissionQuery::FileSystem {
++                _handle: handle,
++                writable,
++                initialized: Cell::new(false),
++            },
++        )
++    }
++
++    fn create_status(vm: &Vm, realm: Gc<Realm>, name: Utf16String, query: PermissionQuery) -> Ref<Self> {
+         // 3. Let status be a new instance of the permission result type identified by name:
+         // FIXME: A permission result type is a PermissionStatus or one of its subtypes.
+         // If unspecified, this defaults to PermissionStatus. No subtypes exist yet in Ladybird.
+@@ -92,15 +140,12 @@ impl PermissionStatus {
+             event_target: CppEventTarget::new(),
+             realm,
+             name,
+-            permission_name,
+             state: Cell::new(PermissionState::Prompt),
+-            query: permission_desc,
++            query,
+         });
+         status.event_target.set_owner(status);
+ 
+-        // NB: The store tells every status when a permission changes, and the global keeps a status alive while it has a
+-        //     change listener.
+-        register_status(vm, status);
++        // The global keeps the status alive while it has a change listener.
+         // SAFETY: The global object and the EventTarget are live.
+         unsafe {
+             web_html_window_or_worker_global_scope_register_permission_status(
+@@ -127,8 +172,25 @@ impl PermissionStatus {
+         Ok(self.name.clone())
+     }
+ 
+-    pub(crate) fn query(&self) -> &PermissionDescriptor {
+-        &self.query
++    pub(crate) fn feature_descriptor(&self) -> Option<&PermissionDescriptor> {
++        let PermissionQuery::Feature { descriptor, .. } = &self.query else {
++            return None;
++        };
++        Some(descriptor)
++    }
++
++    pub(crate) fn update_file_system(this: Ref<Self>, vm: &Vm, read: PermissionState, write: PermissionState) {
++        let PermissionQuery::FileSystem {
++            writable, initialized, ..
++        } = &this.query
++        else {
++            unreachable!("only file system statuses are registered on a handle");
++        };
++        let state = if *writable { write } else { read };
++        let previous = this.state.replace(state);
++        if initialized.replace(true) && state != previous {
++            Self::queue_change_event(this, vm);
++        }
+     }
+ 
+     // https://w3c.github.io/permissions/#PermissionStatus-update
+@@ -145,21 +207,32 @@ impl PermissionStatus {
+         }
+ 
+         // NB: The store tells every status of a change, and only those whose state it moved run these steps.
++        let PermissionQuery::Feature { name, descriptor } = &this.query else {
++            return;
++        };
+         let settings = relevant_settings_object(global);
+-        if permission_state(this.permission_name, &settings) == this.state.get() {
++        if permission_state(*name, &settings) == this.state.get() {
+             return;
+         }
+ 
+         // 2. Let query be status's [[query]] internal slot.
+-        let query = this.query();
+-
+         // 3. Run query's name's permission query algorithm, passing query and status.
+-        permission_query_algorithm(query, &this, &settings);
++        permission_query_algorithm(descriptor, &this, &settings);
+ 
++        Self::queue_change_event(this, vm);
++    }
++
++    fn queue_change_event(this: Ref<Self>, vm: &Vm) {
+         // 4. Queue a task on the permissions task source to fire an event named change at status.
+-        queue_a_global_task(vm, global, TaskSource::Permissions, this, |_, this| {
+-            let event = CppEvent::create(this.realm, "change", false, false, false);
+-            this.event_target.dispatch_event(&event);
+-        });
++        queue_a_global_task(
++            vm,
++            this.realm.global_object(),
++            TaskSource::Permissions,
++            this,
++            |_, this| {
++                let event = CppEvent::create(this.realm, "change", false, false, false);
++                this.event_target.dispatch_event(&event);
++            },
++        );
+     }
+ }
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
+index 172dbfc793d..5fdf5de3f0d 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
+@@ -13,22 +13,32 @@ use core::ptr::NonNull;
+ 
+ use ak::Utf16String;
+ use libjs_rust::api::{
+-    EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, Object, Throw, Trace, Value, Visitor, Vm,
++    CellRoot, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, Object, PropertyKey, Throw, Trace, Value,
++    Visitor, Vm,
+ };
+ 
+ #[cfg(web_idl_bindings)]
+ use crate::bindings::conversions::FromJs;
++use crate::bindings::conversions::{dictionary_member, to_dom_string};
+ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+ use crate::bindings::global_object::window_from_global_object;
+-use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
++use crate::bindings::interface::{Wrappable, cell_into_abi, with_temporary_execution_context, wrap};
+ use crate::bindings::promise::{
+-    TaskSource, WebIdlPromise, exception_value, queue_a_global_task, reject_promise, resolve_promise,
++    TaskSource, WebIdlPromise, create_promise, exception_value, queue_a_global_task, react_to_promise, reject_promise,
++    resolve_promise,
+ };
+ use crate::bindings::{CallContext, Exception, WebIdlResult};
+ use crate::permissions::permissions::PermissionName;
+ use crate::permissions_api::permission_status::{PermissionState, PermissionStatus};
+ 
+ unsafe extern "C" {
++    fn web_file_system_access_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
++    fn web_file_system_access_query_permission(
++        handle: *mut c_void,
++        writable: bool,
++        promise: *mut c_void,
++        status: *mut c_void,
++    );
+     fn web_permissions_api_permission_state(settings_object: *mut c_void, name: u8) -> u8;
+     fn web_permissions_api_request_permission_to_use(
+         settings_object: *mut c_void,
+@@ -65,7 +75,7 @@ pub(crate) fn permission_state(name: PermissionName, settings: &CppEnvironmentSe
+     permission_state_from(unsafe { web_permissions_api_permission_state(settings.as_ptr(), name as u8) })
+ }
+ 
+-fn permission_state_from(state: u8) -> PermissionState {
++pub(crate) fn permission_state_from(state: u8) -> PermissionState {
+     match state {
+         0 => PermissionState::Granted,
+         1 => PermissionState::Denied,
+@@ -217,6 +227,13 @@ impl Permissions {
+             }
+         };
+ 
++        if root_desc.name == "file-system" {
++            if let Err(throw) = query_file_system(cx, promise, permission_desc, root_desc.name) {
++                reject_promise(vm, promise, throw.value());
++            }
++            return Ok(());
++        }
++
+         // 4. If rootDesc["name"] is not supported, return a promise rejected with a TypeError.
+         if PermissionName::from_name(&root_desc.name).is_none() {
+             let Err(error) = vm.throw_completion::<()>(
+@@ -244,7 +261,7 @@ impl Permissions {
+             let status = PermissionStatus::create(vm, relevant_realm, typed_descriptor);
+ 
+             // 2. Let query be status's [[query]] internal slot.
+-            let query = status.query();
++            let query = status.feature_descriptor().expect("a feature has a descriptor");
+ 
+             // 3. Run query's name's permission query algorithm, passing query and status.
+             // FIXME: For now, only the base PermissionDescriptor is supported so there is only one permission query algorithm.
+@@ -272,6 +289,81 @@ impl Permissions {
+     }
+ }
+ 
++// https://wicg.github.io/file-system-access/#permissions
++fn query_file_system(
++    cx: &CallContext,
++    promise: WebIdlPromise,
++    descriptor: Gc<Object>,
++    name: Utf16String,
++) -> Result<(), Throw> {
++    let vm = cx.vm();
++    let Some(handle) = dictionary_member(vm, Some(descriptor), &PropertyKey::from_utf8("handle"))? else {
++        return vm.throw_completion(ErrorKind::TypeError, ErrorType::MissingRequiredProperty, &[&"handle"]);
++    };
++    let handle = if handle.is_object() && handle.as_object().is_platform_object() {
++        Some(CellRoot::new(handle.as_object()))
++    } else {
++        None
++    };
++    // SAFETY: The rooted platform object is live. The native conversion checks the actual implementation.
++    let native_handle = handle
++        .as_ref()
++        .and_then(|handle| NonNull::new(unsafe { web_file_system_access_from_wrapper(handle.cell().as_ptr().cast()) }));
++    let (Some(handle), Some(native_handle)) = (handle, native_handle) else {
++        return vm.throw_completion(
++            ErrorKind::TypeError,
++            ErrorType::NotAnObjectOfType,
++            &[&"FileSystemHandle"],
++        );
++    };
++    let writable = match dictionary_member(vm, Some(descriptor), &PropertyKey::from_utf8("mode"))? {
++        None => false,
++        Some(mode) => {
++            let mode = to_dom_string(vm, mode)?;
++            if mode == "readwrite" {
++                true
++            } else if mode == "read" {
++                false
++            } else {
++                return vm.throw_completion(
++                    ErrorKind::TypeError,
++                    ErrorType::InvalidEnumerationValue,
++                    &[&mode, &"FileSystemPermissionMode"],
++                );
++            }
++        }
++    };
++
++    let realm = cx.realm();
++    let status = PermissionStatus::create_for_file_system(vm, realm, name, handle.cell(), writable);
++    let status = CellRoot::new(status);
++    let result = CellRoot::new(create_promise(vm, realm));
++    // SAFETY: The handle and status are rooted. The native side roots the live result promise across IPC.
++    unsafe {
++        web_file_system_access_query_permission(
++            native_handle.as_ptr(),
++            writable,
++            result.cell().as_ptr().cast(),
++            cell_into_abi(status.cell()),
++        );
++    }
++    react_to_promise(
++        vm,
++        result.cell(),
++        (promise, status.cell()),
++        Some(|cx, (promise, status), _| {
++            let wrapper = wrap(cx, status);
++            resolve_promise(cx.vm(), promise, Value::from_object(wrapper));
++            Ok(Value::UNDEFINED)
++        }),
++        Some(|cx, (promise, _), error| {
++            reject_promise(cx.vm(), promise, error);
++            Ok(Value::UNDEFINED)
++        }),
++    );
++    Ok(())
++}
++
+ // https://w3c.github.io/permissions/#dfn-permission-query-algorithm
+ pub(crate) fn permission_query_algorithm(
+     permission_desc: &PermissionDescriptor,
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs b/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
 index ab6cf5e77de..a12c574353d 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
@@ -911,10 +1274,10 @@ index 00000000000..d08eaf47dd9
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 00000000000..5dfcd4b5e9e
+index 00000000000..beab3fb96b5
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,81 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -961,6 +1324,8 @@ index 00000000000..5dfcd4b5e9e
 +    WebIDL::ExceptionOr<void> query_permission(
 +        Bindings::FileSystemHandlePermissionDescriptor const&, GC::Ref<WebIDL::Promise>);
 +
++    void observe_permission(GC::Cell&, bool writable, GC::Ref<WebIDL::Promise>);
++
 +protected:
 +    friend class FileSystemDirectoryHandle;
 +
@@ -979,14 +1344,16 @@ index 00000000000..5dfcd4b5e9e
 +    void request_handle(JsonObject, Completion, FileSystemHandle* other = nullptr);
 +
 +private:
-+    WebIDL::ExceptionOr<void> permission_operation(StringView,
-+        Bindings::FileSystemHandlePermissionDescriptor const&, GC::Ref<WebIDL::Promise>);
++    void permission_operation(StringView, bool writable, GC::Ref<WebIDL::Promise>);
++
++    void notify_permission_observers(JsonObject const&);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
 +    GC::Weak<HTML::EnvironmentSettingsObject> m_weak_environment;
 +    String m_token;
 +    Optional<JsonArray> m_private_path;
 +    Optional<JsonObject> m_native_reference;
++    Vector<GC::Weak<GC::Cell>> m_permission_observers;
 +    Utf16String m_name;
 +    Bindings::FileSystemHandleKind m_kind;
 +};
@@ -1122,10 +1489,10 @@ index 00000000000..31e2eaea85b
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 00000000000..487e611ba9f
+index 00000000000..97e348aac69
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,482 @@
+@@ -0,0 +1,545 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -1135,10 +1502,12 @@ index 00000000000..487e611ba9f
 +#include <LibGC/Heap.h>
 +#include <LibGC/Root.h>
 +#include <LibGC/RootVector.h>
++#include <LibJS/HostClassBuilder.h>
 +#include <LibJS/Runtime/Array.h>
 +#include <LibJS/Runtime/PrimitiveString.h>
 +#include <LibWeb/Bindings/FileSystemDirectoryHandle.h>
 +#include <LibWeb/Bindings/FileSystemPickerOptions.h>
++#include <LibWeb/Bindings/PermissionStatus.h>
 +#include <LibWeb/Bindings/WrapperWorld.h>
 +#include <LibWeb/DOM/Document.h>
 +#include <LibWeb/FileAPI/File.h>
@@ -1517,28 +1886,90 @@ index 00000000000..487e611ba9f
 +    return {};
 +}
 +
++extern "C" {
++FileSystemHandle* web_file_system_access_from_wrapper(JSObject*);
++void web_file_system_access_query_permission(FileSystemHandle*, bool, WebIDL::Promise*, GC::Cell*);
++void web_rust_file_system_permission_changed(JSVM*, GC::Cell*, u8 read, u8 write);
++}
++
++FileSystemHandle* web_file_system_access_from_wrapper(JSObject* wrapper)
++{
++    auto* implementation = Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(wrapper));
++    return dynamic_cast<FileSystemHandle*>(implementation);
++}
++
++void web_file_system_access_query_permission(
++    FileSystemHandle* handle, bool writable, WebIDL::Promise* promise, GC::Cell* status)
++{
++    handle->observe_permission(*status, writable, *promise);
++}
++
++void FileSystemHandle::observe_permission(GC::Cell& status, bool writable, GC::Ref<WebIDL::Promise> promise)
++{
++    if (m_permission_observers.size() == m_permission_observers.capacity())
++        m_permission_observers.remove_all_matching([](auto const& observer) { return !observer; });
++    m_permission_observers.append(GC::Weak { status });
++    permission_operation("queryPermission"sv, writable, promise);
++}
++
++static Optional<Bindings::PermissionState> permission_state(JsonObject const& result, StringView key)
++{
++    using State = Bindings::PermissionState;
++    auto permission = result.get_string(key);
++    if (permission == "granted"sv)
++        return State::Granted;
++    if (permission == "denied"sv)
++        return State::Denied;
++    if (permission == "prompt"sv)
++        return State::Prompt;
++    return {};
++}
++
++void FileSystemHandle::notify_permission_observers(JsonObject const& result)
++{
++    if (m_permission_observers.is_empty())
++        return;
++    auto read = permission_state(result, "readPermission"sv);
++    auto write = permission_state(result, "writePermission"sv);
++    if (!read.has_value() || !write.has_value())
++        return;
++
++    // A callback may allocate. Keep the live statuses rooted while delivering
++    // the snapshot, and let unused statuses be collected between deliveries.
++    GC::RootVector<GC::Ptr<GC::Cell>> live;
++    for (auto const& observer : m_permission_observers) {
++        if (observer)
++            live.append(observer.ptr());
++    }
++    auto* vm = JS::HostABI::vm_to_abi(JS::VM::the());
++    for (auto status : live)
++        web_rust_file_system_permission_changed(vm, status.ptr(), to_underlying(*read), to_underlying(*write));
++}
++
 +WebIDL::ExceptionOr<void> FileSystemHandle::query_permission(
 +    Bindings::FileSystemHandlePermissionDescriptor const& descriptor,
 +    GC::Ref<WebIDL::Promise> promise)
 +{
-+    return permission_operation("queryPermission"sv, descriptor, promise);
++    permission_operation("queryPermission"sv, descriptor.mode == Bindings::FileSystemPermissionMode::Readwrite, promise);
++    return {};
 +}
 +
 +WebIDL::ExceptionOr<void> FileSystemHandle::request_permission(
 +    Bindings::FileSystemHandlePermissionDescriptor const& descriptor,
 +    GC::Ref<WebIDL::Promise> promise)
 +{
-+    return permission_operation("requestPermission"sv, descriptor, promise);
++    permission_operation("requestPermission"sv, descriptor.mode == Bindings::FileSystemPermissionMode::Readwrite, promise);
++    return {};
 +}
 +
-+WebIDL::ExceptionOr<void> FileSystemHandle::permission_operation(StringView operation,
-+    Bindings::FileSystemHandlePermissionDescriptor const& descriptor,
++void FileSystemHandle::permission_operation(StringView operation, bool writable,
 +    GC::Ref<WebIDL::Promise> promise)
 +{
 +    JsonObject options;
 +    options.set("operation"sv, operation);
-+    options.set("writable"sv, descriptor.mode == Bindings::FileSystemPermissionMode::Readwrite);
-+    request_handle(move(options), [promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++    options.set("writable"sv, writable);
++    request_handle(move(options), [handle = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            handle->notify_permission_observers(result);
 +            if (reject_if_failed(*promise, result))
 +                return;
 +
@@ -1552,7 +1983,6 @@ index 00000000000..487e611ba9f
 +            WebIDL::resolve_promise(*promise,
 +                JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(*permission)));
 +        });
-+    return {};
 +}
 +
 +WebIDL::ExceptionOr<void> FileSystemDirectoryHandle::remove_entry(Utf16String const& name,

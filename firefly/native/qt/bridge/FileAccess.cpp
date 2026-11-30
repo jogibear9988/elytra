@@ -95,6 +95,18 @@ namespace {
         return grants.reopen_private(document, profile_data, bucket_key, components, entry_kind);
     }
 
+    ErrorOr<JsonObject> permission_snapshot(
+        FileAccessGrants const& grants, Document document, String const& token, bool writable)
+    {
+        auto read = TRY(grants.permission(document, token, false));
+        auto write = TRY(grants.permission(document, token, true));
+        JsonObject result;
+        result.set("permission"sv, writable ? write : read);
+        result.set("readPermission"sv, read);
+        result.set("writePermission"sv, write);
+        return result;
+    }
+
     StringView file_access_error(Error const& error)
     {
         if (!error.is_errno())
@@ -345,21 +357,20 @@ namespace {
         }
 
         if (operation.is_one_of("queryPermission"sv, "requestPermission"sv)) {
-            auto result = grants.permission(
-                reply.document, *token, options.get_bool("writable"sv).value_or(false));
+            auto result = permission_snapshot(
+                grants, reply.document, *token, options.get_bool("writable"sv).value_or(false));
             if (result.is_error()) {
                 reply.fail(result.error());
                 return;
             }
 
-            if (operation == "requestPermission"sv && result.value() == "prompt"sv) {
+            if (operation == "requestPermission"sv
+                && result.value().get_string("permission"sv) == "prompt"sv) {
                 reply.fail("SecurityError"sv);
                 return;
             }
 
-            JsonObject metadata;
-            metadata.set("permission"sv, result.value());
-            reply.send(move(metadata));
+            reply.send(result.release_value());
             return;
         }
 
@@ -973,16 +984,14 @@ void Bridge::Impl::initialize_file_access()
             }
 
             auto writable = options.get_bool("writable"sv).value_or(false);
-            auto status = picker.grants().permission(reply.document, *token, writable);
+            auto status = permission_snapshot(picker.grants(), reply.document, *token, writable);
             if (status.is_error()) {
                 reply.fail(status.error());
                 return;
             }
 
-            if (status.value() != "prompt"sv) {
-                JsonObject result;
-                result.set("permission"sv, status.value());
-                reply.send(move(result));
+            if (status.value().get_string("permission"sv) != "prompt"sv) {
+                reply.send(status.release_value());
                 return;
             }
 
@@ -1029,19 +1038,25 @@ void Bridge::Impl::initialize_file_access()
                         return;
                     }
 
+                    auto result
+                        = permission_snapshot(picker->grants(), reply.document, token, writable);
+                    if (result.is_error()) {
+                        reply.fail(result.error());
+                        return;
+                    }
+
                     if (remember && origin_key.has_value()) {
                         auto persisted = picker->grants().remember_permission(reply.document, token,
                             StringView(profile_data.constData(), profile_data.size()),
                             origin_key->view(), writable);
                         if (persisted.is_error()) {
-                            reply.fail(persisted.error());
+                            result.value().set("error"sv, file_access_error(persisted.error()));
+                            reply.send(result.release_value());
                             return;
                         }
                     }
 
-                    JsonObject result;
-                    result.set("permission"sv, granted ? "granted"sv : "denied"sv);
-                    reply.send(move(result));
+                    reply.send(result.release_value());
                 });
             if (!shown)
                 reply.fail("InvalidStateError"sv);

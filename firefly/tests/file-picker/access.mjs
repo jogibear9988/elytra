@@ -11,6 +11,8 @@ try {
   const directory = await navigator.storage.getDirectory();
   const initialUsage = (await navigator.storage.estimate()).usage;
   const file = await directory.getFileHandle('worker.txt', { create: true });
+  const status = await navigator.permissions.query({ name: 'file-system', handle: file, mode: 'readwrite' });
+  check(status instanceof PermissionStatus && status.state === 'granted', 'worker reports its origin-private write grant');
   const access = await file.createSyncAccessHandle();
   check(access instanceof FileSystemSyncAccessHandle, 'sync handle type');
   let lockError;
@@ -150,6 +152,8 @@ const check = (value, message) => { if (!value) throw Error(message); };
 let selected;
 let rememberedNative;
 let selectedDirectory;
+let restoredReadStatus;
+let selectedWriteStatus;
 const operations = [
   async () => {
     const [handle] = await showOpenFilePicker({
@@ -167,10 +171,28 @@ const operations = [
     check(await handle.queryPermission() === 'granted', 'selected read permission');
     check(await handle.queryPermission({ mode: 'readwrite' }) === 'prompt', 'read grant can request write');
     selected = handle;
+    selectedWriteStatus = await navigator.permissions.query({ name: 'file-system', handle, mode: 'readwrite' });
+    check(selectedWriteStatus instanceof PermissionStatus
+      && selectedWriteStatus.name === 'file-system'
+      && selectedWriteStatus.state === 'prompt', 'Permissions API exposes the write status');
+    check((await navigator.permissions.query({ name: 'file-system', handle })).state === 'granted',
+      'Permissions API defaults to read access');
+    for (const descriptor of [
+      { name: 'file-system' },
+      { name: 'file-system', handle: Object.create(FileSystemFileHandle.prototype) },
+      { name: 'file-system', handle, mode: 'write' },
+    ]) {
+      let refused = false;
+      try { await navigator.permissions.query(descriptor); }
+      catch (error) { refused = error.name === 'TypeError'; }
+      check(refused, 'Permissions API validates file-system descriptors');
+    }
     rememberedNative = structuredClone(selected);
     check(rememberedNative instanceof FileSystemFileHandle, 'native clone file prototype');
     check(await rememberedNative.isSameEntry(selected), 'native clone identity');
     check(await rememberedNative.queryPermission() === 'prompt', 'native clone needs read permission');
+    restoredReadStatus = await navigator.permissions.query({ name: 'file-system', handle: rememberedNative });
+    check(restoredReadStatus.state === 'prompt', 'Permissions API preserves the native clone permission boundary');
     let deniedClone = false;
     try { await rememberedNative.getFile(); }
     catch (error) { deniedClone = error.name === 'NotAllowedError'; }
@@ -178,8 +200,12 @@ const operations = [
     await persistHandle(rememberedNative, 'native');
   },
   async () => {
+    const changed = new Promise((resolve) => {
+      restoredReadStatus.onchange = () => resolve(restoredReadStatus.state);
+    });
     const permission = await rememberedNative.requestPermission();
-    check(permission === 'granted', 'restored native read permission');
+    check(permission === 'granted' && await changed === 'granted', 'Permissions API observes the native read decision');
+    check(selectedWriteStatus.state === 'prompt', 'read approval leaves the separate write status pending');
     check(await (await rememberedNative.getFile()).text() === 'original', 'restored read sees selected file');
     check(await rememberedNative.queryPermission({ mode: 'readwrite' }) === 'prompt', 'read approval does not grant write');
     const recipient = new Worker('/native-handle-worker.js', { type: 'module' });
@@ -280,8 +306,11 @@ const operations = [
     await afterError.close();
   },
   async () => {
+    const changed = new Promise((resolve) => {
+      selectedWriteStatus.addEventListener('change', () => resolve(selectedWriteStatus.state), { once: true });
+    });
     const permission = await selected.requestPermission({ mode: 'readwrite' });
-    check(permission === 'granted', 'permission prompt granted');
+    check(permission === 'granted' && await changed === 'granted', 'Permissions API observes the native write decision');
     const stream = await selected.createWritable();
     await stream.write('modified with permission');
     await stream.close();
@@ -291,10 +320,26 @@ const operations = [
     try { await showOpenFilePicker(); } catch (error) { cancelled = error.name === 'AbortError'; }
     check(cancelled, 'cancel rejects');
   },
+  async () => {
+    const status = await navigator.permissions.query({
+      name: 'file-system', handle: rememberedNative, mode: 'readwrite',
+    });
+    check(status.state === 'prompt', 'restored read grant still needs write approval');
+    const changed = new Promise((resolve) => {
+      status.addEventListener('change', () => resolve(status.state), { once: true });
+    });
+    const decision = await rememberedNative.requestPermission({ mode: 'readwrite' });
+    check(decision === 'denied' && await changed === 'denied', 'Permissions API observes denied write access');
+    check((await navigator.permissions.query({ name: 'file-system', handle: rememberedNative })).state === 'granted',
+      'denied write access leaves the approved read status granted');
+  },
 ];
 let step = 0;
 try {
   check(isSecureContext, 'secure fixture origin');
+  const geolocation = await navigator.permissions.query({ name: 'geolocation' });
+  check(geolocation instanceof PermissionStatus && geolocation.name === 'geolocation',
+    'existing origin permissions still return a PermissionStatus');
   const initialUsage = (await navigator.storage.estimate()).usage;
   const privateRoot = await navigator.storage.getDirectory();
   check(privateRoot instanceof FileSystemDirectoryHandle && privateRoot.name === '', 'origin-private root');
@@ -621,7 +666,9 @@ try {
   await expectStorageTitle(`http://127.0.0.1:${server.address().port}/reload`, 'PASS_RELOAD');
   await expectStorageTitle(`${origin}/`, 'PASS_ISOLATED');
   await new Promise((resolve) => otherOrigin.close(resolve));
-  console.log('PASS File System Access WebIDL, native picker IPC, streams and on-disk commit');
+  console.log(
+    'PASS File System Access WebIDL, permission changes, native picker IPC and on-disk commit'
+  );
   window.destroy();
   await new Promise((resolve) => server.close(resolve));
   app.quit();

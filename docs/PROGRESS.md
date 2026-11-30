@@ -17869,6 +17869,24 @@ and refusal of a replaced directory. Native Windows and Linux runtime
 verification are pending. Private browsing and service-worker startup
 remain unavailable in this integration.
 
+## Expose file-system grants through the Permissions API
+
+The second Ladybird patch supports
+`navigator.permissions.query({ name: 'file-system', handle, mode })`.
+It validates the native handle and reads the browser's existing grant for
+that handle. The resulting `PermissionStatus` receives `change` events
+after a read or write decision. The broker reports both modes together
+so a read decision preserves the independent write state. File-system
+statuses are weakly observed by their handles and use the existing
+Permissions task source.
+
+Rust type checking, Apple Clang checks, the Release LibWeb bindings
+compilation, and the documentation site check passed. Full application
+link and hidden browser acceptance are pending. The fixture covers
+descriptor rejection, read and write decisions, denial, worker storage,
+and an existing non-filesystem permission. Private browsing,
+service-worker startup, and native Linux and Windows acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
