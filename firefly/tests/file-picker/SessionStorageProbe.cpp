@@ -112,10 +112,21 @@ int main(int argc, char** argv)
     }
 
     storage.sweep();
-    require(!QFileInfo::exists(QString::fromUtf8(first_profile))
-            && QDir(QString::fromUtf8(*storage.existing_profile(*next_session->storage_jar)))
-                .exists(),
+    auto live_profile = storage.existing_profile(*next_session->storage_jar);
+    require(!QFileInfo::exists(QString::fromUtf8(first_profile)) && live_profile.has_value()
+            && QDir(QString::fromUtf8(*live_profile)).exists(),
         "retirement deletes the closed session and preserves other sessions");
-    std::puts("PASS private session OPFS, isolated native references, usage and retirement");
+
+    {
+        Grants grants;
+        auto root = MUST(grants.admit_private(page, view(*live_profile), origin));
+        MUST(grants.child(page, root.token, "retained.txt"sv, Grants::Kind::File, true));
+    }
+
+    storage.clear();
+    require(!storage.existing_profile(*next_session->storage_jar).has_value()
+            && !QFileInfo::exists(QString::fromUtf8(*live_profile)),
+        "browser shutdown removes temporary profiles even while sessions are retained");
+    std::puts("PASS private session OPFS, isolated native references, usage and cleanup");
     return 0;
 }

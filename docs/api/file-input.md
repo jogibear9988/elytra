@@ -279,8 +279,11 @@ directory's identity when reopening it. Restored handles prompt for access
 unless the user explicitly remembered a read or readwrite decision.
 
 The Windows renderer workflow includes native tests for the picker, staged
-writes, directory operations, private storage, and restored grants. Full
-Windows desktop acceptance remains open.
+writes, directory operations, private storage, and restored grants. A headless
+test also checks that WebView sessions isolate private files and remembered
+grants and remove temporary profiles on shutdown. The Windows results are
+pending. The JavaScript picker fixture runs in the macOS and Linux renderer
+gates.
 
 ### Remaining compatibility
 

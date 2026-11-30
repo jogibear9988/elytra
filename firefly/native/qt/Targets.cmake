@@ -183,6 +183,23 @@ add_custom_target(
     COMMAND "$<TARGET_FILE:firefly-file-picker-probe>"
     DEPENDS firefly-file-picker-probe
     VERBATIM)
+add_executable(
+    firefly-file-access-session-probe
+    "${FIREFLY_SOURCE_DIR}/firefly/tests/file-picker/SessionStorageProbe.cpp"
+    "${FIREFLY_SOURCE_DIR}/firefly/native/qt/bridge/SessionFileStorage.cpp")
+target_include_directories(firefly-file-access-session-probe
+                           PRIVATE "${FIREFLY_SOURCE_DIR}/firefly")
+target_link_libraries(firefly-file-access-session-probe PRIVATE firefly-file-picker LibWebView)
+if(WIN32)
+    ladybird_windows_bin(firefly-file-access-session-probe CONSOLE)
+    add_dependencies(firefly-file-access-session-probe ladybird)
+endif()
+add_custom_target(
+    check-firefly-file-access-sessions
+    COMMAND "$<TARGET_FILE:firefly-file-access-session-probe>"
+    DEPENDS firefly-file-access-session-probe
+    VERBATIM)
+
 add_executable(firefly-file-input-probe
                "${FIREFLY_SOURCE_DIR}/firefly/tests/file-picker/ViewProbe.cpp")
 target_include_directories(firefly-file-input-probe PRIVATE "${FIREFLY_SOURCE_DIR}/firefly")

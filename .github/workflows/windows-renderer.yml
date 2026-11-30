@@ -169,6 +169,11 @@ jobs:
         run: |
           cmake --build build/windows-renderer --target check-firefly-file-picker --parallel 3 2>&1 | Tee-Object build/windows-renderer-file-picker.log
           if ($LASTEXITCODE) { throw 'Native file picker grant acceptance failed' }
+      - name: Headless native file storage and remembered grants stay in their browsing session
+        shell: pwsh
+        run: |
+          cmake --build build/windows-renderer --target check-firefly-file-access-sessions --parallel 3 2>&1 | Tee-Object build/windows-renderer-file-access-sessions.log
+          if ($LASTEXITCODE) { throw 'Native file storage session isolation failed' }
       - name: Native provider compilation and read-only Windows data
         shell: pwsh
         run: |

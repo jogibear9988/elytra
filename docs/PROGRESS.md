@@ -17976,6 +17976,22 @@ The native Windows regression is in the hosted picker probe. Native Linux
 and Windows runtime acceptance remain open. The named partition CMake target
 now matches the pinned formatter, following a failed hosted style check.
 
+## Exercise private file storage in the native Windows renderer gate
+
+The session storage probe now builds in the standalone Qt renderer graph
+and runs after the native grants probe in the Windows workflow. It uses
+real WebView sessions and the platform grant broker to check isolation of
+origin-private files, usage reporting, remembered picker permissions, and
+cleanup. The shutdown case verifies that explicit cleanup removes a
+nonempty temporary profile while its browsing session is still retained.
+
+The headless macOS ARM64 Release probe passed without opening a window.
+Local source style and the pristine upstream check passed, and the previous
+revision's hosted style and website jobs are green. The new Windows gate
+covers the native storage backend. The end-to-end JavaScript picker gate
+remains limited to the macOS and Linux desktop builds. Fresh Windows and
+Linux runtime results are pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
