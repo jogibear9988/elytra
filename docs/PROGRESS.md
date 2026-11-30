@@ -19641,6 +19641,22 @@ semantics. The browser regression checks bounded chunks and
 retained bytes after removal of the source file. Native runtime
 execution of that regression remains pending.
 
+## Materialize file-backed Blobs in one file-reading task
+
+For mapped snapshots, `arrayBuffer()` and `bytes()` allocate one
+writable buffer per call. `text()` decodes the mapped bytes directly.
+The file-reading task owns the mapping until materialization
+finishes, then releases it. Ordinary Blobs retain the existing
+stream-backed implementation.
+
+The affected C++ source passed syntax checking and the LibWeb Rust
+crate passed a Release check with generated WebIDL bindings. Strict
+ordered patch application and the embedded browser fixture syntax
+passed on Ladybird `676a261e5`. The Node reference confirms that
+mutating either returned buffer leaves the other result and the
+source Blob intact. The linked renderer still needs to run the new
+materialization assertions.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

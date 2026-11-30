@@ -535,6 +535,18 @@ async function checkSelectedDirectory(directoryHandle, privateRoot) {
     check(await original.slice(0, 'original prefix'.length).text() === 'original prefix'
       && await original.slice(-3).text() === 'end',
       'large file stays readable after the source is replaced and removed');
+    {
+      const fromBuffer = new Uint8Array(await original.arrayBuffer());
+      const fromBytes = await original.bytes();
+      check(fromBuffer.byteLength === originalSize && fromBytes.byteLength === originalSize
+        && new TextDecoder().decode(fromBytes.subarray(-3)) === 'end',
+        'both materializers return the full file-backed snapshot');
+      fromBuffer[0] = 0;
+      check(fromBytes[0] !== 0, 'each result owns an independent writable buffer');
+      fromBytes[originalSize - 1] = 0;
+      check(await original.slice(-3).text() === 'end',
+        'modifying materialized bytes leaves the mapped file unchanged');
+    }
     const view = original.slice(0, original.size - 1);
     check(view.size === original.size - 1, 'a slice keeps the requested range');
     const reader = view.stream().getReader();

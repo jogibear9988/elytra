@@ -362,9 +362,10 @@ replaced or deleted. `slice()` shares the snapshot's backing and
 from a single file-backed part shares that backing and uses the new
 constructor's metadata. Passing the `File` to
 `FileSystemWritableFileStream.write()` also sends at most 256 KiB at a
-time. Calls such as `arrayBuffer()` allocate memory for the requested
-bytes. Native provider and binding checks have passed. Full browser
-acceptance is pending.
+time. The candidate's `arrayBuffer()` and `bytes()` allocate one
+independent writable buffer for a file-backed snapshot. `text()`
+decodes the mapped bytes directly. Native provider and binding
+checks have passed. Full browser acceptance is pending.
 
 `await handle.move(newName)` renames an entry. Use
 `await handle.move(directory)` to keep its name, or

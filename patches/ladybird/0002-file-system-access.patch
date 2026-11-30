@@ -1,16 +1,22 @@
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
-index 8021356067f2745a61f78edaca03e76a7f8ada42..cfa92e7f578a751127c765de5bfaacd2c96e180e 100644
+index 8021356067f2745a61f78edaca03e76a7f8ada42..d534a2d6aef393248037cf940e16a94f7c7c7833 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
-@@ -26,6 +26,8 @@ use crate::streams::readable_stream::ReadableStream;
+@@ -26,9 +26,11 @@ use crate::streams::readable_stream::ReadableStream;
  unsafe extern "C" {
      fn web_blob_bytes_destroy(owner: *mut c_void);
      fn web_blob_get_stream(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+-    fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+-    fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+-    fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
 +    fn web_blob_get_mapped_stream(realm: *mut c_void, owner: *const c_void) -> *mut c_void;
 +    fn web_blob_slice_mapped_bytes(owner: *const c_void, offset: usize, count: usize, result: *mut ForeignBytesAbi) -> bool;
-     fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-     fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-     fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
++    fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>, owner: *const c_void) -> *mut c_void;
++    fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>, owner: *const c_void) -> *mut c_void;
++    fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>, owner: *const c_void) -> *mut c_void;
+ }
+ 
+ /// The enumeration EndingType of FileAPI/Blob.idl.
 @@ -243,7 +245,7 @@ fn convert_line_endings_to_native(s: &str) -> String {
  }
  
@@ -78,7 +84,7 @@ index 8021356067f2745a61f78edaca03e76a7f8ada42..cfa92e7f578a751127c765de5bfaacd2
          Blob::new(
              bytes[relative_start..relative_start + span].to_vec(),
              relative_content_type,
-@@ -472,9 +485,16 @@ impl Blob {
+@@ -472,31 +485,40 @@ impl Blob {
  
      // https://w3c.github.io/FileAPI/#dom-blob-stream
      pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
@@ -96,6 +102,46 @@ index 8021356067f2745a61f78edaca03e76a7f8ada42..cfa92e7f578a751127c765de5bfaacd2
 +            };
              Ok(cell_from_abi(stream))
          }
+     }
+ 
+     // https://w3c.github.io/FileAPI/#dom-blob-text
+     pub(crate) fn text(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
++        // SAFETY: The realm and byte owner are live. LibWeb copies the bytes or retains their mapping.
+         Ok(unsafe {
+             promise_from_abi(web_blob_text(
+                 cx.realm().as_ptr().cast(),
+                 ak::Span::new(&self.raw_bytes()),
++                self.foreign_bytes_owner(),
+             ))
+         })
+     }
+ 
+     // https://w3c.github.io/FileAPI/#dom-blob-arraybuffer
+     pub(crate) fn array_buffer(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
++        // SAFETY: The realm and byte owner are live. LibWeb copies the bytes or retains their mapping.
+         Ok(unsafe {
+             promise_from_abi(web_blob_array_buffer(
+                 cx.realm().as_ptr().cast(),
+                 ak::Span::new(&self.raw_bytes()),
++                self.foreign_bytes_owner(),
+             ))
+         })
+     }
+@@ -524,11 +546,12 @@ impl Blob {
+ 
+     // https://w3c.github.io/FileAPI/#dom-blob-bytes
+     pub(crate) fn bytes(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
++        // SAFETY: The realm and byte owner are live. LibWeb copies the bytes or retains their mapping.
+         Ok(unsafe {
+             promise_from_abi(web_blob_bytes(
+                 cx.realm().as_ptr().cast(),
+                 ak::Span::new(&self.raw_bytes()),
++                self.foreign_bytes_owner(),
+             ))
+         })
      }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/exports.rs
 index 5b0e00d5c0ecea9884ec6f4ed3c0104cad322e0e..a1aa3b5db5c335b4142983878d6771d734fb1e7a 100644
@@ -3042,7 +3088,7 @@ index 1de8b6320d53f41b69058a51019066362fe4306f..15ad8dc8ce2b6de99724f7cb3edd93a6
      Gamepad/EventNames.cpp
      Gamepad/GamepadRegistry.cpp
 diff --git a/Libraries/LibWeb/FileAPI/Blob.cpp b/Libraries/LibWeb/FileAPI/Blob.cpp
-index 21de963c63d020a67b8993d66b0a3869c2573764..2eeebd1949333762fb4ecf4671cdf80b379f6c1f 100644
+index 21de963c63d020a67b8993d66b0a3869c2573764..6c0ff07c980afee759dd44effc40d23c2857adb3 100644
 --- a/Libraries/LibWeb/FileAPI/Blob.cpp
 +++ b/Libraries/LibWeb/FileAPI/Blob.cpp
 @@ -18,6 +18,7 @@
@@ -3061,15 +3107,21 @@ index 21de963c63d020a67b8993d66b0a3869c2573764..2eeebd1949333762fb4ecf4671cdf80b
  u8 const* web_blob_byte_sequence(void* blob, size_t* out_length);
  BlobBytes* web_blob_foreign_bytes_owner(void* blob);
  void web_blob_set_foreign_bytes(void* blob, BlobBytesABI bytes);
-@@ -62,6 +64,8 @@ bool web_blob_is_file(void* blob);
+@@ -62,9 +64,11 @@ bool web_blob_is_file(void* blob);
  // Called by Bindings/Rust/src/file_api/blob.rs.
  void web_blob_bytes_destroy(BlobBytes*);
  void* web_blob_get_stream(void* realm, ReadonlyBytes);
+-WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes);
+-WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes);
+-WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes);
 +void* web_blob_get_mapped_stream(void* realm, BlobBytes const*);
 +bool web_blob_slice_mapped_bytes(BlobBytes const*, size_t offset, size_t count, BlobBytesABI*);
- WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes);
- WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes);
- WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes);
++WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes, BlobBytes const*);
++WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes, BlobBytes const*);
++WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes, BlobBytes const*);
+ }
+ 
+ GC::Ref<Blob> Blob::create(ByteBuffer bytes, Utf16String type)
 @@ -77,6 +81,13 @@ GC::Ref<Blob> Blob::create(Core::AnonymousBuffer bytes, Utf16String type)
      return GC::Ref { *static_cast<Blob*>(web_blob_create(JS::HostABI::vm_to_abi(JS::VM::the()), hand_over(move(bytes)), move(type).into_raw())) };
  }
@@ -3163,6 +3215,99 @@ index 21de963c63d020a67b8993d66b0a3869c2573764..2eeebd1949333762fb4ecf4671cdf80b
      return FileAPI::get_stream(realm, raw_bytes());
  }
  
+@@ -199,10 +280,65 @@ void* web_blob_get_stream(void* realm, ReadonlyBytes blob_bytes)
+     return get_stream(*static_cast<JS::Realm*>(realm), blob_bytes).ptr();
+ }
+ 
++struct MappedBlobBacking {
++    GC_HOLDS_NO_CELL_EDGES;
++
++    Core::ImmutableBytes bytes;
++};
++
++enum class MappedBlobResult {
++    Text,
++    ArrayBuffer,
++    Bytes,
++};
++
++static WebIDL::ExceptionOr<JS::Value> materialize_mapped_blob(
++    JS::Realm& realm, Core::ImmutableBytes const& mapped, MappedBlobResult result)
++{
++    auto& vm = realm.vm();
++    if (result == MappedBlobResult::Text) {
++        auto decoded = TRY_OR_THROW_OOM(vm, TextCodec::utf8_decode_to_utf16(mapped.bytes()));
++        return JS::PrimitiveString::create(vm, move(decoded));
++    }
++
++    auto copied = TRY_OR_THROW_OOM(vm, mapped.copy_to_byte_buffer());
++    auto buffer = JS::ArrayBuffer::create(realm, move(copied));
++    if (result == MappedBlobResult::Bytes)
++        return JS::Uint8Array::create(realm, mapped.size(), buffer);
++    return buffer;
++}
++
++static GC::Ptr<WebIDL::Promise> read_mapped_blob(
++    JS::Realm& realm, BlobBytes const* owner, MappedBlobResult result)
++{
++    if (!owner)
++        return nullptr;
++    auto const* mapped = owner->bytes.get_pointer<Core::ImmutableBytes>();
++    if (!mapped || !mapped->is_file_backed())
++        return nullptr;
++
++    // Keep the mapping alive until the same file-reading task source used by ordinary Blobs runs.
++    auto promise = WebIDL::create_promise(realm);
++    HTML::queue_global_task(HTML::Task::Source::FileReading, realm.global_object(),
++        GC::create_function(realm.heap(), GC::captures(GC::Ref { realm }, promise, MappedBlobBacking { *mapped }, result),
++            [](auto& realm, auto& promise, auto& backing, auto result) {
++                HTML::TemporaryExecutionContext context(*realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
++                auto value = materialize_mapped_blob(*realm, backing.bytes, result);
++                backing.bytes = {};
++                if (value.is_exception())
++                    WebIDL::reject_promise_with_exception(*promise, value.release_error());
++                else
++                    WebIDL::resolve_promise(*promise, value.release_value());
++            }));
++    return promise;
++}
++
+ // https://w3c.github.io/FileAPI/#dom-blob-text
+-WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes blob_bytes)
++WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes blob_bytes, BlobBytes const* owner)
+ {
+     auto& js_realm = *static_cast<JS::Realm*>(realm);
++    if (auto promise = read_mapped_blob(js_realm, owner, MappedBlobResult::Text))
++        return promise.ptr();
+ 
+     auto promise = read_all_blob_bytes(js_realm, blob_bytes);
+     promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
+@@ -218,9 +354,11 @@ WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes blob_bytes)
+ }
+ 
+ // https://w3c.github.io/FileAPI/#dom-blob-arraybuffer
+-WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes blob_bytes)
++WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes blob_bytes, BlobBytes const* owner)
+ {
+     auto& js_realm = *static_cast<JS::Realm*>(realm);
++    if (auto promise = read_mapped_blob(js_realm, owner, MappedBlobResult::ArrayBuffer))
++        return promise.ptr();
+ 
+     auto promise = read_all_blob_bytes(js_realm, blob_bytes);
+     promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
+@@ -234,9 +372,11 @@ WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes blob_bytes)
+ }
+ 
+ // https://w3c.github.io/FileAPI/#dom-blob-bytes
+-WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes blob_bytes)
++WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes blob_bytes, BlobBytes const* owner)
+ {
+     auto& js_realm = *static_cast<JS::Realm*>(realm);
++    if (auto promise = read_mapped_blob(js_realm, owner, MappedBlobResult::Bytes))
++        return promise.ptr();
+ 
+     auto promise = read_all_blob_bytes(js_realm, blob_bytes);
+     promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
 diff --git a/Libraries/LibWeb/FileAPI/File.h b/Libraries/LibWeb/FileAPI/File.h
 index 551dfa5b993c0b3456d45202768fb0979f9fe6f8..1ed019fae293c2f10c2ad3541e9298e11aa021d7 100644
 --- a/Libraries/LibWeb/FileAPI/File.h
