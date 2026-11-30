@@ -123,8 +123,8 @@ saveButton.addEventListener('click', async () => {
 | `showDirectoryPicker()` | Read access by default. Pass `{ mode: 'readwrite' }` to select a folder for editing. |
 | `FileSystemDirectoryHandle` | Async iteration with `entries()`, `keys()`, `values()`, and `for await…of`. Use `getFileHandle()` and `getDirectoryHandle()` with `{ create: true }` on writable folders. `removeEntry()` supports recursive removal. `resolve()` returns an array of relative components or `null`. |
 | `FileSystemHandle` | Use `isSameEntry()` to compare native entries. `queryPermission()` reports the current state. `requestPermission()` can prompt for read or readwrite access after a user gesture. |
-| `FileSystemFileHandle.getFile()` | A snapshot of up to 16 MiB with the file’s modification time and media type when recognized. A concurrent change can reject the snapshot. |
-| `FileSystemFileHandle.createWritable()` | Writable handles support `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. `keepExistingData` copies up to 16 MiB. One writer can be open per handle. |
+| `FileSystemFileHandle.getFile()` | A snapshot with the file’s modification time and media type when recognized. Native file snapshots are limited to 16 MiB. Origin-private snapshots can use the full origin quota. A concurrent change can reject the snapshot. |
+| `FileSystemFileHandle.createWritable()` | Writable handles support `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. `keepExistingData` copies up to 16 MiB for native files. For origin-private files, the original and the staged copy both count against the quota. One writer can be open per handle. |
 
 For a file opened read-only, call `createWritable()` from a user gesture
 to prompt for write permission. The promise rejects with `NotAllowedError`

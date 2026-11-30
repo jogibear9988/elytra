@@ -38,12 +38,12 @@ Elytra-source-patch-blob: ffb19d80e07e3f9f1bcf846623fd5c1d39c6eb35
  .../FileSystemDirectoryHandleAsyncIterator.h  |  40 ++
  .../FileSystemAccess/FileSystemFileHandle.h   |  27 +
  .../FileSystemAccess/FileSystemFileHandle.idl |  14 +
- .../FileSystemAccess/FileSystemHandle.h       |  81 +++
+ .../FileSystemAccess/FileSystemHandle.h       |  83 +++
  .../FileSystemAccess/FileSystemHandle.idl     |  15 +
  .../FileSystemPickerOptions.idl               |  26 +
  .../FileSystemSyncAccessHandle.h              |  50 ++
  .../FileSystemSyncAccessHandle.idl            |  13 +
- Libraries/LibWeb/FileSystemAccess/Handles.cpp | 545 ++++++++++++++++++
+ Libraries/LibWeb/FileSystemAccess/Handles.cpp | 552 ++++++++++++++++++
  Libraries/LibWeb/FileSystemAccess/Pickers.cpp | 233 ++++++++
  .../LibWeb/FileSystemAccess/Provider.cpp      |  96 +++
  Libraries/LibWeb/FileSystemAccess/Provider.h  |  33 ++
@@ -78,7 +78,7 @@ Elytra-source-patch-blob: ffb19d80e07e3f9f1bcf846623fd5c1d39c6eb35
  Services/WebContent/WebWorkerClient.ipc       |   3 +
  Services/WebContent/Worker/PageHost.cpp       |  10 +
  Services/WebContent/Worker/PageHost.h         |   1 +
- 63 files changed, 2817 insertions(+), 124 deletions(-)
+ 63 files changed, 2831 insertions(+), 124 deletions(-)
  create mode 100644 Libraries/LibWeb/Bindings/Rust/src/streams/file_system_writable_file_stream.rs
  create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.h
  create mode 100644 Libraries/LibWeb/FileSystemAccess/FileSystemDirectoryHandle.idl
@@ -1570,10 +1570,10 @@ index 0000000000000000000000000000000000000000..d08eaf47dd9411324cb4be651662daff
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 000000000..de74b5d5b
+index 000000000..be12698dd
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,83 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -1634,6 +1634,8 @@ index 000000000..de74b5d5b
 +    {
 +        return *m_environment;
 +    }
++
++    bool is_origin_private() const { return m_private_path.has_value(); }
 +
 +    using TokenCallback = Function<void(ErrorOr<String>, JsonObject)>;
 +    void with_native_token(TokenCallback);
@@ -1785,10 +1787,10 @@ index 0000000000000000000000000000000000000000..31e2eaea85b22f42b6b54ec80795e33d
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 000000000..b19b6ae0b
+index 000000000..fdc041d68
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,552 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2054,13 +2056,13 @@ index 000000000..b19b6ae0b
 +    Optional<String> revision;
 +    Utf16String type;
 +    i64 last_modified { 0 };
++    size_t maximum_size;
 +};
 +
 +static void read_file(GC::Root<FileSystemFileHandle> handle, HTML::EnvironmentSettingsObject& environment, String token,
 +    GC::Root<WebIDL::Promise> promise, FileSnapshot snapshot)
 +{
 +    constexpr size_t chunk_size = 256 * 1024;
-+    constexpr size_t maximum_file_size = 16 * 1024 * 1024;
 +    JsonObject options;
 +    options.set("operation"sv, "read"sv);
 +    options.set("token"sv, token);
@@ -2087,7 +2089,7 @@ index 000000000..b19b6ae0b
 +            }
 +
 +            if (bytes.size() > chunk_size
-+                || snapshot.contents.size() + bytes.size() > maximum_file_size
++                || snapshot.contents.size() + bytes.size() > snapshot.maximum_size
 +                || snapshot.contents.try_append(bytes.bytes()).is_error()) {
 +                reject(*promise, "QuotaExceededError"sv);
 +                return;
@@ -2114,7 +2116,12 @@ index 000000000..b19b6ae0b
 +            (void)reject_if_failed(*promise, error);
 +            return;
 +        }
-+        read_file(self, self->environment(), token.release_value(), promise, {});
++        // Origin-private files are already bounded by the browser's 64 MiB quota.
++        constexpr size_t maximum_private_snapshot = 64 * 1024 * 1024;
++        constexpr size_t maximum_native_snapshot = 16 * 1024 * 1024;
++        FileSnapshot snapshot {};
++        snapshot.maximum_size = self->is_origin_private() ? maximum_private_snapshot : maximum_native_snapshot;
++        read_file(self, self->environment(), token.release_value(), promise, move(snapshot));
 +    });
 +    return {};
 +}

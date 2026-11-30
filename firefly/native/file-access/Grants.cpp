@@ -456,7 +456,8 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(EBUSY);
     }
 
-    constexpr u64 max_initial_copy = 16 * 1024 * 1024;
+    // Public files can be much larger than the private quota. Bound their copy on the IPC thread.
+    constexpr u64 max_native_initial_copy = 16 * 1024 * 1024;
     auto writer_token = new_token();
     auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
 #ifdef AK_OS_WINDOWS
@@ -487,7 +488,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
 
     if (keep_existing_data) {
         auto size = TRY(WindowsFileAccess::size(*original));
-        if (size > max_initial_copy)
+        if (!entry->private_bucket && size > max_native_initial_copy)
             return Error::from_errno(E2BIG);
         if (entry->private_bucket)
             TRY(entry->private_bucket->check_growth(size));
@@ -541,12 +542,11 @@ ErrorOr<String> FileAccessGrants::begin_write(
     ArmedScopeGuard close_on_error = [&] { (void)Core::System::close(fd); };
     auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
     close_on_error.disarm();
-    // Bound initial copying on the browser IPC thread.
     if (keep_existing_data) {
         auto descriptor = original->fd();
         auto metadata = TRY(Core::System::fstat(descriptor));
         auto size = static_cast<u64>(metadata.st_size);
-        if (size > max_initial_copy)
+        if (!entry->private_bucket && size > max_native_initial_copy)
             return Error::from_errno(E2BIG);
         if (entry->private_bucket)
             TRY(entry->private_bucket->check_growth(size));
