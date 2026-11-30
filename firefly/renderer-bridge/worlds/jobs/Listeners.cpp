@@ -6,8 +6,8 @@
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/DOMEventListener.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/IDLEventListener.h>
-#include <LibWeb/HTML/BeforeUnloadEvent.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -154,7 +154,7 @@ JS::Completion WorldJobGuard::State::invoke_handler(
             auto completion = delegate();
             // A foreign callback stored in an owned handler map also needs
             // beforeunload conversion inside its principal frame.
-            if (auto before = Web::HTML::before_unload_event_return_value(event);
+            if (auto before = Callbacks::before_unload_return_value(event);
                 !completion.is_error() && event.type() == Web::HTML::EventNames::beforeunload
                 && before.has_value()) {
                 auto value = completion.value();
@@ -185,7 +185,7 @@ JS::Completion WorldJobGuard::State::invoke_handler(
             auto value = completion.release_value();
             // No source object may escape for conversion after the owner
             // frame ends. Ordinary/error handlers consume strict booleans.
-            if (auto before = Web::HTML::before_unload_event_return_value(event);
+            if (auto before = Callbacks::before_unload_return_value(event);
                 event.type() == Web::HTML::EventNames::beforeunload && before.has_value()) {
                 if (value.is_nullish())
                     return JS::js_undefined();

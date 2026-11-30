@@ -134,6 +134,8 @@ WEB_API void listener_signal(Web::DOM::EventTarget&, Web::DOM::DOMEventListener&
 
 WEB_API void remove_listener(Web::DOM::EventTarget&, Web::DOM::DOMEventListener&);
 
+WEB_API Optional<Utf16String> before_unload_return_value(Web::DOM::Event const&);
+
 WEB_API bool has_listener(Web::DOM::EventTarget&, Web::DOM::DOMEventListener&);
 
 WEB_API void remove_signal_algorithm(Web::DOM::AbortSignal&, u64);

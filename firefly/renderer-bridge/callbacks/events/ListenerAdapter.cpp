@@ -10,6 +10,7 @@
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/BindingsGlue.h>
+#include <LibWeb/HTML/BeforeUnloadEvent.h>
 #include <LibWeb/WebSockets/WebSocket.h>
 #include <LibWeb/XHR/XMLHttpRequest.h>
 
@@ -30,6 +31,11 @@ void firefly_original_report_exception_for_callback(WebIDL::CallbackType&, JS::V
 #undef add_abort_algorithm
 
 namespace Firefly::Callbacks {
+Optional<Utf16String> before_unload_return_value(Web::DOM::Event const& event)
+{
+    return Web::HTML::before_unload_event_return_value(event);
+}
+
 void report_exception_original(Web::WebIDL::CallbackType& callback, JS::Value exception)
 {
     Web::Bindings::firefly_original_report_exception_for_callback(callback, exception);

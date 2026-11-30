@@ -18932,6 +18932,14 @@ relocation checks, and the Linux layout tests passed for both data
 modes. Native desktop packaging and non-macOS runtime acceptance
 remain pending.
 
+## Link the beforeunload check through LibWeb
+
+The isolated callback code now reads the beforeunload return value
+through an owned LibWeb bridge. The upstream Rust-backed event
+remains responsible for the value, and the existing callback
+cancellation decisions are preserved. The native renderer helper
+linked on macOS ARM64 after this change.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
