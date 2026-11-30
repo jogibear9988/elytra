@@ -18940,6 +18940,14 @@ remains responsible for the value, and the existing callback
 cancellation decisions are preserved. The native renderer helper
 linked on macOS ARM64 after this change.
 
+## Retire the Fetch response fixture by controller token
+
+The retained-header probe uses the current request gate's
+controller-token teardown after observing the terminal response.
+The probe still checks that no submitted admission was cancelled
+and each logical request finished once. Its source compiled in the
+candidate Release graph. Execution awaits the linked probe.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

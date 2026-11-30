@@ -308,9 +308,9 @@ ErrorOr<void> retained_headers(JS::Realm& realm, Web::DOM::Document& document)
             TRY(check(fetch.send(Kind::Complete, 0).is_error() && fetch.state->completions == 1
                     && !fetch.state->cancellations,
                 "Duplicate EOF changed terminal callback accounting"sv));
-            // This direct adapter fixture does not run Fetch's full end-of-body
-            // handover; explicitly retire its logical identity after validation.
-            Gate::finish(*fetch.params);
+            // Retire the fixture's controller after its terminal response. No
+            // pending admission remains to cancel at this point.
+            Gate::cancel(fetch.params->controller_token());
         }
     }
 
