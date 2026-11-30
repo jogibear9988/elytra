@@ -298,6 +298,18 @@ namespace {
     }
 
     template <typename Responder>
+    void open_writer(Responder const& reply, FileAccessGrants& grants, String const& token,
+        bool keep_existing_data, JsonObject metadata = {})
+    {
+        auto writer = grants.begin_write(reply.document, token, keep_existing_data);
+        if (writer.is_error())
+            metadata.set("error"sv, file_access_error(writer.error()));
+        else
+            metadata.set("writer"sv, writer.release_value());
+        reply.send(move(metadata));
+    }
+
+    template <typename Responder>
     void dispatch_handle_operation(Responder const& reply, FileAccessGrants& grants,
         StringView operation, JsonObject const& options, ReadonlyBytes bytes)
     {
@@ -308,16 +320,8 @@ namespace {
         }
 
         if (operation == "beginWrite"sv) {
-            auto writer = grants.begin_write(
-                reply.document, *token, options.get_bool("keepExistingData"sv).value_or(false));
-            if (writer.is_error()) {
-                reply.fail(writer.error());
-                return;
-            }
-
-            JsonObject metadata;
-            metadata.set("writer"sv, writer.release_value());
-            reply.send(move(metadata));
+            open_writer(
+                reply, grants, *token, options.get_bool("keepExistingData"sv).value_or(false));
             return;
         }
 
@@ -1006,27 +1010,33 @@ void Bridge::Impl::initialize_file_access()
             return;
         }
 
-        if (*operation == "requestPermission"sv) {
+        bool opening_writer = *operation == "beginWrite"sv;
+        if (opening_writer || *operation == "requestPermission"sv) {
             auto token = options.get_string("token"sv);
             if (!token.has_value() || token->byte_count() != 36) {
                 reply.fail("TypeError"sv);
                 return;
             }
 
-            auto writable = options.get_bool("writable"sv).value_or(false);
+            auto writable = opening_writer || options.get_bool("writable"sv).value_or(false);
+            auto keep_existing_data = options.get_bool("keepExistingData"sv).value_or(false);
             auto status = permission_snapshot(picker.grants(), reply.document, *token, writable);
             if (status.is_error()) {
                 reply.fail(status.error());
                 return;
             }
 
-            if (status.value().get_string("permission"sv) != "prompt"sv) {
-                reply.send(status.release_value());
+            auto permission = status.value().get_string("permission"sv);
+            if (permission != "prompt"sv) {
+                if (opening_writer)
+                    open_writer(reply, picker.grants(), *token, keep_existing_data);
+                else
+                    reply.send(status.release_value());
                 return;
             }
 
             if (!consume_picker_activation(*page)) {
-                reply.fail("SecurityError"sv);
+                reply.fail(opening_writer ? "NotAllowedError"sv : "SecurityError"sv);
                 return;
             }
 
@@ -1044,7 +1054,8 @@ void Bridge::Impl::initialize_file_access()
             auto can_remember = reference.has_value();
             bool shown = picker.request_permission(qt_string(origin), qt_string(name.value()),
                 writable, can_remember,
-                [this, reply, token = *token, writable, reference = move(reference),
+                [this, reply, token = *token, writable, opening_writer, keep_existing_data,
+                    reference = move(reference),
                     picker = QPointer<FilePicker> { &picker }](bool granted, bool remember) {
                     if (!picker || !permission_contents(*reply.page, reply.document)) {
                         reply.fail("AbortError"sv);
@@ -1078,6 +1089,14 @@ void Bridge::Impl::initialize_file_access()
                         }
                     }
 
+                    if (opening_writer && granted) {
+                        open_writer(reply, picker->grants(), token, keep_existing_data,
+                            result.release_value());
+                        return;
+                    }
+
+                    if (opening_writer)
+                        result.value().set("error"sv, "NotAllowedError"sv);
                     reply.send(result.release_value());
                 });
             if (!shown)
@@ -1202,6 +1221,9 @@ void Bridge::Impl::initialize_file_access()
 
                 JsonObject metadata;
                 metadata.set("handles"sv, move(handles));
+                // This success is backed by the native dialog. Renew the browser-side
+                // gesture before the helper resolves the picker promise.
+                reply.page->give_user_activation();
                 reply.send(move(metadata));
             });
         if (started.is_error())

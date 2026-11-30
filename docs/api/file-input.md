@@ -85,7 +85,9 @@ not the production-helper/JavaScript application/Designer workflow or interactiv
 Firefly's second Ladybird patch adds `showOpenFilePicker()`,
 `showSaveFilePicker()`, and `showDirectoryPicker()`. Call a picker from a
 user gesture in an active secure document whose origin matches the top-level
-document. Cancelling rejects the promise with `AbortError`.
+document. A successful selection renews transient user activation. You can use
+that activation to call `requestPermission()` on a handle immediately after the
+picker resolves. Cancelling rejects the promise with `AbortError`.
 
 The [local text editor example](../examples/file-system-access.md) shows all three
 pickers, directory iteration, write permission, and staged saves together.
@@ -123,6 +125,11 @@ saveButton.addEventListener('click', async () => {
 | `FileSystemHandle` | Use `isSameEntry()` to compare native entries. `queryPermission()` reports the current state. `requestPermission()` can prompt for read or readwrite access after a user gesture. |
 | `FileSystemFileHandle.getFile()` | A snapshot of up to 16 MiB with the file’s modification time and media type when recognized. A concurrent change can reject the snapshot. |
 | `FileSystemFileHandle.createWritable()` | Writable handles support `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. `keepExistingData` copies up to 16 MiB. One writer can be open per handle. |
+
+For a file opened read-only, call `createWritable()` from a user gesture
+to prompt for write permission. The promise rejects with `NotAllowedError`
+if the user refuses or a prompt requires a new gesture. A file selected
+with `showSaveFilePicker()` already has a write grant.
 
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.

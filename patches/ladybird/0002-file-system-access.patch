@@ -1570,7 +1570,7 @@ index 0000000000000000000000000000000000000000..d08eaf47dd9411324cb4be651662daff
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..beab3fb96b525903f567e36b7e56a4a76aeabb71
+index 000000000..de74b5d5b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 @@ -0,0 +1,81 @@
@@ -1639,10 +1639,10 @@ index 0000000000000000000000000000000000000000..beab3fb96b525903f567e36b7e56a4a7
 +    void with_native_token(TokenCallback);
 +    void request_handle(JsonObject, Completion, FileSystemHandle* other = nullptr);
 +
++    void notify_permission_observers(JsonObject const&);
++
 +private:
 +    void permission_operation(StringView, bool writable, GC::Ref<WebIDL::Promise>);
-+
-+    void notify_permission_observers(JsonObject const&);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
 +    GC::Weak<HTML::EnvironmentSettingsObject> m_weak_environment;
@@ -2336,10 +2336,10 @@ index 0000000000000000000000000000000000000000..97e348aac6942ec75536470553aeb8fe
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Pickers.cpp b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..ef4a097f05a8a04ac3ac5f969ab728090ad967a3
+index 000000000..bb6af4c11
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Pickers.cpp
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,237 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2517,6 +2517,10 @@ index 0000000000000000000000000000000000000000..ef4a097f05a8a04ac3ac5f969ab72809
 +                    handles.append(Bindings::wrap(
 +                        Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *handle }));
 +                }
++
++                // A native dialog can outlast the activation that opened it.
++                // Renew activation before script can ask for more permissions.
++                Window::run_activation_notification_steps(*document);
 +
 +                if (as_array)
 +                    WebIDL::resolve_promise(
@@ -2914,10 +2918,10 @@ index 0000000000000000000000000000000000000000..045dad54f23af3f85f604980fe43983d
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..c44a11b5f245c256f71d704eb8abd9c7396cdecc
+index 000000000..6625dc077
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,306 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3175,6 +3179,7 @@ index 0000000000000000000000000000000000000000..c44a11b5f245c256f71d704eb8abd9c7
 +    request_handle(move(metadata),
 +        [environment = GC::Root { environment() }, handle = GC::Root { *this },
 +            promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            handle->notify_permission_observers(result);
 +            if (reject_if_failed(*promise, result))
 +                return;
 +
