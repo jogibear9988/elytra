@@ -1,12 +1,12 @@
 /** Preserve upstream fetch policy; expose no provider registration to JavaScript or workers. */
 #include "Dispatch.h"
+#include "Cors.h"
 #include "loading/workers/Fetch.h"
 #include "loading/workers/Scope.h"
 #include "native/protocol/Diagnostics.h"
 #include "native/protocol/FilePolicy.h"
 #include "native/protocol/OriginPolicy.h"
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
 #include <LibHTTP/HeaderList.h>
 
 namespace Firefly::ProtocolFetch {
@@ -87,9 +87,7 @@ bool allows_request(Web::Fetch::Infrastructure::FetchParams const& params)
         && (!Protocols::is_cors_scheme(request->current_url().scheme())
             || request->mode() != Request::Mode::CORS
             || request->credentials_mode() == Request::CredentialsMode::Include
-            || request->use_cors_preflight()
-            || !Web::Fetch::Infrastructure::get_cors_unsafe_header_names(request->header_list())
-                .is_empty()))
+            || request->use_cors_preflight() || has_unsafe_request_headers(request->header_list())))
         return false;
     if (request->destination().has_value()) {
         switch (*request->destination()) {

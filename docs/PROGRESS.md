@@ -18858,6 +18858,18 @@ are shared across worktrees. The Writable guard passed against the
 candidate Mite build. The five tests that needed the pinned Code-OSS
 and npm fixtures also passed once those fixtures were installed.
 
+## Link native protocol CORS checks through LibFetch
+
+After LibFetch became a separate shared library, the native protocol
+adapter linked against two CORS helpers that upstream keeps private.
+The owned bridge runs those same helpers inside LibFetch. LibWeb uses
+the bridge for the existing request-header admission and response
+check before granting body credit.
+
+Both bridge symbols are exported by the candidate LibFetch binary,
+and the macOS Release LibWeb link passed. The protocol runtime probe
+and hidden filesystem fixture still await the complete renderer link.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

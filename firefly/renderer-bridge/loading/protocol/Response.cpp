@@ -1,13 +1,13 @@
 /** Keep transport authority native; let upstream FetchParams/FetchEngineRecord and
  * FetchByteChannel own abort/flow control. */
 #include "Response.h"
+#include "Cors.h"
 #include "loading/web-request/Gate.h"
 #include "native/protocol/Diagnostics.h"
 #include "native/protocol/files/FilePacket.h"
 #include "native/protocol/files/ResponseHead.h"
 #include <AK/WeakPtr.h>
 #include <LibFetch/Fetch/Engine/EngineEvent.h>
-#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibHTTP/HeaderList.h>
@@ -191,7 +191,7 @@ void Response::finish_head(NonnullRefPtr<Infrastructure::Response> response)
     // Reject unauthorized CORS metadata before granting any body credit.
     // The ordinary upstream HTTP fetch path repeats its own CORS/filter checks.
     if (m_params->request()->response_tainting() == Infrastructure::Request::ResponseTainting::CORS
-        && !Web::Fetch::Fetching::cors_check(*m_params->request(), *response)) {
+        && !allows_cors_response(*m_params->request(), *response)) {
         Protocols::diagnostic(Protocols::DiagnosticStage::ResponseCors);
         // A policy refusal belongs to this request; the well-formed channel
         // remains usable for other resources from the same document.
