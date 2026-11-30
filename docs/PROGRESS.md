@@ -18470,6 +18470,20 @@ parent directory. JavaScript syntax, source style, and exact patch-stack
 application passed. End-to-end chooser acceptance still requires linking
 the candidate renderer.
 
+## Carry session policy into the renamed renderer helper
+
+The policy composer now targets the candidate's `ladybird-render`
+launch. It still supplies origin, file, permission, and webRequest
+settings only when their respective host policy is configured. The
+candidate's font service connection and test-only IPC setup remain in
+upstream's launch code.
+
+The generated helper launch, secure-origin, and Fetch URL sources
+compiled with candidate headers. Their source pins, exact reversal, and
+missing and duplicate seam checks passed. The full origin hook gate
+still requires the synthetic file navigation port. Helper naming in
+packaging and launching the linked candidate still need verification.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

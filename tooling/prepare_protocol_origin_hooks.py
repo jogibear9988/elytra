@@ -19,8 +19,8 @@ ENTRIES = {
     ),
     "HelperProcess.cpp": (
         "Libraries/LibWebView/HelperProcess.cpp",
-        "88cd0b4c5faab1c93eca6a52c0ead05efbdf2491924890cc0db8d59de9a96baa",
-        '    auto client = TRY(launch_server_process<WebView::WebContentClient>("WebContent"sv, move(arguments), session.is_private(), session, initial_page_id, root_navigable_id));\n',
+        "89de3318fbb8498ed7b343d1ff790aa8bc9f3f0cbc5785edcceb4987797880ff",
+        '    auto client = TRY(launch_server_process<WebView::WebContentClient>("ladybird-render"sv, move(arguments), session.is_private(), session, initial_page_id, root_navigable_id));\n',
         '    if (auto configuration = Firefly::Protocols::configuration_for_helper_launch(); configuration.has_value())\n        arguments.append(ByteString::formatted("--firefly-origin-policy={}", *configuration));\n    if (Firefly::Protocols::file_policy_snapshot().generation != 0)\n        arguments.append(ByteString::formatted("--firefly-file-policy={}", Firefly::Protocols::file_policy_for_helper_launch()));\n\n',
     ),
     "NavigationLoader.cpp": (
@@ -57,9 +57,10 @@ def adapt(source, seam, hook, extra_prefix=""):
     return result
 
 
-def prepare(output):
+def prepare(output, selected):
     planned = {}
-    for name, (relative, digest, seam, hook) in ENTRIES.items():
+    for name in selected:
+        relative, digest, seam, hook = ENTRIES[name]
         data = (ROOT / "vendor/ladybird" / relative).read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(
@@ -133,15 +134,17 @@ def prepare(output):
             if not path.exists() or path.read_bytes() != data:
                 path.write_bytes(data)
     print(
-        "PASS pinned origin/trust/fetch-scheme/helper-launch seams, drift refusal and exact byte preservation"
+        "PASS protocol origin seams, drift refusal and exact byte preservation: "
+        + ", ".join(selected)
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--only", action="append", choices=ENTRIES)
     args = parser.parse_args()
-    prepare(args.output)
+    prepare(args.output, args.only or list(ENTRIES))
 
 
 if __name__ == "__main__":
