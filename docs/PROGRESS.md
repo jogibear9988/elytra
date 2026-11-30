@@ -18898,16 +18898,24 @@ Rust directory entry point and retains worker estimates. LibWeb binding
 generation passed for all 766 registered IDLs. The upstream commits
 between the review tips do not change any generator or WebIDL input.
 
-The generated picker dictionary now takes the canonical Rust handle cell.
-The typed C++ bridge and generated dictionary conversion passed syntax
-checks using the existing macOS Release compiler configuration. The
-draft validates that a private `startIn` handle belongs to the requesting
-environment. Native hints and returned picker and drop grants still
-need to connect to the Rust implementation. Existing origin-private
-files must remain available through the new engine, and Windows still
-needs its portable I/O path. The checked-in filesystem patch fails
-direct application at the new review tip. Keep the validated candidate
-gitlink and manifest until the full refresh builds and passes acceptance.
+The latest local draft checkpoint is `17e639007`. It constructs the
+canonical Rust handles for picker replies, redeemed drops and native
+child entries. The Rust objects trace the existing browser lease, so
+snapshot reads, permissions, start hints, identity and resolution keep
+using the browser provider. Native iteration uses that provider's cursor
+and the Rust WebIDL iterator. Save transactions use the existing staged
+browser writer as the sink of the Rust writable stream. The native
+provider still serializes one staged writer per file. Structured cloning
+stores an opaque reference and restores it through the existing
+origin and permission checks.
+
+Binding generation and a release Cargo type check of LibWeb passed.
+The picker, drag data store, provider handle, directory iterator and
+writable C++ sources passed syntax checks with the local Release
+configuration. The draft still needs origin-private profile compatibility,
+portable Windows storage I/O, and a complete linked renderer build
+with browser acceptance. The checked-in filesystem patch and Ladybird
+gitlink remain on the validated candidate.
 
 ## Read native port messages from the Rust event cell
 
