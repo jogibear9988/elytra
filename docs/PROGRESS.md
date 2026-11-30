@@ -17737,6 +17737,23 @@ directory handle after recreation. The generated site and link check
 passed. Hosted Linux verification, the Windows provider, drag-and-drop
 handles, and private-browsing storage remain open.
 
+
+## Verify shared-worker storage and retire grants when workers close
+
+Patch 0002 now retires the worker connection's filesystem grants on an
+explicit dedicated or shared worker close, on disconnect, and on
+destruction. Retirement is idempotent. A closing worker cannot reopen
+the broker while its final task is still running.
+
+The macOS Release build and hidden picker and browser probes passed.
+Two ports reached the same shared worker. It saved a file, cloned its
+handle back to the Window, and discarded a staged write on close.
+The probe checks the saved bytes, released quota and dedicated-only
+sync API exposure. The pinned Ladybird registration job rejects the
+unimplemented Run Service Worker step, so service-worker storage
+remains unavailable. Hosted Linux verification, the Windows provider,
+private browsing and drag-and-drop handles remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

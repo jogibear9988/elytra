@@ -141,7 +141,7 @@ picker. The root persists across navigation. Different origins use separate
 roots. Native picker grants cannot enter the private backing directory.
 The filesystem stores up to 64 MiB per origin, including staged writes.
 `navigator.storage.estimate()` includes those bytes in the origin's
-reported storage usage from a Window or dedicated worker.
+reported storage usage from a Window, dedicated worker, or shared worker.
 
 Existing origin-private handles read the new contents after another
 handle commits a writable stream. A staged writer whose original file
@@ -176,6 +176,14 @@ the file directly. Explicit offsets are optional. The handle otherwise
 uses its current file position. Use `{ mode: 'read-only' }` to open a
 shared read-only handle.
 
+#### Shared workers
+
+A shared worker can use `navigator.storage.getDirectory()`, asynchronous
+file and directory handles, and writable streams. It can send a handle
+to a same-origin page through its connection port. Calling `self.close()`
+releases the worker's grants and discards any uncommitted writes.
+`createSyncAccessHandle()` is available in dedicated workers.
+
 #### Saving and sharing origin-private handles
 
 Origin-private file and directory handles support `structuredClone()`,
@@ -199,9 +207,10 @@ permission has been remembered. Native paths stay inside the browser.
 
 ### Remaining compatibility
 
-The native file-grant provider is verified on macOS. Windows support,
-private-browsing storage, native drag-and-drop handles, and runtime coverage
-for Linux, shared workers and service workers remain open. The compatibility
-surface is tracked against the
+The native file-grant provider and shared-worker storage are verified on
+macOS. Windows support, private-browsing storage, native drag-and-drop
+handles, and Linux runtime verification remain open. The pinned Ladybird
+build cannot yet start a service worker, so service-worker storage remains
+unavailable. The compatibility surface is tracked against the
 [File System Standard](https://fs.spec.whatwg.org/) and the
 [File System Access draft](https://wicg.github.io/file-system-access/).

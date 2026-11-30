@@ -63,6 +63,36 @@ self.onmessage = async ({ data }) => {
 };
 `;
 
+const sharedStorageWorker = `
+let connectionCount = 0;
+self.onconnect = ({ ports: [port] }) => {
+  const connection = ++connectionCount;
+  port.onmessage = async ({ data: command }) => {
+    try {
+      const directory = await navigator.storage.getDirectory();
+      const file = await directory.getFileHandle('shared.txt', { create: true });
+      if (command === 'commit') {
+        const writer = await file.createWritable();
+        await writer.write('shared storage');
+        await writer.close();
+        port.postMessage({
+          connection, file,
+          syncExposed: typeof file.createSyncAccessHandle !== 'undefined',
+        });
+      } else if (command === 'close') {
+        const writer = await file.createWritable();
+        await writer.write('x'.repeat(4096));
+        const stagedUsage = (await navigator.storage.estimate()).usage;
+        self.close();
+        port.postMessage({ connection, stagedUsage });
+      }
+    } catch (error) {
+      port.postMessage({ error: error.name + ': ' + error.message });
+    }
+  };
+};
+`;
+
 const nativeHandleWorker = `
 self.onmessage = async ({ data: handle }) => {
   try {
@@ -389,6 +419,37 @@ try {
   check(afterTermination, 'terminating the worker releases its retained sync lock');
   await afterTermination.abort();
 
+  async function requestSharedStorage(worker, command) {
+    try {
+      const result = await new Promise((resolve, reject) => {
+        worker.onerror = (event) => reject(Error(event.message || 'shared worker failed'));
+        worker.port.onmessage = ({ data }) => resolve(data);
+        worker.port.onmessageerror = () => reject(Error('shared worker returned an unreadable handle'));
+        worker.port.postMessage(command);
+      });
+      if (result.error) throw Error(result.error);
+      return result;
+    } finally {
+      worker.port.close();
+    }
+  }
+
+  const sharedOptions = { name: 'file-access' };
+  const shared = new SharedWorker('/shared-storage-worker.js', sharedOptions);
+  const { file: sharedFile, connection, syncExposed } = await requestSharedStorage(shared, 'commit');
+  check(connection === 1 && !syncExposed, 'shared worker has async file handles and no sync API');
+  const windowSharedFile = await privateRoot.getFileHandle('shared.txt');
+  check(await sharedFile.isSameEntry(windowSharedFile), 'shared worker cloned a same-origin handle');
+  check(await (await windowSharedFile.getFile()).text() === 'shared storage', 'Window reads shared worker write');
+
+  const sharedPeer = new SharedWorker('/shared-storage-worker.js', sharedOptions);
+  const closedShared = await requestSharedStorage(sharedPeer, 'close');
+  check(closedShared.connection === 2, 'second port reuses the same shared worker');
+  check((await navigator.storage.estimate()).usage + 4096 === closedShared.stagedUsage,
+    'shared worker close releases the staged bytes');
+  check(await (await windowSharedFile.getFile()).text() === 'shared storage',
+    'shared worker close preserves the committed file');
+
   const chunks = [];
   const plain = new WritableStream({ write: (chunk) => chunks.push(chunk) });
   const writer = new WritableStreamDefaultWriter(plain);
@@ -452,6 +513,11 @@ const otherOrigin = createServer((request, response) => {
 
 const server = createServer((request, response) => {
   response.setHeader('connection', 'close');
+  if (request.url === '/shared-storage-worker.js') {
+    response.setHeader('content-type', 'text/javascript');
+    response.end(sharedStorageWorker);
+    return;
+  }
   if (request.url === '/native-handle-worker.js') {
     response.setHeader('content-type', 'text/javascript');
     response.end(nativeHandleWorker);
