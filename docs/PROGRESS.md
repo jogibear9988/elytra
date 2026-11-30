@@ -18850,6 +18850,14 @@ the destroyed, top-level and active-document checks. The overlay
 compiled against the exact macOS Release headers and the renderer
 build resumed. GUI acceptance remains pending.
 
+## Run the Writable source guard with shared fixture dependencies
+
+The Node source fixture now compares the canonical provider path,
+which matches the CommonJS loader when the installed dependencies
+are shared across worktrees. The Writable guard passed against the
+candidate Mite build. The five tests that needed the pinned Code-OSS
+and npm fixtures also passed once those fixtures were installed.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

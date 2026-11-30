@@ -17,7 +17,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {composeWritableSource, verifyWritableSources} from './tooling/runtime-js/streams/writable-source.mjs';
 
-const directory = path.resolve('tooling/runtime-js/node_modules/readable-stream');
+const directory = fs.realpathSync('tooling/runtime-js/node_modules/readable-stream');
 const pin = verifyWritableSources(directory);
 const file = path.join(directory, pin.entry);
 const original = fs.readFileSync(file, 'utf8');
