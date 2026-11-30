@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 import re
 
-# Reviewed 759198723: EventSource bookkeeping moved to Rust.
+# Reviewed 55a562cf3: rejection tracking and loader types changed upstream.
 # All fourteen timer-map owners and the internal chunk-rearm sequence are unchanged.
-SOURCE_SHA256 = "21eb1d40a3c31e4bbb3e3287fd882519759c8ba749ff302a205f6a97a7b0e75a"
-HEADER_SHA256 = "c39fac7383ac38eab78dd325d96a6af115c70700691475b77d8549da983d2331"
+SOURCE_SHA256 = "6ee3e4e283f18970f32984f04a977bf68b1b180327be7514cf320760a4ff8024"
+HEADER_SHA256 = "a26653ff917b904632e0c58066ae25227774c75f6e81018269b9449dc75238e2"
 CAST_OWNER = "global_scope"
 COUNTS = {"m_timers": 9, "self.m_timers": 4, CAST_OWNER + ".m_timers": 1}
 EXPRESSION = re.compile(

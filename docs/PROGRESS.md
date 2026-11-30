@@ -18379,6 +18379,14 @@ adapter and stopped at its source pin check. The new upstream autoplay
 lifecycle and MessagePort changes still need an adapter port before a full
 candidate build.
 
+## Verify timer ownership on the November 30 candidate
+
+The global-scope source now uses weak promise references and the split
+LibFetch headers. The timer adapter keeps all fourteen map accesses and
+the internal chunk rearm on their existing owners. The source and header
+pins, byte-preservation check, and missing and ambiguous seam tests
+passed. Native timer acceptance still needs the linked candidate.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
