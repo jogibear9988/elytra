@@ -18886,6 +18886,13 @@ backend explicitly returns unavailable on Windows for descriptor
 transfer. Keep Elytra's Windows provider covered while adapting the
 new common interfaces.
 
+The temporary port index at `build/ladybird-refresh-50f3f97ce/patch-port.index`
+has both worker IPC routes and selects the upstream stream inheritance,
+serialization generator and StorageManager IDL. The StorageManager
+Rust implementation is the remaining three-way conflict. The port
+still needs to consolidate the duplicate handle bindings and validate
+storage and picker behavior before changing the gitlink.
+
 ## Read native port messages from the Rust event cell
 
 The renderer's private MessagePort endpoint now reads the Rust-backed
