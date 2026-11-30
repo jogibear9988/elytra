@@ -19192,6 +19192,18 @@ The ordered patch reapplies from the pristine pin with strict whitespace
 checks, and the browser fixture now checks the same conflict through
 JavaScript. Runtime acceptance awaits the refreshed renderer link.
 
+## Compose native filesystem IPC with the refreshed endpoint
+
+The refreshed WebContent client endpoint adds Ladybird's own synchronous
+filesystem request and response. Firefly's generator now accepts the
+reviewed input and appends its permission and filesystem messages after
+the upstream IDs. The upstream generator fingerprint stays pinned.
+
+Both endpoint generations passed. The previous revision preserves 265
+original IDs and the refreshed revision preserves 267. The real macOS
+renderer build resumed after this generator failure. Runtime acceptance
+is still pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

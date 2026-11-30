@@ -9,10 +9,12 @@ import tempfile
 from generate_byte_bootstrap import GENERATOR, GENERATOR_SHA, message_ids, option, replace_option
 
 ENDPOINT = ("Services", "WebContent", "WebContentClient.ipc")
-# Reviewed 55a562cf: the endpoint added media, input and credential messages.
-# The appended synchronous NotRouted query retains its C++ stub/claim semantics;
-# compare original and extended generation to preserve the candidate's actual IDs.
-INPUT_SHA = "d87c90ed77b8823e2a38e251ea21fb85878fde3c6adb8c2f56cfd12508031915"
+# 2ac1a9e62 adds a native filesystem request before Elytra's appended IPC.
+# Preserve the generated IDs for both reviewed upstream endpoints.
+INPUT_SHAS = {
+    "d87c90ed77b8823e2a38e251ea21fb85878fde3c6adb8c2f56cfd12508031915",
+    "2e3aef45a27efebc042dfa63d629386e50a67504a2e9dc5f51349a6a5cc60991",
+}
 METHOD = "\n    [NotRouted] firefly_permission_check(u64 page, u64 document_ns, u64 document_local, u64 epoch, String name) => (bool granted)\n"
 INCLUDE = "#include <LibIPC/FireflyBootstrap.h>\n"
 DECLARATION = "    virtual Messages::WebContentClient::FireflyPermissionCheckResponse firefly_permission_check(u64 page, u64 document_ns, u64 document_local, u64 epoch, String name) = 0;"
@@ -49,9 +51,10 @@ def main():
         or option(arguments, "--header-name") != "WebContentClientEndpoint.h"
     ):
         raise ValueError("Permission generator selected for wrong endpoint")
-    for source, expected in ((input_path, INPUT_SHA), (GENERATOR, GENERATOR_SHA)):
-        if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-            raise ValueError("Review permission IPC after upstream update")
+    if hashlib.sha256(input_path.read_bytes()).hexdigest() not in INPUT_SHAS:
+        raise ValueError(f"Review permission IPC after upstream update: {input_path}")
+    if hashlib.sha256(GENERATOR.read_bytes()).hexdigest() != GENERATOR_SHA:
+        raise ValueError(f"Review permission IPC generator after upstream update: {GENERATOR}")
     output = Path(option(arguments, "--output"))
     implementation = Path(option(arguments, "--implementation"))
     output.parent.mkdir(parents=True, exist_ok=True)
