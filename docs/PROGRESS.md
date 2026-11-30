@@ -18728,6 +18728,20 @@ headless isolation probe, the native File System Access session check
 and the browser picker and protocol probes. Linked execution of these
 probes remains pending.
 
+## Reconcile the candidate with the accepted filesystem fixes
+
+The Ladybird candidate now includes the accepted master commits for
+large origin-private files and their probe formatting. It retains the
+candidate's port of the second patch and its newer native session
+assertions. The merge changes no engine or test source relative to the
+running candidate Release build.
+
+The renderer-side picker IPC, native Qt bridge, browser probe and
+LibWeb handles and writable stream units passed syntax checks using
+the candidate's Release compiler commands. Linked verification of
+picker selection, save and writable streams still depends on the
+Release build.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
