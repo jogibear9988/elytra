@@ -57,6 +57,11 @@ struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
 
     ErrorOr<void> check_growth(u64 bytes) const;
 
+    ErrorOr<NonnullOwnPtr<Core::File>> open_locator(
+        ReadonlySpan<String>, Kind, bool writable = false) const;
+
+    ErrorOr<bool> is_same_bucket(PrivateBucket const&) const;
+
     NonnullOwnPtr<Core::File> directory;
 };
 
@@ -136,7 +141,7 @@ ErrorOr<FileAccessGrants::Entry const*> FileAccessGrants::lookup(
 
 #ifndef AK_OS_WINDOWS
 static ErrorOr<NonnullOwnPtr<Core::File>> open_entry(
-    int parent, StringView name, FileAccessGrants::Kind kind)
+    int parent, StringView name, FileAccessGrants::Kind kind, bool writable = false)
 {
     // Refuse special files before opening and validate again on the actual
     // descriptor. O_NOFOLLOW prevents a final-component symlink substitution.
@@ -152,8 +157,9 @@ static ErrorOr<NonnullOwnPtr<Core::File>> open_entry(
         return Error::from_errno(kind == FileAccessGrants::Kind::Directory ? ENOTDIR : EINVAL);
 
     auto directory_flag = kind == FileAccessGrants::Kind::Directory ? O_DIRECTORY : 0;
+    auto access = writable ? O_RDWR : O_RDONLY;
     auto fd = openat(
-        parent, path.characters(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | directory_flag);
+        parent, path.characters(), access | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | directory_flag);
     if (fd < 0)
         return Error::from_errno(errno);
     ArmedScopeGuard close_on_error = [&] { (void)Core::System::close(fd); };
@@ -162,9 +168,61 @@ static ErrorOr<NonnullOwnPtr<Core::File>> open_entry(
         || metadata.st_ino != opened.st_ino)
         return Error::from_errno(EAGAIN);
 
-    auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Read));
+    auto file = TRY(Core::File::adopt_fd(
+        fd, writable ? Core::File::OpenMode::ReadWrite : Core::File::OpenMode::Read));
     close_on_error.disarm();
     return file;
+}
+
+static bool identical(struct stat const& left, struct stat const& right)
+{
+    return left.st_dev == right.st_dev && left.st_ino == right.st_ino;
+}
+
+ErrorOr<bool> FileAccessGrants::PrivateBucket::is_same_bucket(PrivateBucket const& other) const
+{
+    return identical(
+        TRY(Core::System::fstat(directory->fd())), TRY(Core::System::fstat(other.directory->fd())));
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> FileAccessGrants::PrivateBucket::open_locator(
+    ReadonlySpan<String> components, Kind kind, bool writable) const
+{
+    if (components.is_empty())
+        return open_entry(directory->fd(), "."sv, Kind::Directory);
+
+    // Components are recorded only after child() has validated and opened them.
+    // Rewalk from the bucket with NOFOLLOW so a staged rename never leaves a
+    // second handle pinned to the old file, including across broker instances.
+    OwnPtr<Core::File> parent;
+    auto descriptor = directory->fd();
+    for (size_t index = 0; index + 1 < components.size(); ++index) {
+        parent = TRY(
+            open_entry(descriptor, components[index].bytes_as_string_view(), Kind::Directory));
+        descriptor = parent->fd();
+    }
+
+    return open_entry(descriptor, components.last().bytes_as_string_view(), kind, writable);
+}
+
+static ErrorOr<ByteBuffer> read_at(int fd, u64 offset, size_t count)
+{
+    auto buffer = TRY(ByteBuffer::create_uninitialized(count));
+    size_t used = 0;
+    while (used < count) {
+        auto amount
+            = pread(fd, buffer.data() + used, count - used, static_cast<off_t>(offset + used));
+        if (amount < 0 && errno == EINTR)
+            continue;
+        if (amount < 0)
+            return Error::from_errno(errno);
+        if (amount == 0)
+            break;
+        used += static_cast<size_t>(amount);
+    }
+
+    buffer.resize(used);
+    return buffer;
 }
 #endif
 
@@ -287,7 +345,11 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(EBUSY);
     }
 
-    auto parent = TRY(open_entry(target->value->parent->fd(), "."sv, Kind::Directory));
+    auto parent = entry->private_bucket
+        ? TRY(entry->private_bucket->open_locator(
+              entry->private_path->span().slice(0, entry->private_path->size() - 1),
+              Kind::Directory))
+        : TRY(open_entry(target->value->parent->fd(), "."sv, Kind::Directory));
     if (faccessat(parent->fd(), target->value->name.characters(), W_OK, AT_EACCESS) < 0)
         return Error::from_errno(errno);
 
@@ -313,14 +375,15 @@ ErrorOr<String> FileAccessGrants::begin_write(
     // Bound initial copying on the browser IPC thread.
     if (keep_existing_data) {
         constexpr u64 max_initial_copy = 16 * 1024 * 1024;
-        auto original = TRY(Core::System::fstat(entry->descriptor->fd()));
+        auto descriptor = locked_original ? locked_original->fd() : entry->descriptor->fd();
+        auto original = TRY(Core::System::fstat(descriptor));
         auto size = static_cast<u64>(original.st_size);
         if (size > max_initial_copy)
             return Error::from_errno(E2BIG);
         if (entry->private_bucket)
             TRY(entry->private_bucket->check_growth(size));
         for (u64 offset = 0; offset < size;) {
-            auto bytes = TRY(read(owner, token, offset, min<u64>(max_read_size, size - offset)));
+            auto bytes = TRY(read_at(descriptor, offset, min<u64>(max_read_size, size - offset)));
             if (bytes.is_empty())
                 break;
             TRY(file->write_until_depleted(bytes.bytes()));
@@ -430,7 +493,18 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     VERIFY(entry != m_entries.end() && target != m_save_targets.end());
     auto parent = writer->parent->fd();
     auto* name = target->value->name.characters();
-    auto original = TRY(Core::System::fstat(entry->value.descriptor->fd()));
+    auto original_fd = entry->value.descriptor->fd();
+    if (writer->private_bucket) {
+        auto const& path = *entry->value.private_path;
+        auto current_parent = TRY(writer->private_bucket->open_locator(
+            path.span().slice(0, path.size() - 1), Kind::Directory));
+        if (!identical(
+                TRY(Core::System::fstat(current_parent->fd())), TRY(Core::System::fstat(parent))))
+            return Error::from_errno(EAGAIN);
+        original_fd = writer->locked_original->fd();
+    }
+
+    auto original = TRY(Core::System::fstat(original_fd));
     if (fchmod(writer->file->fd(), original.st_mode & 0777) < 0 || fsync(writer->file->fd()) < 0)
         return Error::from_errno(errno);
 
@@ -444,7 +518,7 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
         return {};
     };
 
-    TRY(same_entry(entry->value.descriptor->fd(), name));
+    TRY(same_entry(original_fd, name));
     TRY(same_entry(writer->file->fd(), writer->temporary_name.characters()));
     if (renameat(parent, writer->temporary_name.characters(), parent, name) < 0)
         return Error::from_errno(errno);
@@ -461,11 +535,6 @@ static bool is_entry_name(StringView name)
     return !name.is_empty() && name != "."sv && name != ".."sv && name.length() <= 255
         && !name.contains('/') && !name.contains('\\') && !name.contains('\0')
         && !name.starts_with(".elytra-file-"sv);
-}
-
-static bool identical(struct stat const& left, struct stat const& right)
-{
-    return left.st_dev == right.st_dev && left.st_ino == right.st_ino;
 }
 
 static ErrorOr<String> descriptor_path(int fd)
@@ -584,27 +653,16 @@ ErrorOr<String> FileAccessGrants::begin_sync(
     return Error::from_errno(ENOTSUP);
 #else
     auto entry = TRY(lookup(owner, token, Kind::File));
-    auto target = m_save_targets.find(token);
     if (!entry->private_bucket)
         return Error::from_errno(EBADF);
-    if (target == m_save_targets.end())
-        return Error::from_errno(EACCES);
     if (m_sync_access.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
 
-    auto fd = openat(target->value->parent->fd(), target->value->name.characters(),
-        (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
-    if (fd < 0)
-        return Error::from_errno(errno);
-    ArmedScopeGuard close = [&] { (void)Core::System::close(fd); };
-    if (!identical(TRY(Core::System::fstat(fd)), TRY(Core::System::fstat(entry->descriptor->fd()))))
-        return Error::from_errno(EAGAIN);
-    if (flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) < 0)
+    auto file = TRY(
+        entry->private_bucket->open_locator(entry->private_path->span(), Kind::File, writable));
+    if (flock(file->fd(), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) < 0)
         return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
 
-    auto file = TRY(Core::File::adopt_fd(
-        fd, writable ? Core::File::OpenMode::ReadWrite : Core::File::OpenMode::Read));
-    close.disarm();
     auto session = TRY(adopt_nonnull_own_or_enomem(new (nothrow) SyncAccess {
         owner,
         token,
@@ -746,9 +804,12 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
 
-    auto fd = parent->descriptor->fd();
     auto bucket = parent->private_bucket;
     auto private_path = parent->private_path;
+    OwnPtr<Core::File> current_parent;
+    if (bucket)
+        current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
+    auto fd = current_parent ? current_parent->fd() : parent->descriptor->fd();
     if (private_path.has_value()) {
         if (private_path->size() >= 64)
             return Error::from_errno(E2BIG);
@@ -813,7 +874,11 @@ ErrorOr<void> FileAccessGrants::remove(
     if (!directory->writable)
         return Error::from_errno(EACCES);
 
-    auto fd = directory->descriptor->fd();
+    OwnPtr<Core::File> current;
+    if (directory->private_bucket)
+        current = TRY(directory->private_bucket->open_locator(
+            directory->private_path->span(), Kind::Directory));
+    auto fd = current ? current->fd() : directory->descriptor->fd();
     auto volume = TRY(Core::System::fstat(fd)).st_dev;
     auto basename = ByteString { name };
     size_t remaining_entries = 4096;
@@ -842,6 +907,10 @@ ErrorOr<bool> FileAccessGrants::is_same_entry(
     auto b = TRY(lookup(owner, right, false));
     if (static_cast<bool>(a->private_bucket) != static_cast<bool>(b->private_bucket))
         return false;
+    if (a->private_bucket)
+        return a->kind == b->kind && a->private_path == b->private_path
+            && TRY(a->private_bucket->is_same_bucket(*b->private_bucket));
+
     return identical(TRY(Core::System::fstat(a->descriptor->fd())),
         TRY(Core::System::fstat(b->descriptor->fd())));
 #endif
@@ -861,6 +930,23 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
     if (static_cast<bool>(directory->private_bucket)
         != static_cast<bool>(descendant->private_bucket))
         return Optional<Vector<String>> {};
+    if (directory->private_bucket) {
+        auto parent = directory->private_path->span();
+        auto child = descendant->private_path->span();
+        if (child.size() < parent.size()
+            || !TRY(directory->private_bucket->is_same_bucket(*descendant->private_bucket)))
+            return Optional<Vector<String>> {};
+        for (size_t index = 0; index < parent.size(); ++index) {
+            if (parent[index] != child[index])
+                return Optional<Vector<String>> {};
+        }
+
+        Vector<String> relative;
+        for (auto const& component : child.slice(parent.size()))
+            TRY(relative.try_append(component));
+        return Optional<Vector<String>> { move(relative) };
+    }
+
     auto identity = TRY(Core::System::fstat(descendant->descriptor->fd()));
     if (identical(TRY(Core::System::fstat(directory->descriptor->fd())), identity))
         return Optional<Vector<String>> { Vector<String> {} };
@@ -1444,7 +1530,10 @@ ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     return Error::from_errno(ENOTSUP);
 #else
     auto entry = TRY(lookup(owner, token, Kind::File));
-    auto status = TRY(Core::System::fstat(entry->descriptor->fd()));
+    OwnPtr<Core::File> current;
+    if (entry->private_bucket)
+        current = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
+    auto status = TRY(Core::System::fstat(current ? current->fd() : entry->descriptor->fd()));
 #ifdef AK_OS_MACOS
     auto modified = status.st_mtimespec;
     auto changed = status.st_ctimespec;
@@ -1473,22 +1562,13 @@ ErrorOr<ByteBuffer> FileAccessGrants::read(
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
         return Error::from_errno(EINVAL);
 
-    auto buffer = TRY(ByteBuffer::create_uninitialized(count));
-    size_t used = 0;
-    while (used < count) {
-        auto amount = pread(entry->descriptor->fd(), buffer.data() + used, count - used,
-            static_cast<off_t>(offset + used));
-        if (amount < 0 && errno == EINTR)
-            continue;
-        if (amount < 0)
-            return Error::from_errno(errno);
-        if (amount == 0)
-            break;
-        used += static_cast<size_t>(amount);
+    if (entry->private_bucket) {
+        auto file
+            = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
+        return read_at(file->fd(), offset, count);
     }
 
-    buffer.resize(used);
-    return buffer;
+    return read_at(entry->descriptor->fd(), offset, count);
 #endif
 }
 
@@ -1513,7 +1593,10 @@ ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& 
         return Error::from_errno(ENOSPC);
 
     // A fresh directory description gives every iterator its own position.
-    auto file = TRY(open_entry(directory->descriptor->fd(), "."sv, Kind::Directory));
+    auto file = directory->private_bucket
+        ? TRY(directory->private_bucket->open_locator(
+              directory->private_path->span(), Kind::Directory))
+        : TRY(open_entry(directory->descriptor->fd(), "."sv, Kind::Directory));
     auto* stream = fdopendir(file->fd());
     if (!stream)
         return Error::from_errno(errno);

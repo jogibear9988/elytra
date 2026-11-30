@@ -17717,6 +17717,26 @@ Workflow lint, source checks, and Darwin/Linux fixture backend selection
 passed locally. The native Linux result is pending hosted CI. The Windows
 broker, private-browsing storage, and drag-and-drop handles remain open.
 
+
+## Resolve origin-private handles against the current filesystem entry
+
+Origin-private file and directory operations now walk the stored
+relative locator from the authenticated bucket descriptor. A handle
+obtained before a staged file replacement reads the new contents after
+close, including across separate browser brokers. Entry comparison and
+directory resolution use bucket identity and path components. Native
+picker grants keep their descriptor-based behavior. An overlapping staged
+writer checks the original opened entry before publication and fails if
+another stream has already replaced it.
+
+The macOS Release rebuild, native grants probe, and hidden browser
+fixture passed. The checks cover a retained alias, staged writer
+conflict, keepExistingData through an independent broker, reopening a
+sync handle, deleted files, and child operations through a retained
+directory handle after recreation. The generated site and link check
+passed. Hosted Linux verification, the Windows provider, drag-and-drop
+handles, and private-browsing storage remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

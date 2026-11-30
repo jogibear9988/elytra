@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <errno.h>
 #include <sys/stat.h>
 
 static void require(bool condition, char const* message)
@@ -377,6 +378,32 @@ int main(int argc, char** argv)
             "reopening a serialized location rejects parent traversal");
         grants.release(foreign, reopened.token);
 
+        Grants worker_grants;
+        auto worker_file = MUST(worker_grants.reopen_private(foreign, profile_path,
+            "fixture-bucket"sv, { "secret.txt"_string }, Grants::Kind::File));
+        auto stale_writer = MUST(worker_grants.begin_write(foreign, worker_file.token, false));
+        MUST(worker_grants.write(foreign, stale_writer, 0, "stale"sv.bytes()));
+
+        auto replacement_writer
+            = MUST(grants.begin_write(owner, private_file.value().token, false));
+        MUST(grants.write(owner, replacement_writer, 0, "updated"sv.bytes()));
+        MUST(grants.finish_write(owner, replacement_writer, true));
+        require(worker_grants.finish_write(foreign, stale_writer, true).is_error(),
+            "an outstanding writer cannot overwrite a replaced original");
+        auto updated = MUST(worker_grants.read(foreign, worker_file.token, 0, 16));
+        require(updated.bytes() == "updated"sv.bytes(),
+            "an existing worker grant reads the replacement from an independent broker");
+
+        auto worker_writer = MUST(worker_grants.begin_write(foreign, worker_file.token, true));
+        MUST(worker_grants.write(foreign, worker_writer, 7, "!"sv.bytes()));
+        MUST(worker_grants.finish_write(foreign, worker_writer, true));
+        auto refreshed_sync
+            = MUST(grants.begin_sync(owner, private_file.value().token, false, false));
+        auto updated_sync = MUST(grants.sync_read(owner, refreshed_sync, 0, 16));
+        require(updated_sync.bytes() == "updated!"sv.bytes(),
+            "an existing sync grant opens the current file and keepExistingData copied its bytes");
+        grants.close_sync(owner, refreshed_sync);
+
         auto selected_path = QFileInfo(moved).canonicalFilePath().toUtf8();
         auto selected_handle = MUST(grants.admit(owner,
             StringView(selected_path.constData(), selected_path.size()), Grants::Kind::File));
@@ -424,6 +451,9 @@ int main(int argc, char** argv)
             "remembered write opens a staged writer");
         require(!grants.remove(owner, bucket.value().token, "secret.txt"sv, false).is_error(),
             "remove private test file");
+        auto removed_private = worker_grants.read(foreign, worker_file.token, 0, 16);
+        require(removed_private.is_error() && removed_private.error().code() == ENOENT,
+            "an existing private grant reports a removed entry");
         grants.set_private_area({});
 
         auto save_path = directory.filePath("writable.txt");

@@ -143,6 +143,11 @@ The filesystem stores up to 64 MiB per origin, including staged writes.
 `navigator.storage.estimate()` includes those bytes in the origin's
 reported storage usage from a Window or dedicated worker.
 
+Existing origin-private handles read the new contents after another
+handle commits a writable stream. A staged writer whose original file
+has since been replaced fails on close. Open a new writer to work from
+the current contents.
+
 #### Dedicated workers
 
 A dedicated worker can open the same origin-private directory with
@@ -176,9 +181,9 @@ shared read-only handle.
 Origin-private file and directory handles support `structuredClone()`,
 same-origin `postMessage()`, and IndexedDB. The receiving environment
 opens a fresh capability on its first filesystem operation. An IndexedDB
-handle can be read after navigation. Deleting the underlying entry makes
-operations that reopen it fail with `NotFoundError`. A different origin
-cannot deserialize the handle.
+handle can be read after navigation. Reading a removed entry rejects
+with `NotFoundError`, including through a handle obtained before
+removal. A different origin cannot deserialize the handle.
 
 #### Restoring native picker handles
 

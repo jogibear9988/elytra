@@ -269,9 +269,13 @@ try {
   const privateRoot = await navigator.storage.getDirectory();
   check(privateRoot instanceof FileSystemDirectoryHandle && privateRoot.name === '', 'origin-private root');
   const privateFile = await privateRoot.getFileHandle('private.txt', { create: true });
+  const privateAlias = await privateRoot.getFileHandle('private.txt');
   const privateStream = await privateFile.createWritable();
   await privateStream.write('private contents');
   await privateStream.close();
+  check(await privateAlias.isSameEntry(privateFile), 'retained alias preserves entry identity after close');
+  check((await privateRoot.resolve(privateAlias)).join('/') === 'private.txt', 'retained alias resolves by locator');
+  check(await (await privateAlias.getFile()).text() === 'private contents', 'retained alias reads committed contents');
   check((await navigator.storage.estimate()).usage >= initialUsage + 'private contents'.length,
     'Window estimate includes private file bytes');
   let quota = false;
@@ -309,11 +313,25 @@ try {
   const fresh = structuredClone(privateFile);
   const [snapshot, permission] = await Promise.all([fresh.getFile(), fresh.queryPermission()]);
   check(await snapshot.text() === 'private contents' && permission === 'granted', 'concurrent first use of cloned handle');
-  const removed = structuredClone(await privateRoot.getFileHandle('removed.txt', { create: true }));
+  const removedFile = await privateRoot.getFileHandle('removed.txt', { create: true });
+  const removed = structuredClone(removedFile);
   await privateRoot.removeEntry('removed.txt');
   let missingFromClone = false;
   try { await removed.getFile(); } catch (error) { missingFromClone = error.name === 'NotFoundError'; }
   check(missingFromClone, 'clone reports a removed private entry');
+  let missingFromExisting = false;
+  try { await removedFile.getFile(); } catch (error) { missingFromExisting = error.name === 'NotFoundError'; }
+  check(missingFromExisting, 'existing handle reports a removed private entry');
+
+  const oldDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
+  await privateRoot.removeEntry('recreated');
+  const currentDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
+  const entry = await oldDirectory.getFileHandle('created.txt', { create: true });
+  const names = [];
+  for await (const name of currentDirectory.keys()) names.push(name);
+  check(names.join(',') === entry.name, 'retained directory handle creates in the current directory');
+  await oldDirectory.removeEntry(entry.name);
+  await privateRoot.removeEntry('recreated');
   await persistHandle(cloned.file);
 
   const clone = new Worker('/clone-worker.js', { type: 'module' });
