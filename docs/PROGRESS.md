@@ -17880,12 +17880,13 @@ so a read decision preserves the independent write state. File-system
 statuses are weakly observed by their handles and use the existing
 Permissions task source.
 
-Rust type checking, Apple Clang checks, the Release LibWeb bindings
-compilation, and the documentation site check passed. Full application
-link and hidden browser acceptance are pending. The fixture covers
-descriptor rejection, read and write decisions, denial, worker storage,
-and an existing non-filesystem permission. Private browsing,
-service-worker startup, and native Linux and Windows acceptance remain open.
+Rust type checking, Apple Clang checks, the macOS Release application
+build, and the documentation site check passed. The hidden production
+browser fixture passed descriptor rejection, read and write decisions,
+denial, worker storage, and an existing non-filesystem permission. It
+also exercised all three pickers and checked saved bytes on disk.
+Private browsing, service-worker startup, and native Linux and Windows
+acceptance remain open.
 
 ## Fix Windows DLL exports for the worker and protocol adapters
 
