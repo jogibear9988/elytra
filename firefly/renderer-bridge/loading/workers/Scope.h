@@ -34,6 +34,15 @@ struct Descriptor {
     std::string creator_environment;
 };
 
+// Keep these exports on their first declarations, before the friend declarations.
+class WEB_API Admission;
+class WEB_API Scope;
+
+WEB_API ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
+
+// Owner-thread only. Resolves/revalidates actual creator identity and binding generation.
+WEB_API GC::Ptr<Web::DOM::Document> owner_document(Scope const&);
+
 class WEB_API Scope final : public std::enable_shared_from_this<Scope> {
 public:
     Descriptor const& descriptor() const;
@@ -62,7 +71,7 @@ public:
 private:
     friend class AgentScope;
     friend class Admission;
-    friend ErrorOr<class Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
+    friend ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
 
     friend GC::Ptr<Web::DOM::Document> owner_document(Scope const&);
 
@@ -107,11 +116,7 @@ private:
 
 WEB_API void install_generation_resolver(Function<Optional<u64>(Web::DOM::Document&)>);
 
-WEB_API ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
-
 WEB_API std::shared_ptr<Scope> current();
-// Owner-thread only. Resolves/revalidates actual creator identity and binding generation.
-WEB_API GC::Ptr<Web::DOM::Document> owner_document(Scope const&);
 
 WEB_API bool bind_environment(Web::HTML::EnvironmentId const&);
 

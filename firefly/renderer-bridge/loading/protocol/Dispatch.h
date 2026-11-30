@@ -10,7 +10,8 @@ WEB_API bool allows_request(Web::Fetch::Infrastructure::FetchParams const&);
 
 WEB_API bool allows_navigation_request(Web::Fetch::Infrastructure::FetchParams const&);
 
-class WEB_API Registration final {
+// Export the entry points individually so the thread-local provider stays inside LibWeb.
+class Registration final {
     AK_ALLOC_WITH_KMALLOC;
     AK_MAKE_NONCOPYABLE(Registration);
 
@@ -19,11 +20,11 @@ class WEB_API Registration final {
 public:
     using Handler = Function<ErrorOr<NonnullRefPtr<Response>>(
         Web::Fetch::Infrastructure::FetchParams const&)>;
-    static ErrorOr<NonnullOwnPtr<Registration>> install(Handler, Handler navigation = {});
+    static WEB_API ErrorOr<NonnullOwnPtr<Registration>> install(Handler, Handler navigation = {});
 
-    ~Registration();
+    WEB_API ~Registration();
 
-    void revoke();
+    WEB_API void revoke();
 
 private:
     struct Provider;

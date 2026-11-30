@@ -17887,6 +17887,20 @@ descriptor rejection, read and write decisions, denial, worker storage,
 and an existing non-filesystem permission. Private browsing,
 service-worker startup, and native Linux and Windows acceptance remain open.
 
+## Fix Windows DLL exports for the worker and protocol adapters
+
+Hosted Windows renderer compilation for `5f626925` stopped in
+`Dispatch.cpp`, `Fetch.cpp`, and `Scope.cpp` before the native
+file-picker gate. Mark worker functions for export on their first
+declarations. Export the protocol registration methods individually
+so the thread-local provider remains internal to LibWeb.
+
+All three affected translation units cross-compiled to Windows x64
+COFF with Clang and a MinGW sysroot. The protocol object's export
+directives list the registration methods and keep the thread-local
+provider internal. Native clang-cl and runtime acceptance remain
+pending in GitHub Actions.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
