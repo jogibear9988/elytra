@@ -362,6 +362,57 @@ const operations = [
     check((await navigator.permissions.query({ name: 'file-system', handle: rememberedNative })).state === 'granted',
       'denied write access leaves the approved read status granted');
   },
+  async () => {
+    const directory = await showDirectoryPicker();
+    const status = await navigator.permissions.query({
+      name: 'file-system', handle: directory, mode: 'readwrite',
+    });
+    check(status.state === 'prompt', 'directory picker defaults to read access');
+    check(await directory.getFileHandle('selected.txt'), 'existing child lookup needs only read access');
+    check(status.state === 'prompt', 'reading a child does not promote permission');
+    let invalid = false;
+    try { await directory.getFileHandle('../bad.txt', { create: true }); }
+    catch (error) { invalid = error.name === 'TypeError'; }
+    check(invalid && navigator.userActivation.isActive, 'invalid child does not start a permission prompt');
+    const changed = new Promise((resolve) => {
+      status.addEventListener('change', () => resolve(status.state), { once: true });
+    });
+    const file = await directory.getFileHandle('directory-prompt.txt', { create: true });
+    check(await changed === 'granted', 'creating a child requests directory write permission');
+    check(await file.queryPermission({ mode: 'readwrite' }) === 'granted', 'child inherits the write grant');
+    await directory.getDirectoryHandle('directory-prompt-folder', { create: true });
+  },
+  async () => {
+    const directory = await showDirectoryPicker();
+    const status = await navigator.permissions.query({
+      name: 'file-system', handle: directory, mode: 'readwrite',
+    });
+    const changed = new Promise((resolve) => {
+      status.addEventListener('change', () => resolve(status.state), { once: true });
+    });
+    let denied = false;
+    try { await directory.removeEntry('directory-prompt.txt'); }
+    catch (error) { denied = error.name === 'NotAllowedError'; }
+    check(denied && await changed === 'denied', 'declining a removal leaves a denied write grant');
+    check(await directory.getFileHandle('directory-prompt.txt'), 'declined removal leaves the file');
+  },
+  async () => {
+    const directory = await showDirectoryPicker();
+    const status = await navigator.permissions.query({
+      name: 'file-system', handle: directory, mode: 'readwrite',
+    });
+    check(status.state === 'prompt', 'new selection starts with a read grant');
+    const changed = new Promise((resolve) => {
+      status.addEventListener('change', () => resolve(status.state), { once: true });
+    });
+    await directory.removeEntry('directory-prompt.txt');
+    check(await changed === 'granted', 'removing an entry may independently request write permission');
+    let missing = false;
+    try { await directory.getFileHandle('directory-prompt.txt'); }
+    catch (error) { missing = error.name === 'NotFoundError'; }
+    check(missing, 'approved removal deletes the file');
+    await directory.removeEntry('directory-prompt-folder');
+  },
 ];
 let step = 0;
 try {

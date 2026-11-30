@@ -36,7 +36,10 @@ public:
             if (auto* box = qobject_cast<QMessageBox*>(object);
                 box && box->text().startsWith("Allow ")) {
                 box->setOption(QMessageBox::Option::DontUseNativeDialog);
-                auto decision = ++m_permission_prompts == 3 ? QMessageBox::No : QMessageBox::Yes;
+                ++m_permission_prompts;
+                auto decision = m_permission_prompts == 3 || m_permission_prompts == 5
+                    ? QMessageBox::No
+                    : QMessageBox::Yes;
                 QTimer::singleShot(0, box, [box, decision] {
                     if (decision == QMessageBox::Yes && box->checkBox()
                         && box->text().contains(" to read "))
@@ -83,6 +86,9 @@ public:
                     dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_FILE"));
                     break;
                 case 2:
+                case 5:
+                case 6:
+                case 7:
                     dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
                     break;
                 case 3:

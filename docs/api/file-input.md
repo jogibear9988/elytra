@@ -131,6 +131,12 @@ to prompt for write permission. The promise rejects with `NotAllowedError`
 if the user refuses or a prompt requires a new gesture. A file selected
 with `showSaveFilePicker()` already has a write grant.
 
+A directory selected with the default read mode can also request a write
+grant. Call `getFileHandle()` or `getDirectoryHandle()` with `{ create: true }`,
+or call `removeEntry()`, during a user gesture. If approval is needed, the
+browser prompts before changing the directory. Read-only lookups leave the
+directory permission unchanged. Workers need an existing write grant.
+
 The browser retains the native paths and grants. Navigation retires grants
 and discards staged writes. Closing a writer publishes its staged contents.
 If the destination has changed since the writer opened, closing rejects

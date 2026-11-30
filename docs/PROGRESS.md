@@ -18185,6 +18185,23 @@ covered the three pickers, cancellation without renewed activation, and
 private storage in windows and workers. Fresh Linux and Windows runtime
 acceptance and service-worker support remain open.
 
+## Request write permission for native directory mutations
+
+Creating children and removing entries in a selected read-only directory
+now use the same native, document-bound permission prompt as opening a
+writable stream. The browser checks gesture and document ownership before
+the prompt, then revalidates ownership before dispatching the pending
+operation. Live permission observers receive approval and denial.
+Existing grants use the direct path and workers still need a grant.
+
+The ordered patch stack applies to the unmodified pin. The hidden macOS
+ARM64 Release filesystem fixture passed after relinking the updated
+renderer and browser components. It checked read-only lookup, invalid
+names, approval before creation, write inheritance by new children,
+refusal without removal, and approval before actual removal. The existing
+picker, staged writer and storage partition checks passed in the same
+fixture. Linux and Windows runtime acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
