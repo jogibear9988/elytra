@@ -18870,6 +18870,22 @@ Both bridge symbols are exported by the candidate LibFetch binary,
 and the macOS Release LibWeb link passed. The protocol runtime probe
 and hidden filesystem fixture still await the complete renderer link.
 
+## Review Ladybird 50f3f97ce for the next pin
+
+Fetched official upstream master at
+`50f3f97ce579f197d9f751dee04f85f540e43b67`. The first patch applies
+in the ordered preflight. The second patch conflicts with upstream
+origin-private filesystem commit `fd9013f2a`, which adds Rust
+FileSystem handles, staged siloed writers, worker IPC and a native
+storage backend. The existing pin and pristine checkout are still
+in place while the current build completes.
+
+The port needs to retain the native picker and drop grant paths,
+permission handling and existing profile data. Upstream's current
+backend explicitly returns unavailable on Windows for descriptor
+transfer. Keep Elytra's Windows provider covered while adapting the
+new common interfaces.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
