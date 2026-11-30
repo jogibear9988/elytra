@@ -1321,6 +1321,103 @@ ErrorOr<void> FileAccessGrants::remove_private_entry(
     return remove_child(*parent, components.last().bytes_as_string_view(), recursive, true);
 }
 
+ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_file(Document owner,
+    String const& token, Optional<String> const& directory_token,
+    Optional<String> const& requested_name)
+{
+    auto source = TRY(lookup(owner, token));
+    if (!source->private_bucket)
+        return Error::from_errno(ENOTSUP);
+    auto const& source_path = *source->private_path;
+    if (source_path.is_empty())
+        return Error::from_errno(EXDEV);
+    if (source->kind != Kind::File)
+        return Error::from_errno(ENOTSUP);
+    auto save_target = m_save_targets.find(token);
+    if (!source->writable || save_target == m_save_targets.end())
+        return Error::from_errno(EACCES);
+
+    auto parent_path = source_path.span().slice(0, source_path.size() - 1);
+    auto destination_path = parent_path;
+    if (directory_token.has_value()) {
+        auto destination = TRY(lookup(owner, *directory_token, Kind::Directory));
+        if (!destination->writable || !destination->private_bucket
+            || !TRY(source->private_bucket->is_same_bucket(*destination->private_bucket)))
+            return Error::from_errno(EACCES);
+        destination_path = destination->private_path->span();
+    }
+
+    if (destination_path.size() >= 64)
+        return Error::from_errno(EINVAL);
+
+    auto name = requested_name.value_or(source_path.last());
+    auto name_bytes = name.bytes_as_string_view();
+#ifndef AK_OS_WINDOWS
+    if (!is_entry_name(name_bytes) || !Utf8View { name_bytes }.validate())
+        return Error::from_errno(EINVAL);
+#endif
+
+    auto source_name = source_path.last().to_byte_string();
+    auto destination_name = name.to_byte_string();
+    Vector<String> new_path;
+    TRY(new_path.try_append(destination_path.data(), destination_path.size()));
+    TRY(new_path.try_append(name));
+    Vector<String> reply_path;
+    TRY(reply_path.try_append(new_path.data(), new_path.size()));
+    Handle result { token, name, Kind::File, move(reply_path), {} };
+
+    auto source_parent = TRY(source->private_bucket->open_locator(parent_path, Kind::Directory));
+    auto new_parent = TRY(source->private_bucket->open_locator(destination_path, Kind::Directory));
+    auto is_same_parent = TRY(same_file_descriptor(*source_parent, *new_parent));
+    if (is_same_parent && source_name == destination_name) {
+        (void)TRY(source->private_bucket->open_locator(source_path.span(), Kind::File));
+        return result;
+    }
+
+#ifdef AK_OS_WINDOWS
+    TRY(WindowsFileAccess::move_private_file(
+        *source_parent, source_name.view(), *new_parent, destination_name.view()));
+#else
+    auto held_source = TRY(open_entry(source_parent->fd(), source_name.view(), Kind::File, true));
+    TRY(WriteSequence::lock(*held_source, WriterLock::Exclusive));
+    auto target = open_entry(new_parent->fd(), destination_name.view(), Kind::File, true);
+    OwnPtr<Core::File> held_destination;
+    if (target.is_error()) {
+        auto error = target.release_error();
+        if (error.is_errno() && error.code() == EINVAL) {
+            struct stat status {};
+            if (fstatat(
+                    new_parent->fd(), destination_name.characters(), &status, AT_SYMLINK_NOFOLLOW)
+                    == 0
+                && S_ISDIR(status.st_mode))
+                return Error::from_errno(EEXIST);
+        }
+
+        if (!error.is_errno() || error.code() != ENOENT)
+            return error;
+    } else {
+        held_destination = target.release_value();
+        if (!TRY(same_file_descriptor(*held_source, *held_destination)))
+            TRY(WriteSequence::lock(*held_destination, WriterLock::Exclusive));
+    }
+
+    if (renameat(source_parent->fd(), source_name.characters(), new_parent->fd(),
+            destination_name.characters())
+        < 0)
+        return Error::from_errno(errno);
+#endif
+
+    // All allocations and lookups precede the rename. Retarget only the
+    // moving grant; other serialized handles keep their own old location.
+    auto& entry = m_entries.find(token)->value;
+    entry.name = move(name);
+    entry.private_path = move(new_path);
+    auto& save = *save_target->value;
+    save.parent = move(new_parent);
+    save.name = move(destination_name);
+    return result;
+}
+
 ErrorOr<void> FileAccessGrants::remove_child(
     Core::File const& directory, StringView name, bool recursive, bool private_entry) const
 {

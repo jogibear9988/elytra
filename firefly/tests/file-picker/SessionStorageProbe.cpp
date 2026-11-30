@@ -225,6 +225,62 @@ int main(int argc, char** argv)
         require(private_saved.bytes() == "session bytes"sv.bytes(),
             "two siloed streams from one private handle publish their separate stages");
 
+        auto moving
+            = MUST(page_grants.child(page, root.token, "moving.txt"sv, Grants::Kind::File, true));
+        auto destination = MUST(
+            page_grants.child(page, root.token, "destination"sv, Grants::Kind::Directory, true));
+        auto old_destination = MUST(
+            page_grants.child(page, destination.token, "moving.txt"sv, Grants::Kind::File, true));
+        auto foreign_root
+            = MUST(page_grants.admit_private(page, view(first_profile), "other-origin"sv));
+        auto source_writer = MUST(page_grants.begin_write(page, moving.token, false));
+        MUST(page_grants.write(page, source_writer, 0, "contents"sv.bytes()));
+        require(page_grants.move_private_file(page, moving.token, destination.token, {}).is_error(),
+            "a staged source cannot be moved");
+        MUST(page_grants.finish_write(page, source_writer, true));
+        require(
+            page_grants.move_private_file(page, moving.token, foreign_root.token, {}).is_error(),
+            "an origin-private move cannot cross a bucket");
+        require(page_grants.move_private_file(worker, moving.token, {}, "renamed.txt"_string)
+                    .is_error(),
+            "a different document cannot move a file by token");
+        require(page_grants.move_private_file(page, moving.token, {}, ".."_string).is_error(),
+            "a move accepts a single filename component");
+
+        auto destination_lock
+            = MUST(page_grants.begin_sync(page, old_destination.token, false, false));
+        auto during_move = page_grants.move_private_file(page, moving.token, destination.token, {});
+        require(during_move.is_error() && during_move.error().code() == ENOLCK,
+            "a move cannot replace a locked destination");
+        page_grants.close_sync(page, destination_lock);
+
+        auto moved = MUST(page_grants.move_private_file(page, moving.token, destination.token, {}));
+        require(moved.token == moving.token && moved.name == "moving.txt"sv
+                && moved.private_path->size() == 2
+                && moved.private_path->first() == "destination"sv,
+            "a move keeps the grant token and returns the new locator");
+        auto moved_bytes = MUST(page_grants.read(page, moving.token, 0, 32));
+        require(moved_bytes.bytes() == "contents"sv.bytes()
+                && page_grants.child(page, root.token, "moving.txt"sv, Grants::Kind::File)
+                    .is_error(),
+            "moving replaces the destination and clears the old name");
+        auto renamed
+            = MUST(page_grants.move_private_file(page, moving.token, {}, "renamed.txt"_string));
+        require(renamed.name == "renamed.txt"sv && renamed.private_path->last() == "renamed.txt"sv,
+            "renaming updates the path within the current parent");
+        auto after_move = MUST(page_grants.begin_write(page, moving.token, true));
+        MUST(page_grants.write(page, after_move, 8, "!"sv.bytes()));
+        MUST(page_grants.finish_write(page, after_move, true));
+        auto saved_after_move = MUST(page_grants.read(page, moving.token, 0, 32));
+        require(saved_after_move.bytes() == "contents!"sv.bytes(),
+            "a stream opened after a move writes to the new location");
+        MUST(page_grants.remove_private_entry(page, moving.token, false));
+        MUST(page_grants.remove_private_entry(page, destination.token, false));
+        page_grants.release(page, moving.token);
+        page_grants.release(page, destination.token);
+        page_grants.release(page, old_destination.token);
+        page_grants.release(page, foreign_root.token);
+
         auto sync = MUST(worker_grants.begin_sync(worker, copied.token, true, true));
         constexpr u64 private_quota = 64 * 1024 * 1024;
         auto oversized_write = worker_grants.sync_write(

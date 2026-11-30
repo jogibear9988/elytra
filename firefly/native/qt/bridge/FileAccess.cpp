@@ -419,6 +419,31 @@ namespace {
             return;
         }
 
+        if (operation == "movePrivateFile"sv) {
+            auto directory = options.get_string("other"sv);
+            auto name = options.get_string("name"sv);
+            if ((options.has("other"sv)
+                    && (!directory.has_value() || directory->byte_count() != 36))
+                || (options.has("name"sv) && !name.has_value())) {
+                reply.fail("TypeError"sv);
+                return;
+            }
+
+            auto directory_token
+                = directory.has_value() ? Optional<String> { *directory } : Optional<String> {};
+            auto requested_name
+                = name.has_value() ? Optional<String> { *name } : Optional<String> {};
+            auto result
+                = grants.move_private_file(reply.document, *token, directory_token, requested_name);
+            if (result.is_error()) {
+                reply.fail(result.error());
+                return;
+            }
+
+            reply.send(handle_info(result.value(), move(permission)));
+            return;
+        }
+
         if (operation == "removePrivateEntry"sv) {
             auto result = grants.remove_private_entry(
                 reply.document, *token, options.get_bool("recursive"sv).value_or(false));

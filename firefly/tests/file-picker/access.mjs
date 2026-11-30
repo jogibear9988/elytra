@@ -599,6 +599,28 @@ try {
     check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
   }
 
+  if (new URL(location.href).searchParams.has('check-private-move')) {
+    const file = await privateRoot.getFileHandle('move-source.txt', { create: true });
+    const destination = await privateRoot.getDirectoryHandle('move-destination', { create: true });
+    const writer = await file.createWritable();
+    await writer.write('portable file move');
+    await writer.close();
+
+    await file.move(destination);
+    check((await destination.resolve(file)).join('/') === 'move-source.txt', 'move keeps the name');
+    await destination.getFileHandle('replacement.txt', { create: true });
+    await file.move(destination, 'replacement.txt');
+    check(file.name === 'replacement.txt', 'move updates the live name');
+    check(await (await file.getFile()).text() === 'portable file move', 'move replaces the destination bytes');
+
+    await file.move('renamed.txt');
+    const restored = structuredClone(file);
+    check(restored.name === 'renamed.txt' && await restored.isSameEntry(file), 'serialized move uses the new locator');
+    check(await (await restored.getFile()).text() === 'portable file move', 'the moved handle reopens after cloning');
+    await destination.removeEntry('renamed.txt');
+    await privateRoot.removeEntry(destination.name);
+  }
+
   const oldDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
   await privateRoot.removeEntry('recreated');
   const currentDirectory = await privateRoot.getDirectoryHandle('recreated', { create: true });
@@ -1118,7 +1140,8 @@ try {
     const origin = `http://127.0.0.1:${otherOrigin.address().port}`;
     window = new BrowserWindow({ width: 640, height: 400 });
     const directRemoval = process.env.ELYTRA_TEST_DIRECT_REMOVAL ? '&check-direct-removal' : '';
-    await window.loadURL(`${base}/?clone-origin=${origin}${directRemoval}`);
+    const privateMove = process.env.ELYTRA_TEST_PRIVATE_MOVE ? '&check-private-move' : '';
+    await window.loadURL(`${base}/?clone-origin=${origin}${directRemoval}${privateMove}`);
     let title;
     for (let i = 0; i < 1000; i++) {
       title = window.webContents.getTitle();

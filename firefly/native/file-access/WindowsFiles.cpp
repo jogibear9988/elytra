@@ -460,8 +460,8 @@ ErrorOr<void> discard_stage(Core::File const& file)
     return {};
 }
 
-ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
-    StringView original_version)
+static ErrorOr<void> rename_relative(
+    Core::File const& file, Core::File const& directory, StringView name, bool replace)
 {
     if (!valid_name(name))
         return Error::from_errno(EINVAL);
@@ -469,32 +469,65 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     if (wide.size() > 256)
         return Error::from_errno(EINVAL);
 
+    // Rename against the directory handle, with POSIX replacement semantics
+    // so opened handles to the previous file stay valid.
+    alignas(FILE_RENAME_INFO) u8 storage[sizeof(FILE_RENAME_INFO) + 256 * sizeof(wchar_t)] {};
+    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage);
+    constexpr DWORD replace_if_exists = 0x1;
+    constexpr DWORD posix_semantics = 0x2;
+    rename->Flags = posix_semantics | (replace ? replace_if_exists : 0);
+    rename->RootDirectory = AK::to_handle(directory.fd());
+    rename->FileNameLength = static_cast<DWORD>((wide.size() - 1) * sizeof(wchar_t));
+    memcpy(rename->FileName, wide.data(), wide.size() * sizeof(wchar_t));
+    auto length
+        = static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + wide.size() * sizeof(wchar_t));
+    if (!SetFileInformationByHandle(AK::to_handle(file.fd()), FileRenameInfoEx, rename, length))
+        return win32_error(GetLastError());
+    return {};
+}
+
+ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory, StringView name,
+    StringView original_version)
+{
     auto current = TRY(open_writable_child(directory, name, false));
     if (TRY(version(*current)).fingerprint != original_version)
         return Error::from_errno(EAGAIN);
     TRY(check_replaceable_file(*current));
     TRY(copy_access_policy(*current, stage));
     TRY(flush(stage));
-    auto stage_handle = AK::to_handle(stage.fd());
 
-    // The target is a single name relative to the directory handle. POSIX
-    // replacement semantics keep already opened handles to the old file valid.
-    alignas(FILE_RENAME_INFO) u8 storage[sizeof(FILE_RENAME_INFO) + 256 * sizeof(wchar_t)] {};
-    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage);
-    constexpr DWORD replace_if_exists = 0x1;
-    constexpr DWORD posix_semantics = 0x2;
-    rename->Flags = replace_if_exists | posix_semantics;
-    rename->RootDirectory = AK::to_handle(directory.fd());
-    rename->FileNameLength = static_cast<DWORD>((wide.size() - 1) * sizeof(wchar_t));
-    memcpy(rename->FileName, wide.data(), wide.size() * sizeof(wchar_t));
-    auto length
-        = static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + wide.size() * sizeof(wchar_t));
     auto destination = TRY(open_writable_child(directory, name, false));
     if (TRY(version(*destination)).fingerprint != original_version)
         return Error::from_errno(EAGAIN);
-    if (!SetFileInformationByHandle(stage_handle, FileRenameInfoEx, rename, length))
-        return win32_error(GetLastError());
-    return {};
+    return rename_relative(stage, directory, name, true);
+}
+
+ErrorOr<void> move_private_file(Core::File const& source_directory, StringView source_name,
+    Core::File const& destination_directory, StringView destination_name)
+{
+    auto source
+        = TRY(open_relative(source_directory, source_name, Kind::File, Access::RemoveLocked));
+    TRY(lock_file(*source, true));
+    ScopeGuard unlock_source = [&] { unlock_file(*source); };
+
+    auto destination
+        = open_relative(destination_directory, destination_name, Kind::File, Access::RemoveLocked);
+    if (destination.is_error()) {
+        auto error = destination.release_error();
+        if (error.is_errno() && error.code() == ENOENT)
+            return rename_relative(*source, destination_directory, destination_name, false);
+        if (error.is_errno() && error.code() == EISDIR)
+            return Error::from_errno(EEXIST);
+        return error;
+    }
+
+    auto target = destination.release_value();
+    if (TRY(is_same_entry(*source, *target)))
+        return rename_relative(*source, destination_directory, destination_name, false);
+
+    TRY(lock_file(*target, true));
+    ScopeGuard unlock_target = [&] { unlock_file(*target); };
+    return rename_relative(*source, destination_directory, destination_name, true);
 }
 
 ErrorOr<void> lock_file(Core::File const& file, bool exclusive)

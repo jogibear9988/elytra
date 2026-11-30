@@ -54,6 +54,11 @@ def main():
         action="store_true",
         help="require FileSystemHandle.remove() support from --probe",
     )
+    parser.add_argument(
+        "--check-private-move",
+        action="store_true",
+        help="require FileSystemHandle.move() for origin-private files from --probe",
+    )
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
@@ -61,10 +66,13 @@ def main():
         profile, target = prepare_trial(root / "current")
         if args.check_direct_removal:
             os.environ["ELYTRA_TEST_DIRECT_REMOVAL"] = "1"
+        if args.check_private_move:
+            os.environ["ELYTRA_TEST_PRIVATE_MOVE"] = "1"
         try:
             check_trial(args.probe, fixture, profile, target)
         finally:
             os.environ.pop("ELYTRA_TEST_DIRECT_REMOVAL", None)
+            os.environ.pop("ELYTRA_TEST_PRIVATE_MOVE", None)
         if args.previous_probe:
             profile, target = prepare_trial(root / "previous")
             port_file = root / "origin-port"

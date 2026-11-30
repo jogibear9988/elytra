@@ -856,7 +856,7 @@ index b95ce27b00f085c490e36c228d09139f816725a2..557201cb59100cb1457061256f693457
 +    );
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
-index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a942f85c8db 100644
+index 304339a02c676776bd41aef0933e2232593a583f..3580d21970813a4cb2bb92ae3863b25b78044ddb 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_handle.rs
 @@ -7,31 +7,50 @@
@@ -980,7 +980,27 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          if paths.iter().any(|path| Self::is_held(&held_paths, path)) {
              return None;
          }
-@@ -173,6 +229,29 @@ impl FileSystemHandle {
+@@ -163,6 +219,19 @@ impl FileSystemHandle {
+ 
+     // https://fs.spec.whatwg.org/#dom-filesystemhandle-name
+     pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
++        if let Some(native) = self.native() {
++            let mut name = Vec::new();
++            // SAFETY: The provider borrows the live handle and copies the name synchronously.
++            unsafe {
++                web_provider_file_system_name(
++                    native.as_ptr(),
++                    (&raw mut name).cast(),
++                    copy_native_bytes,
++                )
++            };
++            return Ok(UsvString::from_utf8(&String::from_utf8_lossy(&name)));
++        }
++
+         // The name getter steps are to return the last item (a string) of this's locator's path.
+         Ok(UsvString::from_utf8(self.locator.borrow().name()))
+     }
+@@ -173,6 +242,29 @@ impl FileSystemHandle {
          cx: &mut CallContext,
          other: AnyFileSystemHandle,
      ) -> WebIdlResult<WebIdlPromise> {
@@ -1010,7 +1030,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          // 1. Let realm be this's relevant Realm.
          let realm = self.realm;
  
-@@ -196,8 +275,66 @@ impl FileSystemHandle {
+@@ -196,9 +288,71 @@ impl FileSystemHandle {
          Ok(p)
      }
  
@@ -1070,15 +1090,72 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
 +
      // https://github.com/whatwg/fs/pull/10
 -    pub(crate) fn move_to_name(&self, cx: &mut CallContext, name: UsvString) -> WebIdlResult<WebIdlPromise> {
+-        Ok(self.r#move(cx, None, Some(name.to_utf8())))
 +    pub(crate) fn move_to_name(
 +        &self,
 +        cx: &mut CallContext,
 +        name: UsvString,
 +    ) -> WebIdlResult<WebIdlPromise> {
-         Ok(self.r#move(cx, None, Some(name.to_utf8())))
++        let name = name.to_utf8();
++        if self.native().is_some() {
++            return self.move_provider_file(cx, None, Some(&name));
++        }
++        Ok(self.r#move(cx, None, Some(name)))
      }
  
-@@ -255,7 +392,11 @@ impl FileSystemHandle {
+     // https://github.com/whatwg/fs/pull/10
+@@ -209,8 +363,48 @@ impl FileSystemHandle {
+         name: Option<UsvString>,
+     ) -> WebIdlResult<WebIdlPromise> {
+         let parent: &FileSystemDirectoryHandle = &parent;
+-        let destination = parent.parent().locator();
+-        Ok(self.r#move(cx, Some(destination), name.map(|name| name.to_utf8())))
++        let parent = parent.parent();
++        let name = name.map(|name| name.to_utf8());
++        if self.native().is_some() {
++            return self.move_provider_file(cx, Some(parent), name.as_deref());
++        }
++        if parent.native().is_some() {
++            return Err(Exception::Dom(
++                "InvalidModificationError",
++                Utf16String::from_utf8("Moving between providers is unsupported"),
++            ));
++        }
++        Ok(self.r#move(cx, Some(parent.locator()), name))
++    }
++
++    fn move_provider_file(
++        &self,
++        cx: &mut CallContext,
++        destination: Option<&Self>,
++        name: Option<&str>,
++    ) -> WebIdlResult<WebIdlPromise> {
++        let native = self.native().expect("native provider move");
++        let parent = match destination {
++            Some(destination) => destination.native().map(CppCell::as_ptr).ok_or_else(|| {
++                Exception::Dom(
++                    "InvalidModificationError",
++                    Utf16String::from_utf8("Moving between providers is unsupported"),
++                )
++            })?,
++            None => core::ptr::null_mut(),
++        };
++        let result = create_promise(cx.vm(), self.realm);
++        // SAFETY: The provider roots the handles and promise across IPC and copies the name here.
++        unsafe {
++            web_provider_move_private_file(
++                native.as_ptr(),
++                parent,
++                ak::Span::new(name.unwrap_or_default().as_bytes()),
++                name.is_some(),
++                result.as_ptr().cast(),
++            )
++        };
++        Ok(result)
+     }
+ 
+     /// The steps of move(), which make the entry of this's locator the child of the directory entry that
+@@ -255,7 +449,11 @@ impl FileSystemHandle {
                      return Err(None);
                  }
                  // NB: The root of a file system is the child of nothing, and stays where it is.
@@ -1091,7 +1168,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
                      return Err(Some(FileSystemError::InvalidModification));
                  };
                  let destination = destination.unwrap_or_else(|| FileSystemLocator {
-@@ -279,8 +420,32 @@ impl FileSystemHandle {
+@@ -279,8 +477,32 @@ impl FileSystemHandle {
      }
  
      // https://github.com/whatwg/fs/pull/9
@@ -1125,7 +1202,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          enqueue_steps(
              cx.vm(),
              result,
-@@ -305,22 +470,47 @@ impl FileSystemHandle {
+@@ -305,22 +527,47 @@ impl FileSystemHandle {
      }
  
      /// The serialization steps of a FileSystemHandle, https://fs.spec.whatwg.org/#filesystemhandle
@@ -1177,7 +1254,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
      }
  
      /// The deserialization steps of a FileSystemHandle of the kind, https://fs.spec.whatwg.org/#filesystemhandle
-@@ -329,9 +519,12 @@ impl FileSystemHandle {
+@@ -329,9 +576,12 @@ impl FileSystemHandle {
          serialized: &mut SerializationReader,
          kind: Option<FileSystemHandleKind>,
      ) -> WebIdlResult<Self> {
@@ -1192,7 +1269,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          };
  
          // 1. If serialized.[[Origin]] is not same origin with value's relevant settings object's origin, then throw a
-@@ -340,21 +533,63 @@ impl FileSystemHandle {
+@@ -340,21 +590,63 @@ impl FileSystemHandle {
          // NB: An environment that no storage key is obtained for, as one with an opaque origin, has no file system
          //     whose entries a handle could locate.
          let settings = relevant_settings_object(cx.realm().global_object());
@@ -1263,7 +1340,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          let root = read_string(serialized)?;
          let path_size = serialized.read_u32()?;
          let mut path = Vec::new();
-@@ -362,7 +597,9 @@ impl FileSystemHandle {
+@@ -362,7 +654,9 @@ impl FileSystemHandle {
              path.push(read_string(serialized)?);
          }
          if path.is_empty() {
@@ -1274,7 +1351,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
          }
          Ok(Self::new(
              cx.realm(),
-@@ -382,11 +619,51 @@ impl Serializable for FileSystemHandle {
+@@ -382,11 +676,63 @@ impl Serializable for FileSystemHandle {
          serialized: &mut SerializationWriter,
          _for_storage: bool,
      ) -> WebIdlResult<()> {
@@ -1299,6 +1376,18 @@ index 304339a02c676776bd41aef0933e2232593a583f..38a843a25ec6369641aec476454c8a94
 +}
 +
 +unsafe extern "C" {
++    fn web_provider_file_system_name(
++        handle: *mut c_void,
++        out: *mut c_void,
++        copy: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
++    );
++    fn web_provider_move_private_file(
++        handle: *mut c_void,
++        destination: *mut c_void,
++        name: ak::Span<'_, u8>,
++        has_name: bool,
++        promise: *mut c_void,
++    );
 +    fn web_provider_remove_private_entry(
 +        handle: *mut c_void,
 +        recursive: bool,
@@ -3179,10 +3268,10 @@ index 0000000000000000000000000000000000000000..d9b2235fdc8cfae36870a7abd8bbee69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8d42d6e38adcded701afd0d7aa4ac07f332b57e6
+index 0000000000000000000000000000000000000000..11bb1c83e46dcee93124469891f652672bd2769f
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3217,6 +3306,7 @@ index 0000000000000000000000000000000000000000..8d42d6e38adcded701afd0d7aa4ac07f
 +
 +    WebIDL::ExceptionOr<void> is_same_entry(FileSystemHandle&, GC::Ref<WebIDL::Promise>);
 +    void remove_private_entry(bool recursive, GC::Ref<WebIDL::Promise>);
++    void move_private_file(FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise>);
 +
 +    bool is_origin_private() const { return m_private_path.has_value(); }
 +
@@ -3355,10 +3445,10 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b169a86c85a0805cde77087df7d6beef4d1fd9f
+index 0000000000000000000000000000000000000000..33f7697c04216673a56589e067d0e0f67a3d8080
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,665 @@
+@@ -0,0 +1,722 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3391,6 +3481,9 @@ index 0000000000000000000000000000000000000000..4b169a86c85a0805cde77087df7d6bee
 +
 +extern "C" {
 +void web_provider_remove_private_entry(FileSystemHandle*, bool recursive, WebIDL::Promise*);
++void web_provider_move_private_file(FileSystemHandle*, FileSystemHandle*, ReadonlyBytes name, bool has_name,
++    WebIDL::Promise*);
++void web_provider_file_system_name(FileSystemHandle const*, void*, CopyReferenceBytes);
 +bool web_native_file_system_serialize(FileSystemHandle const*, void*, CopyReferenceBytes);
 +GC::Cell* web_native_file_system_deserialize(HTML::EnvironmentSettingsObject*, ReadonlyBytes, bool, bool, void*, CopyReferenceBytes);
 +void web_native_file_system_same_entry(FileSystemHandle*, FileSystemHandle*, WebIDL::Promise*);
@@ -3424,6 +3517,27 @@ index 0000000000000000000000000000000000000000..4b169a86c85a0805cde77087df7d6bee
 +    auto result = directory->resolve(*other, *promise);
 +    if (result.is_exception())
 +        WebIDL::reject_promise_with_exception(*promise, result.release_error());
++}
++
++void web_provider_move_private_file(FileSystemHandle* handle, FileSystemHandle* destination,
++    ReadonlyBytes name, bool has_name, WebIDL::Promise* promise)
++{
++    Optional<String> requested_name;
++    if (has_name) {
++        auto decoded = String::from_utf8(StringView(name));
++        if (decoded.is_error()) {
++            reject(*promise, "TypeError"sv);
++            return;
++        }
++        requested_name = decoded.release_value();
++    }
++    handle->move_private_file(destination, move(requested_name), *promise);
++}
++
++void web_provider_file_system_name(FileSystemHandle const* handle, void* output, CopyReferenceBytes copy)
++{
++    auto name = handle->name().to_well_formed_utf8();
++    copy(output, name.bytes());
 +}
 +
 +void web_provider_remove_private_entry(FileSystemHandle* handle, bool recursive, WebIDL::Promise* promise)
@@ -3843,6 +3957,39 @@ index 0000000000000000000000000000000000000000..4b169a86c85a0805cde77087df7d6bee
 +            WebIDL::resolve_promise(*promise, wrapper.ptr());
 +        });
 +    return {};
++}
++
++void FileSystemHandle::move_private_file(
++    FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise> promise)
++{
++    if (!is_origin_private() || kind() != Bindings::FileSystemHandleKind::File) {
++        reject(*promise, "NotSupportedError"sv);
++        return;
++    }
++    if (destination && (!destination->is_origin_private() || &destination->environment() != &environment())) {
++        reject(*promise, "InvalidModificationError"sv);
++        return;
++    }
++
++    JsonObject options;
++    options.set("operation"sv, "movePrivateFile"sv);
++    if (name.has_value())
++        options.set("name"sv, name.release_value());
++    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](
++                                      JsonObject result, ByteBuffer) {
++        if (reject_if_failed(*promise, result))
++            return;
++
++        auto updated_name = result.get_string("name"sv);
++        auto updated_path = result.get_array("privatePath"sv);
++        if (!updated_name.has_value() || !updated_path.has_value()) {
++            reject(*promise, "UnknownError"sv);
++            return;
++        }
++        self->m_name = Utf16String::from_utf8(*updated_name);
++        self->m_private_path = updated_path.release_value();
++        WebIDL::resolve_promise(*promise);
++    }, destination);
 +}
 +
 +void FileSystemHandle::remove_private_entry(bool recursive, GC::Ref<WebIDL::Promise> promise)

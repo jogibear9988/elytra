@@ -19265,6 +19265,23 @@ after an unrelated replacement. The browser fixture now checks a restored
 read-only clone after saving through another handle. JavaScript syntax
 checks passed. Runtime acceptance on the refreshed renderer is pending.
 
+## Move and rename origin-private files
+
+The browser provider can rename a private file or move it to an
+authenticated directory in the same bucket. It takes exclusive locks on
+the source and an existing destination before replacing that file. The
+moving grant keeps its token and receives the new locator and save
+target. Moves of directories and picker-granted files remain unsupported
+in the browser provider.
+
+The macOS ARM64 session fixture passed with rename, replacement, cross-
+document and cross-bucket rejection, locked source and destination,
+reopening by the updated path, and writing after the move. The browser
+IPC handler and refreshed LibWeb C++ adapter passed syntax checks. The
+refreshed Rust bindings passed Cargo Release checking with generated
+WebIDL bindings. The move-specific browser fixture is opt-in while the
+previous renderer snapshot finishes its existing acceptance run.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
