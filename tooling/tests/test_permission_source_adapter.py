@@ -25,7 +25,7 @@ class PermissionSources(unittest.TestCase):
     def test_cpp_exact_reversal_and_security_order(self):
         for name, (relative, expected) in cpp.PINS.items():
             original = (ROOT / "vendor/ladybird" / relative).read_text()
-            self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), expected)
+            self.assertIn(hashlib.sha256(original.encode()).hexdigest(), expected)
             result = cpp.adapt(name, original)
             prefix, replacements = cpp.changes(name, original)
             restored = result.removeprefix(prefix)

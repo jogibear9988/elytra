@@ -5,12 +5,13 @@ import argparse
 import hashlib
 from pathlib import Path
 from prepare_file_read_scope import compose as scope_compose
+from prepare_permission_hooks import PINS
 from prepare_permission_hooks import adapt as permission_adapt
 
 # Validate navigation and document identity again after each owned callback.
 # The upstream population and response-transfer order stays in the original body.
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f"
+EXPECTED = PINS["WebContentPage.cpp"][1]
 SEAM = "    if (auto* webdriver_bidi = WebDriverBiDi::the())\n        webdriver_bidi->did_receive_event(*this, navigable_id, name, move(params));"
 HOOK = "    if (Firefly::receive_native_ipc(*this, navigable_id, name, params)) return;\n"
 
@@ -84,13 +85,13 @@ def revert(source):
         if source.count(hook + original) != 1:
             raise ValueError("Missing/duplicate native IPC hook")
         source = source.replace(hook + original, original)
-    if hashlib.sha256(source.encode()).hexdigest() != EXPECTED:
+    if hashlib.sha256(source.encode()).hexdigest() not in EXPECTED:
         raise ValueError("Native IPC hook original fingerprint differs")
     return source
 
 
 def adapt(source):
-    if hashlib.sha256(source.encode()).hexdigest() != EXPECTED:
+    if hashlib.sha256(source.encode()).hexdigest() not in EXPECTED:
         raise ValueError("Review WebContentPage native IPC source fingerprint")
     if source.count(SEAM) != 1 or source.count(NAV_SEAM) != 1 or source.count(DOC_SEAM) != 1:
         raise ValueError("Review WebContentPage IPC seam")
@@ -111,7 +112,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     path = ROOT / "vendor/ladybird/Libraries/LibWebView/WebContentPage.cpp"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != EXPECTED:
+    if hashlib.sha256(path.read_bytes()).hexdigest() not in EXPECTED:
         raise SystemExit("Review owned native IPC event adapter before updating Ladybird")
     original = path.read_text()
     output = adapt(original)

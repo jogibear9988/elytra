@@ -7,7 +7,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/ladybird/Libraries/LibWeb/HTML/HTMLInputElement.cpp"
-EXPECTED = "02d84a384bd732c29e47fd9e950ceea05ebd4bcfb1351ecca6055ca8009e5fb3"
+# The layout classification moved out of HTMLInputElement before 2ac1a9e62.
+EXPECTED = (
+    "02d84a384bd732c29e47fd9e950ceea05ebd4bcfb1351ecca6055ca8009e5fb3",
+    "83967abda8906ba4e48541c259dfe5729805bd68b9b631202a4ae8c6f0cc7428",
+)
 INCLUDE = '#include "files/Origins.h"\n#include <LibGC/Root.h>\n'
 LIST = "    auto files = FileAPI::FileList::create();"
 ROOTED = "\n    GC::Root file_origin_list { files };"
@@ -28,7 +32,7 @@ def adapt(source):
 
 def prepare(output, input_source=SOURCE):
     original = input_source.read_bytes()
-    if hashlib.sha256(original).hexdigest() != EXPECTED:
+    if hashlib.sha256(original).hexdigest() not in EXPECTED:
         raise ValueError("Review owned file-origin adapter against updated upstream")
     source = original.decode()
     generated = adapt(source)

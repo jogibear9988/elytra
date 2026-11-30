@@ -113,9 +113,9 @@ def compose(original, prefix, edits):
     return prefix + output
 
 
-def read_source(root, path, digest):
+def read_source(root, path, *digests):
     source = (root / path).read_bytes()
-    if hashlib.sha256(source).hexdigest() != digest:
+    if hashlib.sha256(source).hexdigest() not in digests:
         raise ValueError(f"Review Fetch adapter drift in {path}")
     return source.decode()
 
@@ -154,6 +154,8 @@ def main():
                 args.upstream,
                 AGENT,
                 "94635dea8ef920d9ce13839b87185bb88291e73599ad7844c93d05cf6c2e921b",
+                # 2ac1a9e62 adds the Accept header for the text destination.
+                "85f9f9444d5241f40fcb681a65ade1951ccff97caa7932f1f9e1ca78200d2099",
             ),
             AGENT_PREFIX,
             ((BIND, BIND_HOOK + BIND),),

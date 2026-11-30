@@ -9,19 +9,21 @@ from pathlib import Path
 # canvas fallback seams and authored-background/opaque-canvas decisions remain native.
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "canvas/Canvas.h"\n'
-# Reviewed 55a562cf: the new layout and child color-scheme inputs retain
-# the authored-background blend and opaque child-canvas conditions. The
-# composition changes only the native fallback base.
+# The authored-background blend and opaque child-canvas conditions are unchanged
+# in 2ac1a9e62. Document.cpp adds filesystem cleanup and moves the blocker include.
 ENTRIES = {
     "Document.cpp": (
         "Libraries/LibWeb/DOM/Document.cpp",
-        "83316cc59f2cd3f6d95f0961d45330d091edf54bb6251bc42da2da319f8ff4ff",
+        (
+            "83316cc59f2cd3f6d95f0961d45330d091edf54bb6251bc42da2da319f8ff4ff",
+            "3da49758a9cc0a925961c8d0f3bffc51478d7b850081bf6fc68256f86ca34540",
+        ),
         "    return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));\n",
         "    return Firefly::Canvas::base(*this, CSS::SystemColor::canvas(canvas_color_scheme(read))).blend(background_color(read));\n",
     ),
     "PaintingRustBridge.cpp": (
         "Libraries/LibWeb/Painting/PaintingRustBridge.cpp",
-        "1f3c005f30d50c1823c1aea9ee8cd1b70b4ff4e60cd99e44bc8878859b6eeb3d",
+        ("1f3c005f30d50c1823c1aea9ee8cd1b70b4ff4e60cd99e44bc8878859b6eeb3d",),
         "        inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);\n",
         "        inputs.canvas_color = Firefly::Canvas::base(document, CSS::SystemColor::canvas(color_scheme));\n",
     ),
@@ -36,9 +38,9 @@ def adapt(source, seam, hook):
 
 def prepare(output_directory, root=ROOT):
     outputs = {}
-    for name, (relative, digest, seam, hook) in ENTRIES.items():
+    for name, (relative, reviewed_digests, seam, hook) in ENTRIES.items():
         path = root / "vendor/ladybird" / relative
-        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if hashlib.sha256(path.read_bytes()).hexdigest() not in reviewed_digests:
             raise ValueError("Review pinned native canvas seam: " + relative)
         original = path.read_text()
         output = adapt(original, seam, hook)

@@ -14,12 +14,16 @@ import re
 
 # Reviewed f9acbe91: retain upstream backing-store retirement, compositor
 # frame snapshots and the guarded HubConnection destructor.
+# The 2ac1a9e62 view forwards physical key codes through the original queue.
 PINS = {
-    "RemoteView.h": "6d80303bbbf5250354a3c4413a6fca49c5833054a88689e0f4b4dc118b58a71b",
-    "RemoteView.cpp": "6e62f34a89d3c2a158d824ec0bfd0175b93f32088f08c446fd1296a100b9f758",
-    "HubConnection.cpp": "d4c6ffc9586600e14b53bb557fcb9f47613a7eba4dcb4f205d1bdb7c02738d24",
-    "WebContentView.cpp": "cbf48071242d92f94bec768f5ac7a84afc0cd6bcc6f2ff957d84f8818196702f",
-    "ContextMenus.cpp": "1597a3e68f6ff66585b1a473ac304ca6acd7e41b8eec8261839972ee054b3bcf",
+    "RemoteView.h": ("6d80303bbbf5250354a3c4413a6fca49c5833054a88689e0f4b4dc118b58a71b",),
+    "RemoteView.cpp": ("6e62f34a89d3c2a158d824ec0bfd0175b93f32088f08c446fd1296a100b9f758",),
+    "HubConnection.cpp": ("d4c6ffc9586600e14b53bb557fcb9f47613a7eba4dcb4f205d1bdb7c02738d24",),
+    "WebContentView.cpp": (
+        "cbf48071242d92f94bec768f5ac7a84afc0cd6bcc6f2ff957d84f8818196702f",
+        "980fff7fab218a140be0fcb2caa05e0ead8caab1ec26ba3f57cfc681a49715f7",
+    ),
+    "ContextMenus.cpp": ("1597a3e68f6ff66585b1a473ac304ca6acd7e41b8eec8261839972ee054b3bcf",),
 }
 
 
@@ -345,7 +349,7 @@ void retire_ui_client(Ladybird::HubConnection& connection)
 
 
 def compose(name, data):
-    if hashlib.sha256(data).hexdigest() != PINS[name]:
+    if hashlib.sha256(data).hexdigest() not in PINS[name]:
         raise ValueError(f"Pinned upstream frontend source changed: {name}")
     original = data.decode("utf-8")
     return transform(name, original).encode("utf-8")

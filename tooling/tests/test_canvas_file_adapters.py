@@ -89,7 +89,7 @@ def file_checks(module, directory, seams):
         for seam in seams:
             for invalid in (original.replace(seam, ""), original + seam):
                 drift.write_text(invalid)
-                module.EXPECTED = hashlib.sha256(drift.read_bytes()).hexdigest()
+                module.EXPECTED = (hashlib.sha256(drift.read_bytes()).hexdigest(),)
                 for destination in (absent, output):
                     rejects(lambda: module.prepare(destination, drift))
                     assert not absent.parent.exists()

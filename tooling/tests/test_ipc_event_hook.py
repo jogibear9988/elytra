@@ -20,7 +20,7 @@ def rejected(callback):
 def main():
     path = ROOT / "vendor/ladybird/Libraries/LibWebView/WebContentPage.cpp"
     raw = path.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == EXPECTED
+    assert hashlib.sha256(raw).hexdigest() in EXPECTED
     original = raw.decode()
     generated = adapt(original)
     assert revert(generated) == original

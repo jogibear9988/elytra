@@ -7,18 +7,25 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# The new page/client revisions add origin-private storage requests and release handling.
 PINS = {
     "Permissions.cpp": (
         "Libraries/LibWeb/PermissionsAPI/Permissions.cpp",
-        "b531f887417678a639d5ab957a30e20e6623c4659835bbe2db4afdf90c03c3ad",
+        ("b531f887417678a639d5ab957a30e20e6623c4659835bbe2db4afdf90c03c3ad",),
     ),
     "WebContentPage.cpp": (
         "Libraries/LibWebView/WebContentPage.cpp",
-        "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
+        (
+            "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
+            "1ae5381479a725c712cb425c076d77990ce7a01c24fed7ca4b76068c00a5dd24",
+        ),
     ),
     "WebContentClient.cpp": (
         "Libraries/LibWebView/WebContentClient.cpp",
-        "7441dd86d7919eba663d44a7a17e729907e2a22d4c03e62d7ad764a3fac74d4c",
+        (
+            "7441dd86d7919eba663d44a7a17e729907e2a22d4c03e62d7ad764a3fac74d4c",
+            "06da9415ded964cd4c6c7cbb2111322b16a1a9276a1c290e04b5103aca73c6d1",
+        ),
     ),
 }
 
@@ -106,9 +113,9 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     planned = {}
-    for name, (relative, digest) in PINS.items():
+    for name, (relative, digests) in PINS.items():
         source = (ROOT / "vendor/ladybird" / relative).read_bytes()
-        if hashlib.sha256(source).hexdigest() != digest:
+        if hashlib.sha256(source).hexdigest() not in digests:
             raise SystemExit(f"Review permission adapter after Ladybird update: {relative}")
         original = source.decode()
         output = adapt(name, original)

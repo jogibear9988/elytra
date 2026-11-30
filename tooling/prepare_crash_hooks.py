@@ -39,7 +39,11 @@ FILES = {
 }
 
 APPLICATION_SOURCE = "Libraries/LibWebView/Application.cpp"
-APPLICATION_DIGEST = "3442b3eb64aaa71549200a4b0a682f3e467fe9c91929a5f93cf04a64f8b59902"
+# The newer Application adds the filesystem store to profile lifecycle and browsing-data accounting.
+APPLICATION_DIGESTS = (
+    "3442b3eb64aaa71549200a4b0a682f3e467fe9c91929a5f93cf04a64f8b59902",
+    "d15b469ec1e9ddc9751ee5e6b94359501dedeabf6d645aee55be9a388129c1a6",
+)
 SESSION_FACTORY = """    if (auto session = the().m_private_session.strong_ref())
         return *session;
 """
@@ -186,7 +190,7 @@ def main():
             output.write_text(result)
     source = ROOT / "vendor/ladybird" / APPLICATION_SOURCE
     original = source.read_text()
-    if hashlib.sha256(source.read_bytes()).hexdigest() != APPLICATION_DIGEST:
+    if hashlib.sha256(source.read_bytes()).hexdigest() not in APPLICATION_DIGESTS:
         raise SystemExit("Review browser crash profile ownership after Ladybird update")
     result = adapt_application(original)
     for seam, _ in application_changes(original):

@@ -7,7 +7,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/ladybird/Libraries/LibWeb/Page/Page.cpp"
-EXPECTED = "613068ff887595fc23580591d5148cc719a891b184835fed3aac75f43b37c423"
+# The 2ac1a9e62 Page forwards physical keys and imports the relocated blocker.
+EXPECTED = (
+    "613068ff887595fc23580591d5148cc719a891b184835fed3aac75f43b37c423",
+    "4433365bae768db607a60e9f5c66b3c3250ba9c031c6a89acdc27e8ed597f99d",
+)
 INCLUDE = '#include "files/Requests.h"\n'
 REQUEST = (
     "        m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files);"
@@ -39,7 +43,7 @@ def adapt(source):
 
 def prepare(output, input_source=SOURCE):
     original = input_source.read_bytes()
-    if hashlib.sha256(original).hexdigest() != EXPECTED:
+    if hashlib.sha256(original).hexdigest() not in EXPECTED:
         raise ValueError("Review the owned native file request adapter against updated upstream")
     source = original.decode()
     generated = adapt(source)

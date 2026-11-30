@@ -19090,6 +19090,22 @@ request. Removing the bucket root or a native picker entry directly
 remains unsupported. The isolated renderer integration build was
 started before this operation was added and still needs a browser run.
 
+## Validate the refreshed Mite build and renderer source guards
+
+Mite linked on macOS ARM64 from the pristine `2ac1a9e62` checkout and
+reports the full revision through `process.versions.libjs`. Its first
+CTest run passed 167 of 172 tests. The other five passed on retry after
+installing the locked Code-OSS fixture dependencies and reviewing
+changed canvas and native chooser source fingerprints.
+
+The reviewed sources on the refreshed pin add filesystem cleanup and
+routing, physical key forwarding, and a text Fetch destination. The
+Elytra adapters keep those upstream changes and retain their exact
+reversal and seam checks. Canvas, chooser, IPC, permissions, crash
+lifecycle, Hub frontend, Fetch, and worker lifecycle preflights passed
+on the refreshed checkout. The renderer build is still installing
+the upstream dependency graph.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
