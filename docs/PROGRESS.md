@@ -19111,6 +19111,21 @@ that adds storage admission and lock cleanup. Its page fingerprint
 uses the same reviewed list as the IPC and permission adapters. Both
 patched checkouts passed the byte-preservation and drift controls.
 
+## Restore Release CPU checks for interpreter builds
+
+Hosted macOS release configuration generated the required M1 target
+and failed because its CPU checker rejected the interpreter build's
+existing `--force-warn=dead_code` flag. The macOS and Linux checkers now
+require that exact flag when the CMake cache disables JIT, and reject
+it for JIT builds. The CPU target, all other warning settings and the
+adapter fingerprints retain their existing checks.
+
+Both checker regression suites passed. The refreshed Mite M1
+configuration passed verification for 305 C++ and 11 Cargo commands.
+The refreshed macOS ARM64 Mite Release tree passed all 172 CTest
+cases in a single run. Native renderer acceptance and a complete
+hosted Release run are still pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

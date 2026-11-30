@@ -12,6 +12,9 @@ def check(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     if "LADYBIRD_BASELINE_CPU_TARGET:BOOL=ON" not in cache.splitlines():
         raise ValueError("Apple ARM64 distribution baseline is not enabled")
+    # Match the interpreter-build lint policy in mite/cmake/RustNoJit.cmake.
+    no_jit = "ENABLE_JS_JIT:BOOL=OFF" in cache.splitlines()
+    interpreter_lints = ["--force-warn=dead_code"] if no_jit else []
     cpp = 0
     for record in json.loads((build / "compile_commands.json").read_text(encoding="utf-8")):
         if Path(record["file"]).suffix not in [".cpp", ".cc", ".cxx", ".C"]:
@@ -47,14 +50,18 @@ def check(build):
         if len(flags) != 1 or shlex.split(flags[0]) != [
             "-Dwarnings",
             "-Ctarget-cpu=apple-m1",
+            *interpreter_lints,
             *composition,
         ]:
             raise ValueError(f"Unexpected generated Cargo CPU/warning flags: {flags}")
         rust += 1
     if not cpp or not rust:
         raise ValueError(f"Missing generated baseline commands: C++={cpp}, Cargo={rust}")
+    warning_policy = (
+        "Rust warnings are fatal except dead_code" if no_jit else "Rust warnings are fatal"
+    )
     print(
-        f"PASS Apple M1 CPU baseline: {cpp} project C++ and {rust} Cargo commands; Rust warnings remain fatal"
+        f"PASS Apple M1 CPU baseline: {cpp} project C++ and {rust} Cargo commands; {warning_policy}"
     )
 
 

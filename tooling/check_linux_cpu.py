@@ -12,6 +12,9 @@ def check(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     if "LADYBIRD_BASELINE_CPU_TARGET:BOOL=ON" not in cache.splitlines():
         raise ValueError("Linux x64 distribution baseline is not enabled")
+    # Match the interpreter-build lint policy in mite/cmake/RustNoJit.cmake.
+    no_jit = "ENABLE_JS_JIT:BOOL=OFF" in cache.splitlines()
+    interpreter_lints = ["--force-warn=dead_code"] if no_jit else []
     cpp = 0
     for record in json.loads((build / "compile_commands.json").read_text(encoding="utf-8")):
         if Path(record["file"]).suffix not in [".cpp", ".cc", ".cxx", ".C"]:
@@ -50,16 +53,19 @@ def check(build):
         # Pinned upstream retains frame pointers on Linux. They change unwind
         # diagnostics, not the CPU ISA; accept only that exact optional flag.
         accepted = [
-            [*expected, *composition],
-            [*expected, "-Cforce-frame-pointers=yes", *composition],
+            [*expected, *interpreter_lints, *composition],
+            [*expected, "-Cforce-frame-pointers=yes", *interpreter_lints, *composition],
         ]
         if len(flags) != 1 or shlex.split(flags[0]) not in accepted:
             raise ValueError(f"Unexpected generated Cargo CPU/warning flags: {flags}")
         rust += 1
     if not cpp or not rust:
         raise ValueError(f"Missing generated baseline commands: C++={cpp}, Cargo={rust}")
+    warning_policy = (
+        "Rust warnings are fatal except dead_code" if no_jit else "Rust warnings are fatal"
+    )
     print(
-        f"PASS Linux x86-64-v2 CPU baseline: {cpp} project C++ and {rust} Cargo commands; Rust warnings remain fatal"
+        f"PASS Linux x86-64-v2 CPU baseline: {cpp} project C++ and {rust} Cargo commands; {warning_policy}"
     )
 
 
