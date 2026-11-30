@@ -24,6 +24,7 @@ covered by dedicated compatibility fixtures. A runnable example does not establi
 | [Random](../../examples/mite-cli/random.mjs) | `build/dev/bin/mite examples/mite-cli/random.mjs` | Native random bytes and UUIDv4 |
 | [Hash](../../examples/mite-cli/hash.mjs) | Optional input filename | Native incremental hash and independent copy |
 | [Native desktop](../../examples/firefly-hello-world/main.mjs) | Build Firefly, run `python3 tooling/build_hello.py`, then launch `build/firefly-hello-world/main.mjs` | Native window, file load, renderer PID and close/quit |
+| [Local text editor](../examples/file-system-access.md) | `build/renderer/bin/firefly examples/firefly-file-access/main.mjs` | Native JavaScript file pickers, directory iteration, and writable streams |
 | [Designer](../../examples/web-component-designer/README.md) | Build pinned demo with Node/npm as build tools | Actual app boot, document edit and Monaco through Firefly |
 
 ## Desktop feature catalog

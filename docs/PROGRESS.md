@@ -18066,6 +18066,22 @@ partition's default location. A fresh Release tree configured against
 the checked patch stack. Native Linux and Windows runtime results
 remain pending.
 
+## Demonstrate browser file handles in an ES module desktop example
+
+The local text editor example serves static assets over loopback and uses
+a temporary browsing session. Its renderer calls the three native pickers,
+lists text files through the directory handle, requests write permission,
+and saves by closing a writable stream. The guide covers manual interaction
+and a hidden startup check.
+
+The startup check passed on the macOS ARM64 Release integration build with
+a disposable profile. It verifies a secure renderer and the presence of all
+three picker entry points. The browser's separate File System Access
+fixture covers native dialog input and the underlying write flow. The
+example's interactive sequence and native Linux and Windows results remain
+unverified. A fresh macOS Release build passed the headless session probe
+and continues compiling the full Firefly application and renderer helper.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

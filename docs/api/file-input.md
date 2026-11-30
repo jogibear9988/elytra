@@ -87,6 +87,9 @@ Firefly's second Ladybird patch adds `showOpenFilePicker()`,
 user gesture in an active secure document whose origin matches the top-level
 document. Cancelling rejects the promise with `AbortError`.
 
+The [local text editor example](../examples/file-system-access.md) shows all three
+pickers, directory iteration, write permission, and staged saves together.
+
 ```js
 openButton.addEventListener('click', async () => {
   try {

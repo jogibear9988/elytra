@@ -69,6 +69,11 @@ Use a fresh output directory when rebuilding. The shared launcher serves only al
 | [Window customization](window-customization.md) | Partial; native smoke passed | `BrowserWindow(frame:false)`, `app-region CSS`, `window.close` |
 | [Application lifecycle](lifecycle.md) | Partial; native smoke passed | `app.isReady`, `app.whenReady`, `app.quit`, `app.exit`, `before-quit`, `will-quit`, `quit` |
 
+## Firefly examples
+
+The [local text editor](file-system-access.md) demonstrates JavaScript file
+and folder pickers, directory iteration, write permission, and staged saves.
+
 ## Test commands
 
 ```sh
