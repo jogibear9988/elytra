@@ -17636,6 +17636,23 @@ a Windows-style path and passed with the normalized path, including a
 space in the checkout name. The Python style and syntax checks passed.
 Native Windows runtime and packaging acceptance remain open.
 
+## Keep the WebContentsView fixture outside the protected profile
+
+Linux runner 45887310249 reached the public WebContentsView integration
+test but the renderer received EACCES for the page's sibling script.
+The fixture put the browser profile under the document directory.
+Ladybird deliberately grants only the selected file when the surrounding
+directory contains protected profile data. Place the isolated profile
+beside the fixture so both the explicit app profile and the XDG test
+paths remain outside the document tree.
+
+The rebuilt macOS Release offscreen target passed the complete public
+WebContentsView fixture, including the independent document scripts,
+preload IPC and reparent/resize checks. A separate run on the hidden
+Cocoa backend reached reparenting but retained the old viewport size.
+Hosted Linux X11 verification and the Cocoa viewport behavior remain
+open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

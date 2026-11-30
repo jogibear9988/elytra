@@ -3,8 +3,8 @@ import { app, BrowserWindow, WebContentsView, webContents, ipcMain } from 'firef
 import path from 'node:path';
 
 const directory = import.meta.dirname;
-// The runner creates this isolated directory before the native app starts.
-app.setPath('userData', path.join(directory, 'config'));
+// Keep the protected profile outside the document directory so sibling scripts can load.
+app.setPath('userData', path.join(path.dirname(directory), path.basename(directory) + '-profile'));
 const limited = process.versions.electron === undefined;
 const windows = [];
 const entries = [];

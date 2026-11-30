@@ -14,7 +14,7 @@ from test_renderer import ROOT, environment, stop
 
 
 def batch(binary, root, reference, platform):
-    config = root / "config"
+    config = root.with_name(f"{root.name}-profile")
     config.mkdir()
     fixture_env = environment(str(config))
     if not reference:
