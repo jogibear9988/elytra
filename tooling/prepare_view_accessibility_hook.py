@@ -13,13 +13,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "WebContentViewAccessibility.mm": "9f7fdd35ef3195df830eebcfc51fd8c641faf9db5b1d31b57229e54689f82411",
-    "WebContentViewAccessibility.h": "aa0efb4cdfd98897d41c296bf2031c1f89dc9c64d9778a9b93ee6f30bf0ad63f",
+    "WebContentViewAccessibility.mm": "ab6da76389e5340e969b2c760fd4ae54c56ca378cfd57c4878eb059cf5966805",
+    "WebContentViewAccessibility.h": "ecdf6bc12c805fde58715478c73dba27b54f41317e75ff59eac35d8bb9eb6322",
 }
 INCLUDE = '#include "WebContentViewAccessibility.h"\n'
 EXTRA_INCLUDE = "#include <QGuiApplication>\n"
 ENTRYPOINTS = [
     ("void install_accessibility(WebContentView* view)\n{", "return;"),
+    ("void uninstall_accessibility(WebContentView* view)\n{", "return;"),
     (
         "void update_accessibility_tree(WebContentView* view, bool announce_load, bool report_focus, Optional<Vector<i64>> const& removed_ids)\n{",
         "return;",

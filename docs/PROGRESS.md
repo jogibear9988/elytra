@@ -18655,6 +18655,21 @@ frontend and preload composers passed source reversal and drift
 checks. Release configuration passed both gates. Runtime and
 accessibility acceptance still require the linked renderer.
 
+## Guard Cocoa accessibility teardown on the actual Qt platform
+
+The upstream widget now invalidates native accessibility elements
+when its view is destroyed. Firefly retains that teardown on Cocoa
+and excludes synthetic Qt platform handles from the same native path.
+The generated Objective-C++ unit compiled against the candidate and
+the source guard passed exact reversal and drift controls.
+
+The November 30 candidate's full macOS Release configuration and
+Ninja generation passed for the current patched tree. The build
+started with the browser File System Access probe, native session
+check and protocol probe. Runtime acceptance still requires the
+upstream helper executable names in staging and package manifests.
+No browser window was launched in this step.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
