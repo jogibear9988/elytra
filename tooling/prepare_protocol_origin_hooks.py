@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+from prepare_file_read_scope import compose as scope_compose
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER_PREFIX = '#include "native/permissions/Hooks.h"\n#include "native/web-request/Policy.h"\n'
@@ -82,6 +83,8 @@ def prepare(output):
                 '        arguments.append(ByteString::formatted("--firefly-web-request-policy={}:{}:{}", web_request_policy.epoch, web_request_policy.before ? 1 : 0, web_request_policy.headers ? 1 : 0));\n\n'
             )
         planned[name] = adapt(source, seam, hook, extra_prefix)
+        if name == "NavigationLoader.cpp":
+            planned[name] = scope_compose(name, planned[name])
         if name == "HelperProcess.cpp":
             guarded_file_argument = (
                 "    if (Firefly::Protocols::file_policy_snapshot().generation != 0)\n"

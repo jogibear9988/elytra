@@ -11,6 +11,7 @@ set_property(
     APPEND
     PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${FIREFLY_SOURCE_DIR}/tooling/prepare_protocol_origin_hooks.py"
+             "${FIREFLY_SOURCE_DIR}/tooling/prepare_file_read_scope.py"
              "${LADYBIRD_SOURCE_DIR}/Libraries/LibWebView/HelperProcess.cpp"
              "${LADYBIRD_SOURCE_DIR}/Libraries/LibWebView/NavigationLoader.cpp"
              "${LADYBIRD_SOURCE_DIR}/Libraries/LibWebCommon/Fetch/Infrastructure/URL.cpp"
@@ -25,6 +26,7 @@ firefly_replace_source(LibWebView "Libraries/LibWebView/HelperProcess.cpp"
                        "${protocol_origin_output}/HelperProcess.cpp")
 firefly_replace_source(LibWebView "Libraries/LibWebView/NavigationLoader.cpp"
                        "${protocol_origin_output}/NavigationLoader.cpp")
+target_sources(LibWebView PRIVATE "${CMAKE_CURRENT_LIST_DIR}/files/ReadScope.cpp")
 target_sources(
     LibURL
     PRIVATE "${CMAKE_CURRENT_LIST_DIR}/OriginPolicy.cpp" "${CMAKE_CURRENT_LIST_DIR}/FilePolicy.cpp"

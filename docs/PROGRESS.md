@@ -18317,6 +18317,27 @@ The older upstream Windows file opener lacks equivalent directory-root
 enforcement, so the root-specific fixture is gated to POSIX pending a
 Windows implementation and runtime test.
 
+## Restore descriptor-based file scope for candidate page reads
+
+A successful browser disk read supplies the canonical path of the opened
+descriptor to the navigation's document. Either the document handoff or
+the asynchronous read can arrive first. Navigation cancellation, error
+responses and synthetic protocol responses do not establish roots.
+The browser retains the preceding home and profile protections, including
+the instance directory. Page subresource reads check the resolved path
+and the actual opened descriptor against a root belonging to a document
+still hosted by the requesting page.
+
+The source pins, reversal and duplicate-seam controls passed. The composed
+NavigationLoader, WebContentPage, Application and owned read-scope unit
+compiled with candidate headers. A headless macOS check used actual file
+descriptors to accept an inside file and reject a symlink to a similarly
+named sibling. The full renderer regression still requires the linked
+candidate. Worker and navigation reads need an equivalent ownership port,
+as do inherited roots and Windows canonical descriptor paths. The
+candidate protocol transport still rejects the split Fetch engine during
+configuration.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

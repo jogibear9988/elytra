@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+from prepare_file_read_scope import compose as scope_compose
 from prepare_permission_hooks import adapt as permission_adapt
 
 # Validate navigation and document identity again after each owned callback.
@@ -133,6 +134,7 @@ def main():
     # Compose both owned boundaries from the exact same pinned translation unit.
     # Permission gates must not discard the existing IPC/navigation hooks.
     output = permission_adapt("WebContentPage.cpp", output)
+    output = scope_compose("WebContentPage.cpp", output)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if not args.output.exists() or args.output.read_text() != output:
         args.output.write_text(output)

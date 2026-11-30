@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "native/crash/Reporter.h"\n'
 SESSION_PREFIX = '#include "native/session/Selection.h"\n'
+FILE_SCOPE_PREFIX = '#include "native/protocol/files/ReadScope.h"\n'
 # Keep site sidecars, retention and the owned-file/atomic-write paths intact.
 FILES = {
     "CrashReportStore.cpp": (
@@ -99,6 +100,11 @@ def application_changes(source):
     )
     coordination = "    bool coordinate_browser_process = !headless_mode.has_value() && !webdriver_browser_endpoint.has_value() && !m_stats_log && should_coordinate_browser_process();"
     return [
+        (
+            '    m_instance_data_directory = LexicalPath::join(profile_roots.data, "Ladybird"sv).string();',
+            '    m_instance_data_directory = LexicalPath::join(profile_roots.data, "Ladybird"sv).string();\n'
+            "    Firefly::LocalFiles::set_instance_directory(m_instance_data_directory);",
+        ),
         (SESSION_FACTORY, OWNED_SESSION_FACTORY),
         (SESSION_PUBLICATION, OWNED_SESSION_PUBLICATION),
         (SESSION_LOOKUP, OWNED_SESSION_LOOKUP),
@@ -136,7 +142,7 @@ def adapt_application(source):
         restored = restored.replace(replacement, original)
     if restored != source:
         raise ValueError("Application composition altered unrelated upstream bytes")
-    return SESSION_PREFIX + PREFIX + result
+    return FILE_SCOPE_PREFIX + SESSION_PREFIX + PREFIX + result
 
 
 def adapt(source, seams):
