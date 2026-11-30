@@ -19126,6 +19126,20 @@ The refreshed macOS ARM64 Mite Release tree passed all 172 CTest
 cases in a single run. Native renderer acceptance and a complete
 hosted Release run are still pending.
 
+## Route refreshed LibWeb Rust binding modules
+
+The refreshed Ladybird bindings add the filesystem crate module and Rust
+implementations for HTML base, slot and template elements. Firefly's
+generated Rust entry points preserve those declarations and their attributes.
+The routing guard accepts only the reviewed entry-point digests and records
+the actual digest in generated build inputs.
+
+The driver and both CPU policy suites passed against the previous and
+refreshed upstream revisions. The driver and the independent Rust origin
+composer also passed against the refreshed checkout with the filesystem
+patch applied. The macOS renderer still needs to finish linking and run
+the filesystem acceptance test.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

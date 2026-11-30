@@ -51,14 +51,18 @@ DOM_MODULES = frozenset(
     event_target node processing_instruction range shadow_root text
 """.split()
 )
+PREVIOUS_ROOT = "8e116fd348f75bf17778b67325db5d527dd1641e943169b03e115806dce33a80"
+FILESYSTEM_ROOT = "94435afa788351f80d66a60cec865104bbcf447c6b97d0fcdcbe94dd8115af56"
+HTML_ELEMENT_ROOT = "b93993cbf87498960e494b692e972f995e842576114bd8353eccd9eab94cc088"
 PINS = {
-    "lib.rs": "8e116fd348f75bf17778b67325db5d527dd1641e943169b03e115806dce33a80",
+    "lib.rs": (PREVIOUS_ROOT, FILESYSTEM_ROOT),
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
     **{f"web_audio/{name}": digest for name, digest in AUDIO_PINS.items()},
     # Both upstream source-start paths must continue to call AudioContext's gate.
     "web_audio/audio_scheduled_source_node.rs": "3467495ebdbb9dae2b18d86924eff3cfc37e6885df41b695dad345c2daf876e1",
     "web_audio/audio_buffer_source_node.rs": "9cb7c08523364347bf19db2283a201875b9ed7492f67bd659ad6761b7e26df42",
     **_ports.PINS,
+    "html/mod.rs": (_ports.PINS["html/mod.rs"], HTML_ELEMENT_ROOT),
     **_permissions.PINS,
     **_events.PINS,
     "dom/mod.rs": _events.DOM_PIN,
@@ -109,6 +113,19 @@ HTML_MODULES = frozenset(
     window_or_worker_global_scope
     """.split()
 )
+
+
+def routed_modules(name, source_digest):
+    """Route declarations from the two reviewed crate layouts."""
+    if name == "lib.rs":
+        return ROOT_MODULES | ({"file_system"} if source_digest == FILESYSTEM_ROOT else set())
+    return HTML_MODULES | (
+        {"html_base_element", "html_slot_element", "html_template_element"}
+        if source_digest == HTML_ELEMENT_ROOT
+        else set()
+    )
+
+
 MODULE = re.compile(r'^(?:#\[path = "([^"\n]+)"\]\n)?((?:pub(?:\([^)]*\))? )?mod (\w+);)$', re.M)
 FOOTER = "// Owned WebAudio routing build input: "
 
@@ -187,9 +204,11 @@ def prepare(output, driver, chain="", check=False):
     inputs = {}
     for name, expected in PINS.items():
         path = SOURCE / name
-        if digest(path.read_bytes()) != expected:
+        actual = digest(path.read_bytes())
+        allowed = (expected,) if isinstance(expected, str) else expected
+        if actual not in allowed:
             raise ValueError(f"Review pinned WebAudio source: {path}")
-        inputs[str(path.resolve())] = expected
+        inputs[str(path.resolve())] = actual
     for name in (
         "prepare.py",
         "driver.py",
@@ -205,7 +224,7 @@ def prepare(output, driver, chain="", check=False):
     root = module_source(
         (SOURCE / "lib.rs").read_text(),
         SOURCE,
-        ROOT_MODULES,
+        routed_modules("lib.rs", inputs[str((SOURCE / "lib.rs").resolve())]),
         {
             (SOURCE / "web_audio/mod.rs").resolve(): output / "web_audio.rs",
             (SOURCE / "notifications_api/mod.rs").resolve(): output / "notifications_api.rs",
@@ -233,7 +252,7 @@ def prepare(output, driver, chain="", check=False):
     html = module_source(
         (SOURCE / "html/mod.rs").read_text(),
         SOURCE / "html",
-        HTML_MODULES,
+        routed_modules("html/mod.rs", inputs[str((SOURCE / "html/mod.rs").resolve())]),
         {
             (SOURCE / "html/message_port.rs").resolve(): output / "message_port.rs",
             (SOURCE / "html/error_event.rs").resolve(): output / "error_event.rs",

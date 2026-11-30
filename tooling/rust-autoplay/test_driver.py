@@ -15,11 +15,11 @@ from audio import PINS as AUDIO_PINS, compose
 from prepare import (
     AUDIO_MODULES,
     ROOT,
-    ROOT_MODULES,
     SOURCE,
     input_fingerprint,
     module_source,
     prepare,
+    routed_modules,
 )
 
 
@@ -106,7 +106,11 @@ def main():
             "oscillator_node",
         ):
             assert str(SOURCE / "web_audio" / (untouched + ".rs")).replace("\\", "/") in audio
-        assert root.count("#[path = ") == len(ROOT_MODULES) + 1
+        root_modules = routed_modules("lib.rs", composition.digest((SOURCE / "lib.rs").read_bytes()))
+        assert root.count("#[path = ") == len(root_modules) + 1
+        if "file_system" in root_modules:
+            filesystem = composition.literal((SOURCE / "file_system/mod.rs").resolve())
+            assert f"#[path = {filesystem}]" in root
         assert (
             f"#[path = {composition.literal(composition.EVENT_BRIDGE)}]\nmod firefly_event_values;"
             in root
@@ -146,17 +150,22 @@ def main():
             {name: (directory / name).read_bytes() for name in generated_names}
             | {"lib.rs": root_body},
         )
-        for name in ("lib.rs", "web_audio/mod.rs"):
-            base = SOURCE if name == "lib.rs" else SOURCE / "web_audio"
-            expected = ROOT_MODULES if name == "lib.rs" else AUDIO_MODULES
-            original = (SOURCE / name).read_text()
+        for name in ("lib.rs", "html/mod.rs", "web_audio/mod.rs"):
+            path = SOURCE / name
+            base = path.parent
+            expected = (
+                AUDIO_MODULES
+                if name == "web_audio/mod.rs"
+                else routed_modules(name, composition.digest(path.read_bytes()))
+            )
+            original = path.read_text()
             first = next(iter(expected))
             rejects(lambda: module_source(original + f"\nmod {first};\n", base, expected, {}))
             rejects(lambda: module_source(original + "\nmod unreviewed;\n", base, expected, {}))
             rejects(lambda: module_source(original, base, expected | {"absent"}, {}))
         missing = composition.MODULE.sub("", (SOURCE / "lib.rs").read_text(), count=1)
-        rejects(lambda: module_source(missing, SOURCE, ROOT_MODULES, {}))
-        rejects(lambda: module_source(root, SOURCE, ROOT_MODULES, {}))
+        rejects(lambda: module_source(missing, SOURCE, root_modules, {}))
+        rejects(lambda: module_source(root, SOURCE, root_modules, {}))
         rejects(lambda: module_source("mod missing;\n", SOURCE, {"missing"}, {}))
         rejects(
             lambda: module_source(
