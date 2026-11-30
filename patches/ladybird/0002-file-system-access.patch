@@ -1785,10 +1785,10 @@ index 0000000000000000000000000000000000000000..31e2eaea85b22f42b6b54ec80795e33d
 +};
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..97e348aac6942ec75536470553aeb8fe7feabb38
+index 000000000..b19b6ae0b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,547 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2140,12 +2140,13 @@ index 0000000000000000000000000000000000000000..97e348aac6942ec75536470553aeb8fe
 +    options.set("create"sv, create);
 +    options.set("name"sv, name.to_well_formed_utf8());
 +    request_handle(move(options),
-+        [environment = GC::Root { environment() }, promise = GC::Root { promise }](
++        [directory = GC::Root { *this }, promise = GC::Root { promise }](
 +            JsonObject result, ByteBuffer) {
++            directory->notify_permission_observers(result);
 +            if (reject_if_failed(*promise, result))
 +                return;
 +
-+            auto handle = from_grant(*environment, result);
++            auto handle = from_grant(directory->environment(), result);
 +            if (!handle) {
 +                reject(*promise, "UnknownError"sv);
 +                return;
@@ -2289,7 +2290,8 @@ index 0000000000000000000000000000000000000000..97e348aac6942ec75536470553aeb8fe
 +    metadata.set("name"sv, name.to_well_formed_utf8());
 +    metadata.set("recursive"sv, options.recursive);
 +    request_handle(move(metadata),
-+        [promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++        [directory = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++            directory->notify_permission_observers(result);
 +            if (!reject_if_failed(*promise, result))
 +                WebIDL::resolve_promise(*promise);
 +        });

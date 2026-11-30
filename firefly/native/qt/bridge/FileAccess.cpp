@@ -32,9 +32,8 @@ namespace {
     using Kind = FileAccessGrants::Kind;
     using Document = FileAccessGrants::Document;
 
-    JsonObject handle_info(FileAccessGrants::Handle const& handle)
+    JsonObject handle_info(FileAccessGrants::Handle const& handle, JsonObject result = {})
     {
-        JsonObject result;
         result.set("token"sv, handle.token);
         result.set("name"sv, handle.name);
         result.set("kind"sv, handle.kind == Kind::File ? "file"sv : "directory"sv);
@@ -311,7 +310,8 @@ namespace {
 
     template <typename Responder>
     void dispatch_handle_operation(Responder const& reply, FileAccessGrants& grants,
-        StringView operation, JsonObject const& options, ReadonlyBytes bytes)
+        StringView operation, JsonObject const& options, ReadonlyBytes bytes,
+        JsonObject permission = {})
     {
         auto token = options.get_string("token"sv);
         if (!token.has_value() || token->byte_count() != 36) {
@@ -320,8 +320,8 @@ namespace {
         }
 
         if (operation == "beginWrite"sv) {
-            open_writer(
-                reply, grants, *token, options.get_bool("keepExistingData"sv).value_or(false));
+            open_writer(reply, grants, *token,
+                options.get_bool("keepExistingData"sv).value_or(false), move(permission));
             return;
         }
 
@@ -426,9 +426,8 @@ namespace {
             auto result = grants.remove(reply.document, *token, name->bytes_as_string_view(),
                 options.get_bool("recursive"sv).value_or(false));
             if (result.is_error())
-                reply.fail(result.error());
-            else
-                reply.send({});
+                permission.set("error"sv, file_access_error(result.error()));
+            reply.send(move(permission));
             return;
         }
 
@@ -444,10 +443,13 @@ namespace {
             auto result = grants.child(reply.document, *token, name->bytes_as_string_view(),
                 *kind == "file"sv ? Kind::File : Kind::Directory,
                 options.get_bool("create"sv).value_or(false));
-            if (result.is_error())
-                reply.fail(result.error());
-            else
-                reply.send(handle_info(result.value()));
+            if (result.is_error()) {
+                permission.set("error"sv, file_access_error(result.error()));
+                reply.send(move(permission));
+            } else {
+                reply.send(handle_info(result.value(), move(permission)));
+            }
+
             return;
         }
 
@@ -1010,16 +1012,18 @@ void Bridge::Impl::initialize_file_access()
             return;
         }
 
-        bool opening_writer = *operation == "beginWrite"sv;
-        if (opening_writer || *operation == "requestPermission"sv) {
+        bool creates_child
+            = *operation == "child"sv && options.get_bool("create"sv).value_or(false);
+        bool directory_mutation = creates_child || *operation == "remove"sv;
+        bool write_operation = directory_mutation || *operation == "beginWrite"sv;
+        if (write_operation || *operation == "requestPermission"sv) {
             auto token = options.get_string("token"sv);
             if (!token.has_value() || token->byte_count() != 36) {
                 reply.fail("TypeError"sv);
                 return;
             }
 
-            auto writable = opening_writer || options.get_bool("writable"sv).value_or(false);
-            auto keep_existing_data = options.get_bool("keepExistingData"sv).value_or(false);
+            auto writable = write_operation || options.get_bool("writable"sv).value_or(false);
             auto status = permission_snapshot(picker.grants(), reply.document, *token, writable);
             if (status.is_error()) {
                 reply.fail(status.error());
@@ -1028,15 +1032,30 @@ void Bridge::Impl::initialize_file_access()
 
             auto permission = status.value().get_string("permission"sv);
             if (permission != "prompt"sv) {
-                if (opening_writer)
-                    open_writer(reply, picker.grants(), *token, keep_existing_data);
+                if (write_operation)
+                    dispatch_handle_operation(reply, picker.grants(), *operation, options, {});
                 else
                     reply.send(status.release_value());
                 return;
             }
 
+            if (directory_mutation) {
+                auto name = options.get_string("name"sv);
+                auto kind = options.get_string("kind"sv);
+                auto component = name.has_value() ? name->bytes_as_string_view() : StringView {};
+                if (component.is_empty() || component.is_one_of("."sv, ".."sv)
+                    || component.contains('/') || component.contains('\\')
+                    || component.contains('\0')
+                    || (creates_child
+                        && (!kind.has_value()
+                            || !kind->bytes_as_string_view().is_one_of("file"sv, "directory"sv)))) {
+                    reply.fail("TypeError"sv);
+                    return;
+                }
+            }
+
             if (!consume_picker_activation(*page)) {
-                reply.fail(opening_writer ? "NotAllowedError"sv : "SecurityError"sv);
+                reply.fail(write_operation ? "NotAllowedError"sv : "SecurityError"sv);
                 return;
             }
 
@@ -1054,7 +1073,8 @@ void Bridge::Impl::initialize_file_access()
             auto can_remember = reference.has_value();
             bool shown = picker.request_permission(qt_string(origin), qt_string(name.value()),
                 writable, can_remember,
-                [this, reply, token = *token, writable, opening_writer, keep_existing_data,
+                [this, reply, token = *token, writable, write_operation, operation = *operation,
+                    options = write_operation ? options : JsonObject {},
                     reference = move(reference),
                     picker = QPointer<FilePicker> { &picker }](bool granted, bool remember) {
                     if (!picker || !permission_contents(*reply.page, reply.document)) {
@@ -1089,13 +1109,13 @@ void Bridge::Impl::initialize_file_access()
                         }
                     }
 
-                    if (opening_writer && granted) {
-                        open_writer(reply, picker->grants(), token, keep_existing_data,
+                    if (write_operation && granted) {
+                        dispatch_handle_operation(reply, picker->grants(), operation, options, {},
                             result.release_value());
                         return;
                     }
 
-                    if (opening_writer)
+                    if (write_operation)
                         result.value().set("error"sv, "NotAllowedError"sv);
                     reply.send(result.release_value());
                 });
