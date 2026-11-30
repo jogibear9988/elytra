@@ -19693,6 +19693,20 @@ labels. The first failure has no confirmed cause. The linked renderer
 used an earlier snapshot patch than this candidate. The new pin needs
 its own native builds and browser, packaging and cross-platform checks.
 
+## Cover file snapshots from persistent OPFS aliases
+
+The native session probe now opens two grants to one origin-private
+entry in a persistent profile before committing a staged write. It
+creates a snapshot through the retained alias and verifies that the
+snapshot still reads the committed contents after removing the entry.
+The test exercises the provider path behind the browser read that
+reported an intermittent `NotAllowedError`.
+
+The expanded production-provider probe passed on macOS ARM64 Release
+with the preceding Ladybird `676a261e5` build. The native check does
+not exercise renderer IPC or explain the earlier browser failure.
+The fresh `6ac468845` build and browser check remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

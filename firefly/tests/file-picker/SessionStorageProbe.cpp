@@ -58,6 +58,27 @@ int main(int argc, char** argv)
 
     Grants::Document page { 1, 1 };
     Grants::Document worker { 2, 1 };
+    {
+        Grants grants;
+        grants.set_private_area(MUST(String::from_utf8(view(protected_tree))));
+        auto persistent_profile = MUST(storage.profile_for(*ordinary, canonical));
+        auto root = MUST(grants.admit_private(page, view(persistent_profile), origin));
+        auto file = MUST(grants.child(page, root.token, "alias.txt"sv, Grants::Kind::File, true));
+        auto alias = MUST(grants.child(page, root.token, "alias.txt"sv, Grants::Kind::File));
+        auto writer = MUST(grants.begin_write(page, file.token, false));
+        MUST(grants.write(page, writer, 0, "committed"sv.bytes()));
+        MUST(grants.finish_write(page, writer, true));
+
+        auto snapshot = MUST(grants.begin_snapshot(page, alias.token, view(persistent_profile)));
+        auto descriptor = MUST(grants.prepare_snapshot(page, snapshot.token));
+        require(descriptor && snapshot.version.size == 9,
+            "a persistent OPFS alias snapshots the committed version");
+        MUST(grants.remove_private_entry(page, file.token, false));
+        auto bytes = MUST(descriptor->read_until_eof());
+        require(bytes.bytes() == "committed"sv.bytes(),
+            "a persistent OPFS snapshot remains readable after removing its source");
+    }
+
     QByteArray first_profile;
     {
         auto session = BrowsingSession::create(IsPrivate::Yes);
