@@ -19106,6 +19106,11 @@ lifecycle, Hub frontend, Fetch, and worker lifecycle preflights passed
 on the refreshed checkout. The renderer build is still installing
 the upstream dependency graph.
 
+The scoped file-read adapter also accepts the reviewed worker source
+that adds storage admission and lock cleanup. Its page fingerprint
+uses the same reviewed list as the IPC and permission adapters. Both
+patched checkouts passed the byte-preservation and drift controls.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

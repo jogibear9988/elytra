@@ -4,14 +4,18 @@
 import argparse
 import hashlib
 from pathlib import Path
+from prepare_permission_hooks import PINS as PERMISSION_PINS
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '#include "native/protocol/files/ReadScope.h"\n'
 PINS = {
-    "NavigationLoader.cpp": "fca7ac0adc85fdaeaa8a82d0212afc16fa8f404b392844531e5ba1c1add16806",
-    "WorkerAgentManager.cpp": "58eb107e737b02f9b9b90d5f51e3b6c61ceb1aa97b0844217dcb561969642ec9",
-    "WebWorkerClient.cpp": "7ee65f9e64ecc9aa1dba13b5fa8179af4018e9d02dbbb35320a6c816b22b02cf",
-    "WebContentPage.cpp": "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f",
+    "NavigationLoader.cpp": ("fca7ac0adc85fdaeaa8a82d0212afc16fa8f404b392844531e5ba1c1add16806",),
+    "WorkerAgentManager.cpp": ("58eb107e737b02f9b9b90d5f51e3b6c61ceb1aa97b0844217dcb561969642ec9",),
+    "WebWorkerClient.cpp": (
+        "7ee65f9e64ecc9aa1dba13b5fa8179af4018e9d02dbbb35320a6c816b22b02cf",
+        "44615b851b3a50501b50fcbfb18f39a928c76addd9cb8d2c2c3160d2d4c99d95",
+    ),
+    "WebContentPage.cpp": PERMISSION_PINS["WebContentPage.cpp"][1],
 }
 
 OPEN = """    auto file = open_local_file_for_renderer(path);
@@ -167,7 +171,7 @@ def main():
     for name in (args.only,) if args.only else PINS:
         relative = Path("Libraries/LibWebView") / name
         raw = (ROOT / "vendor/ladybird" / relative).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != PINS[name]:
+        if hashlib.sha256(raw).hexdigest() not in PINS[name]:
             raise SystemExit(f"Review pinned file read scope source: {name}")
         original = (args.upstream / relative).read_text()
         output = compose(name, original)
