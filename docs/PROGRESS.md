@@ -19625,6 +19625,22 @@ production provider and IPC codec. Both Ladybird patches apply in
 order at `676a261e5`. Browser and other platform acceptance remain
 pending.
 
+## Share a file snapshot through single-part Blob and File constructors
+
+A Blob or File constructed from one file-backed part now takes a
+whole view of its immutable backing. Each constructor applies its
+own metadata, including the File name and modification time.
+Line-ending options continue to affect only string parts. Existing
+byte processing handles mixed inputs and BufferSource values.
+
+The affected LibWeb Rust crate passed its Release check with
+generated WebIDL bindings on Ladybird `676a261e5`. Strict ordered
+patch application and the generated browser fixture syntax passed.
+The Node reference confirms the constructor metadata and byte
+semantics. The browser regression checks bounded chunks and
+retained bytes after removal of the source file. Native runtime
+execution of that regression remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

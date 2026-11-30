@@ -1,5 +1,5 @@
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
-index 8021356067f2745a61f78edaca03e76a7f8ada42..d8fe5828c40ec58a0cc2f3b16e7b5fc66c96da5d 100644
+index 8021356067f2745a61f78edaca03e76a7f8ada42..cfa92e7f578a751127c765de5bfaacd2c96e180e 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/blob.rs
 @@ -26,6 +26,8 @@ use crate::streams::readable_stream::ReadableStream;
@@ -11,7 +11,57 @@ index 8021356067f2745a61f78edaca03e76a7f8ada42..d8fe5828c40ec58a0cc2f3b16e7b5fc6
      fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
      fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
      fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-@@ -464,6 +466,16 @@ impl Blob {
+@@ -243,7 +245,7 @@ fn convert_line_endings_to_native(s: &str) -> String {
+ }
+ 
+ // https://w3c.github.io/FileAPI/#process-blob-parts
+-pub(crate) fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: &BlobPropertyBag) -> Vec<u8> {
++fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: &BlobPropertyBag) -> Vec<u8> {
+     // 1. Let bytes be an empty sequence of bytes.
+     let mut bytes = Vec::new();
+ 
+@@ -357,6 +359,18 @@ impl Blob {
+         *self.byte_sequence.borrow_mut() = ByteSequence::Foreign(bytes);
+     }
+ 
++    pub(crate) fn from_parts(parts: Option<&MarkedVec<'_, BlobPart>>, options: &BlobPropertyBag) -> Self {
++        if let Some(parts) = parts
++            && let [BlobPart::Blob(blob)] = &*parts.values()
++        {
++            // A whole slice preserves immutable file-backed bytes. Line-ending conversion applies only to strings.
++            return blob.slice_blob(None, None, Some(&options.r#type));
++        }
++
++        let bytes = parts.map_or_else(Vec::new, |parts| process_blob_parts(parts, options));
++        Self::new(bytes, type_from_options(&options.r#type))
++    }
++
+     // https://w3c.github.io/FileAPI/#ref-for-dom-blob-blob
+     pub(crate) fn construct(
+         _: &mut CallContext,
+@@ -368,19 +382,8 @@ impl Blob {
+         // NB: The steps below do that for a Blob constructed with zero parameters, whose options are an empty
+         //     dictionary.
+ 
+-        // 2. Let bytes be the result of processing blob parts given blobParts and options.
+-        let bytes = blob_parts.map_or_else(Vec::new, |blob_parts| process_blob_parts(&blob_parts, &options));
+-
+-        // 3. If the type member of the options argument is not the empty string, run the following sub-steps:
+-        let r#type = if options.r#type.is_empty() {
+-            Utf16String::default()
+-        } else {
+-            type_from_options(&options.r#type)
+-        };
+-
+-        // 4. Return a Blob object referring to bytes as its associated byte sequence, with its size set to the length
+-        //    of bytes, and its type set to the value of t from the substeps above.
+-        Ok(Self::new(bytes, r#type))
++        // 2–4. Process the parts and normalize the supplied media type.
++        Ok(Self::from_parts(blob_parts.as_ref(), &options))
+     }
+ 
+     // https://w3c.github.io/FileAPI/#dfn-size
+@@ -464,6 +467,16 @@ impl Blob {
          // c. S.type = relativeContentType.
          let relative_start = usize::try_from(relative_start).expect("relativeStart is not negative");
          let span = usize::try_from(span).expect("span is not negative");
@@ -28,7 +78,7 @@ index 8021356067f2745a61f78edaca03e76a7f8ada42..d8fe5828c40ec58a0cc2f3b16e7b5fc6
          Blob::new(
              bytes[relative_start..relative_start + span].to_vec(),
              relative_content_type,
-@@ -472,9 +484,16 @@ impl Blob {
+@@ -472,9 +485,16 @@ impl Blob {
  
      // https://w3c.github.io/FileAPI/#dom-blob-stream
      pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
@@ -85,24 +135,73 @@ index 5b0e00d5c0ecea9884ec6f4ed3c0104cad322e0e..a1aa3b5db5c335b4142983878d6771d7
  #[unsafe(no_mangle)]
  pub extern "C" fn web_file_name(cell: &InterfaceCell) -> usize {
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs b/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
-index 7c35e1c5b9cb44980de77eea2aa111b17db4e2c8..a17379e0182b2f2a3432b40d388cdf2eb0fa4256 100644
+index 7c35e1c5b9cb44980de77eea2aa111b17db4e2c8..28223a2fb20251b5b554e46943c9f9c36f7ef820 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_api/file.rs
-@@ -97,6 +97,14 @@ impl File {
-         }
+@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
+ use ak::Utf16String;
+ use libjs_rust::api::{MarkedVec, Trace};
+ 
+-use super::blob::{Blob, BlobPart, BlobPropertyBag, process_blob_parts, type_from_options};
++use super::blob::{Blob, BlobPart, BlobPropertyBag, type_from_options};
+ use crate::bindings::conversions::UsvString;
+ use crate::bindings::interface::{Inherits, Wrappable};
+ use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+@@ -58,27 +58,32 @@ impl File {
+         options: FilePropertyBag,
+     ) -> WebIdlResult<Self> {
+         // 1. Let bytes be the result of processing blob parts given fileBits and options.
+-        let bytes = process_blob_parts(&file_bits, &options.parent);
+-
+-        Ok(Self::create(bytes, file_name.into_utf16_string(), &options))
++        let blob = Blob::from_parts(Some(&file_bits), &options.parent);
++        Ok(Self::create_with_blob(
++            blob,
++            file_name.into_utf16_string(),
++            options.last_modified,
++        ))
      }
  
-+    pub(crate) fn from_snapshot(blob: Blob, name: Utf16String, last_modified: i64) -> Self {
-+        Self {
-+            blob,
-+            name,
-+            last_modified,
-+        }
+-    /// Steps 2 to 4 of the File constructor, given the bytes that step 1 results in.
+     pub(crate) fn create(bytes: Vec<u8>, file_name: Utf16String, options: &FilePropertyBag) -> Self {
++        let blob = Blob::new(bytes, type_from_options(&options.parent.r#type));
++        Self::create_with_blob(blob, file_name, options.last_modified)
 +    }
 +
-     pub(crate) fn name_string(&self) -> &Utf16String {
-         &self.name
-     }
++    /// Steps 2 to 4 of the File constructor, given the Blob built from the bytes and options.
++    fn create_with_blob(blob: Blob, file_name: Utf16String, last_modified: Option<i64>) -> Self {
+         // 2. Let n be the fileName argument to the constructor.
+         //    NOTE: Underlying OS filesystems use differing conventions for file name; with constructed files, mandating
+         //          UTF-16 lessens ambiquity when file names are converted to byte sequences.
+         let name = file_name;
+ 
+-        // 3. Process FilePropertyBag dictionary argument by running the following substeps:
+-        let r#type = type_from_options(&options.parent.r#type);
+-
+         // 3. If the lastModified member is provided, let d be set to the lastModified dictionary member. If it is not
+         //    provided, set d to the current date and time represented as the number of milliseconds since the Unix
+         //    Epoch (which is the equivalent of Date.now() [ECMA-262]).
+         //    Note: Since ECMA-262 Date objects convert to long long values representing the number of milliseconds
+         //          since the Unix Epoch, the lastModified member could be a Date object [ECMA-262].
+-        let last_modified = options.last_modified.unwrap_or_else(|| {
++        let last_modified = last_modified.unwrap_or_else(|| {
+             let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+             i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX)
+         });
+@@ -90,8 +95,12 @@ impl File {
+         //    4. F.name is set to n.
+         //    5. F.type is set to t.
+         //    6. F.lastModified is set to d.
++        Self::from_snapshot(blob, name, last_modified)
++    }
++
++    pub(crate) fn from_snapshot(blob: Blob, name: Utf16String, last_modified: i64) -> Self {
+         Self {
+-            blob: Blob::new(bytes, r#type),
++            blob,
+             name,
+             last_modified,
+         }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
 index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a2d82ea96 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs

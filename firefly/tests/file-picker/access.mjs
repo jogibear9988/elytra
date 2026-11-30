@@ -549,6 +549,25 @@ async function checkSelectedDirectory(directoryHandle, privateRoot) {
       'file-backed stream supports BYOB requests');
     await byob.cancel();
 
+    const wrappedBlob = new Blob([original], {
+      type: 'APPLICATION/OCTET-STREAM', endings: 'native',
+    });
+    const wrappedFile = new File([original], 'renamed.bin', {
+      type: 'TEXT/PLAIN', lastModified: 12345,
+    });
+    check(wrappedBlob.type === 'application/octet-stream' && wrappedFile.type === 'text/plain'
+      && wrappedFile.name === 'renamed.bin' && wrappedFile.lastModified === 12345,
+      'the constructors preserve their own normalized metadata');
+    for (const wrapped of [wrappedBlob, wrappedFile]) {
+      check(wrapped.size === originalSize && await wrapped.slice(-3).text() === 'end',
+        'the constructor retains the complete snapshot after the source is removed');
+      const wrappedReader = wrapped.stream().getReader();
+      const chunk = await wrappedReader.read();
+      check(!chunk.done && chunk.value.byteLength <= 256 * 1024,
+        'a single file-backed constructor part keeps the bounded snapshot stream');
+      await wrappedReader.cancel();
+    }
+
     const mirror = await directoryHandle.getFileHandle('snapshot-copy.txt', { create: true });
     const mirrorWriter = await mirror.createWritable();
     await mirrorWriter.write({ type: 'write', position: 2, data: original });

@@ -358,7 +358,9 @@ files larger than 16 MiB. The browser copies the selected revision to
 private temporary storage and gives the window or worker a read-only
 snapshot. A completed `File` remains readable after the original is
 replaced or deleted. `slice()` shares the snapshot's backing and
-`stream()` reads chunks of at most 256 KiB. Passing the `File` to
+`stream()` reads chunks of at most 256 KiB. A `Blob` or `File` constructed
+from a single file-backed part shares that backing and uses the new
+constructor's metadata. Passing the `File` to
 `FileSystemWritableFileStream.write()` also sends at most 256 KiB at a
 time. Calls such as `arrayBuffer()` allocate memory for the requested
 bytes. Native provider and binding checks have passed. Full browser
