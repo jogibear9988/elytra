@@ -220,10 +220,11 @@ try {
 `read()` and `write()` accept buffer sources and return the byte count.
 `getSize()` returns the current size. `truncate()` and `flush()` update
 the file directly. Explicit offsets are optional. The handle otherwise
-uses its current file position. A write past the end fills the gap with
-zeros, including when the buffer is empty. This growth counts toward the
-origin's storage quota. Use `{ mode: 'read-only' }` to open a shared read-only
-handle.
+uses its current file position. A read past the end returns zero and moves
+the position to the end of the file. An unpositioned write then appends.
+A positioned write past the end fills the gap with zeros, including when
+the buffer is empty. This growth counts toward the origin's storage quota.
+Use `{ mode: 'read-only' }` to open a shared read-only handle.
 
 #### Shared workers
 

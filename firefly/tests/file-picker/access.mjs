@@ -34,6 +34,13 @@ try {
   try { access.write(new Uint8Array(0), { at: 65 * 1024 * 1024 }); }
   catch (error) { quotaError = error.name; }
   check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'empty sync writes count against quota');
+  const eofRead = new Uint8Array([255]);
+  check(access.read(eofRead, { at: 30 }) === 0 && eofRead[0] === 255, 'past EOF leaves the buffer untouched');
+  check(access.write(new Uint8Array([65])) === 1 && access.getSize() === 10, 'a write after a past-EOF read appends at EOF');
+  check(access.read(new Uint8Array(0), { at: 40 }) === 0, 'empty reads also clamp the cursor to EOF');
+  check(access.write(new Uint8Array([66])) === 1 && access.getSize() === 11, 'a write after an empty read appends at EOF');
+  const tail = new Uint8Array(2);
+  check(access.read(tail, { at: 9 }) === 2 && String.fromCharCode(...tail) === 'AB', 'positioned reads preserve append order');
   access.truncate(4);
   access.flush();
   access.close();

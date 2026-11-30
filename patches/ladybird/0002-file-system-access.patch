@@ -2420,10 +2420,10 @@ index 00000000000..229da3f2a0d
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 00000000000..2c0b79bf674
+index 00000000000..aad95967fcd
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,192 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -2576,6 +2576,11 @@ index 00000000000..2c0b79bf674
 +            auto size = result.bytes.size();
 +            if (size > count)
 +                return error("UnknownError"sv);
++            if (!size && !processed) {
++                // A positioned read beyond EOF leaves the cursor at EOF.
++                m_cursor = min(start, TRY(get_size()));
++                return 0;
++            }
 +            if (size)
 +                buffer.buffer->overwrite(buffer.byte_offset + processed, result.bytes.data(), size);
 +            processed += size;

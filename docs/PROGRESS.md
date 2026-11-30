@@ -18008,6 +18008,23 @@ cross-compiled to x64 COFF. Native Windows and Linux runtime results
 remain pending. Ladybird's pinned checkout and numbered patches retain
 their existing bytes.
 
+## Clamp the synchronous read cursor at end of file
+
+A dedicated worker's origin-private sync handle now keeps the cursor at
+EOF after a positioned read beyond the file. The empty read returns zero
+and leaves the supplied buffer untouched. The following unpositioned
+write appends without creating a gap. The second Ladybird patch uses the
+existing size IPC only when the initial read returns no bytes.
+
+The checked stack applies to the pinned upstream revision. The changed
+translation unit compiled with the macOS ARM64 Release flags, and the
+candidate LibWeb linked against the unchanged Release objects. The hidden
+WebIDL/IPC fixture in a temporary runtime layout failed with the previous
+library and passed with the candidate library. It covers positioned reads
+past EOF with zero-length and nonempty buffers and verifies append order.
+The patch carries no ABI change. Fresh full renderer builds and native
+Windows and Linux acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
