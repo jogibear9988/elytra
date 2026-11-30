@@ -31,7 +31,17 @@ def main():
         ),
         ("relative.mjs", 0, "module 1\n2 2\ntrue\nundefined undefined undefined\n", None),
         ("cache.mjs", 0, "true false false\n1 2 3\n", None),
-        ("meta.mjs", 0, "true\ntrue\ntrue\ntrue false\ntrue\n", None),
+        (
+            "meta.mjs",
+            0,
+            "true\ntrue\ntrue\ntrue false\ntrue\n"
+            "resolve 1 true true true\ntrue true true true\n"
+            "node:fs node:test node:unregistered-fixture\n"
+            "https://example.invalid/asset data:text/plain,only-a-url\n"
+            "true true true\nTypeError ERR_INVALID_MODULE_SPECIFIER\n"
+            "URIError undefined\nTypeError undefined\nError ERR_MODULE_NOT_FOUND\n",
+            None,
+        ),
         ("await.mjs", 0, "before\nafter\n", None),
         ("unsettled.mjs", 13, "before\n", None),
         ("await-reject.mjs", 1, "", "module rejection fixture"),

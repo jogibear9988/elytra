@@ -135,10 +135,13 @@ private:
 
     JS::ThrowCompletionOr<void> sync_commonjs_cache();
 
+    enum class ResolutionPurpose { Load, Metadata };
+
     // Only trusted main-process module resolution enters these realm-owned hooks.
     JS::ThrowCompletionOr<JS::Value> run_resolve_hooks(std::string const&, std::string const&,
         bool require, JS::Value attributes,
-        std::vector<std::filesystem::path> const* lookup_paths = nullptr);
+        std::vector<std::filesystem::path> const* lookup_paths = nullptr,
+        ResolutionPurpose = ResolutionPurpose::Load);
 
     JS::ThrowCompletionOr<URL::URL> hook_result_url(JS::Object&, std::string const&);
 
@@ -171,7 +174,8 @@ private:
     JS::Completion error(char const* code, std::string const& message, bool type_error = false);
 
     JS::ThrowCompletionOr<URL::URL> resolve(std::string const& specifier,
-        std::string const& referrer, std::vector<std::string> const* conditions = nullptr);
+        std::string const& referrer, std::vector<std::string> const* conditions = nullptr,
+        ResolutionPurpose = ResolutionPurpose::Load);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&);
 

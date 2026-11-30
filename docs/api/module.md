@@ -24,6 +24,25 @@ names share one default object and the same named functions. Mite's default expo
 is the actual constructible Module function. Module.Module is that same function,
 and native-loaded CommonJS parent records use its prototype.
 
+## import.meta.resolve(specifier)
+
+Returns the resolved URL string synchronously, relative to the module that
+supplied the function. It uses Mite's ESM package resolution, including
+package imports, exports and the available import conditions. It does not
+execute the target or require a relative file or directory to exist.
+
+```js
+const asset = import.meta.resolve('./templates/index.html');
+const entry = import.meta.resolve('some-package');
+```
+
+An absolute URL can resolve even when Mite cannot load its scheme or
+format. A missing package or a package's unexported path still throws.
+Synchronous resolve hooks receive the ESM parent URL and import attributes.
+A hook can return a URL directly. Mite's metadata-only default resolution
+omits the format hint. Node's experimental parent URL argument is ignored,
+and the existing platform limits on file URLs apply.
+
 ## createRequire(filename)
 
 Accept an absolute native filename, file URL string or the runtime's URL object.

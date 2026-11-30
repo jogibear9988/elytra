@@ -17673,6 +17673,22 @@ same-turn reparent and resize, preserved process and document identity,
 detached navigation, and teardown. Interactive Cocoa and hosted
 cross-platform acceptance remain open.
 
+## Resolve module-relative URLs from ESM metadata
+
+Mite now supplies `import.meta.resolve()` through the existing LibJS
+metadata hook. The function retains its originating module URL and
+uses the native ESM package resolver and the realm's synchronous hooks.
+It returns URLs without loading the target, including missing file
+paths and schemes Mite does not execute. Package access restrictions
+and the actual import loader's file and format checks still apply.
+
+The standalone macOS Release executable and embedded host rebuilt.
+Nine targeted CTest suites passed, including Node 24.15 differentials
+for path and package resolution, synchronous hook redirects, argument
+coercion, strict import errors and existing ESM/CJS behavior. Runtime
+bundle integrity and documentation generation passed. Fresh Windows
+and Linux verification and broader package-condition parity remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

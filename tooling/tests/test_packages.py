@@ -212,6 +212,44 @@ console.log(nearest);
 try { await import('shadow'); } catch (e) { console.log(e.code); }
 """,
         )
+        package(
+            "metadata-only",
+            {"exports": {"import": "./resource.js", "require": "./wrong.cjs"}},
+            {"resource.js": 'throw new Error("Metadata resolution must not execute this file");'},
+        )
+        write(
+            "resolve.mjs",
+            """
+import { registerHooks } from 'node:module';
+console.log(
+  import.meta.resolve('metadata-only').endsWith('/metadata-only/resource.js'),
+  import.meta.resolve('#dual').endsWith('/dual/esm.mjs'),
+  import.meta.resolve('app-self/read').endsWith('/read.cjs'),
+  import.meta.resolve('locked/missing').endsWith('/locked/extensionless')
+);
+for (const name of ['locked/private.cjs', '#unknown', 'missing-package-for-metadata']) {
+  try { import.meta.resolve(name); } catch (error) { console.log(error.code); }
+}
+const hook = registerHooks({
+  resolve(name, context, nextResolve) {
+    if (name === 'virtual-metadata') {
+      console.log(context.parentURL === import.meta.url, Object.keys(context.importAttributes).length);
+      return nextResolve('./unwritten.js?asset#fragment');
+    }
+    if (name === 'virtual-remote') {
+      return { url: 'https://EXAMPLE.invalid/a/../asset', shortCircuit: true };
+    }
+    return nextResolve(name, context);
+  }
+});
+console.log(
+  import.meta.resolve('virtual-metadata') === new URL('./unwritten.js?asset#fragment', import.meta.url).href,
+  import.meta.resolve('virtual-remote')
+);
+hook.deregister();
+try { import.meta.resolve('virtual-metadata'); } catch (error) { console.log(error.code); }
+""",
+        )
         negative = [
             "locked/private.cjs",
             "locked/blocked",
@@ -288,6 +326,12 @@ catch (error) { console.log(error.name, error.code); }
             ),
             ("src/deep/main.cjs", "inner\nERR_PACKAGE_PATH_NOT_EXPORTED\n"),
             ("src/deep/main.mjs", "inner\nERR_PACKAGE_PATH_NOT_EXPORTED\n"),
+            (
+                "resolve.mjs",
+                "true true true true\nERR_PACKAGE_PATH_NOT_EXPORTED\n"
+                "ERR_PACKAGE_IMPORT_NOT_DEFINED\nERR_MODULE_NOT_FOUND\n"
+                "true 0\ntrue https://EXAMPLE.invalid/a/../asset\nERR_MODULE_NOT_FOUND\n",
+            ),
             ("errors.cjs", error_output("MODULE_NOT_FOUND")),
             ("errors.mjs", error_output("ERR_MODULE_NOT_FOUND")),
         ]

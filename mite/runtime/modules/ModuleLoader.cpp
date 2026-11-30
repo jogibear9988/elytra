@@ -10,8 +10,10 @@
 #include "modules/ModulePaths.h"
 #include "modules/ModuleSource.h"
 
+#include <AK/CharacterTypes.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/Utf8View.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/JSONObject.h>
@@ -214,6 +216,34 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             add("dirname"_utf16, path_string(path.parent_path()));
         }
 
+        auto resolve_meta = JS::NativeFunction::create(m_realm,
+            GC::create_function(m_vm.heap(), GC::captures(native_reference(*this), source->url),
+                [](auto& captured_self, auto const& parent,
+                    JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                    auto& loader = captured_self.get();
+                    auto text = TRY(vm.argument(0).to_utf16_string(vm));
+                    auto specifier = string(text.to_well_formed_utf8());
+                    auto purpose = ResolutionPurpose::Metadata;
+                    GC::Root attributes { JS::Object::create(loader.m_realm, nullptr) };
+                    auto hook = TRY(loader.run_resolve_hooks(
+                        specifier, parent, false, attributes.ptr(), nullptr, purpose));
+                    if (hook.is_object()) {
+                        GC::Root result { hook.as_object() };
+                        auto url = TRY(result->get("url"_utf16));
+                        if (!url.is_string())
+                            return loader.error("ERR_INVALID_RETURN_PROPERTY_VALUE",
+                                "Resolve hook url must be a string", true);
+                        // An explicit metadata hook result is returned verbatim.
+                        // Actual imports still validate and load their targets.
+                        return url;
+                    }
+
+                    auto resolved = TRY(loader.resolve(specifier, parent, nullptr, purpose));
+                    return JS::PrimitiveString::create(
+                        vm, Utf16String::from_utf8(resolved.serialize()));
+                }),
+            1, "resolve"_utf16);
+        properties.set("resolve"_utf16, resolve_meta.ptr());
         properties.set("main"_utf16, JS::Value(source->url == m_entry_url));
         return properties;
     };
@@ -270,8 +300,10 @@ JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
 }
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifier,
-    std::string const& referrer, std::vector<std::string> const* conditions)
+    std::string const& referrer, std::vector<std::string> const* conditions,
+    ResolutionPurpose purpose)
 {
+    auto metadata = purpose == ResolutionPurpose::Metadata;
     // Explicit Mite extension; it neither impersonates a Node builtin nor loads
     // arbitrary names from the private host URL namespace.
     if (specifier == "mite:policy-watcher")
@@ -286,12 +318,16 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
         return URL::Parser::basic_parse("mite-host:mite-pty"sv).release_value();
     if (specifier.starts_with("mite-host:"))
         return error("ERR_UNSUPPORTED_ESM_URL_SCHEME", "Host module URLs are internal");
-    if (bare_builtin(specifier))
+    if (!specifier.starts_with("node:") && bare_builtin(specifier))
         return URL::Parser::basic_parse(view("node:" + specifier)).release_value();
     auto base = URL::Parser::basic_parse(view(referrer));
     VERIFY(base.has_value());
     bool relative
         = specifier.starts_with("./") || specifier.starts_with("../") || specifier.starts_with("/");
+    if (metadata && (specifier == "." || specifier == ".."))
+        relative = true;
+    if (metadata && specifier.empty())
+        return error("ERR_MODULE_NOT_FOUND", "Cannot find an empty module specifier");
     auto url = relative ? URL::Parser::basic_parse(view(specifier), *base)
                         : URL::Parser::basic_parse(view(specifier));
     if (!url.has_value()) {
@@ -300,6 +336,10 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
                 "Relative and package imports require a file module parent", true);
         url = TRY(resolve_package(specifier, url_path(*base), false, 0, conditions));
     }
+
+    // Metadata may describe resources whose protocols or formats this loader does not execute.
+    if (metadata && url->scheme() != "file"sv)
+        return url.release_value();
 
     if (url->scheme() == "node"sv || url->scheme() == "mite-host"sv)
         return url.release_value();
@@ -324,6 +364,21 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
         return error("ERR_INVALID_MODULE_SPECIFIER",
             "Encoded path separators are not allowed in module URLs", true);
     auto bytes = url->file_path();
+    if (metadata) {
+        for (size_t index = 0; index < encoded_path.length(); ++index) {
+            if (encoded_path[index] == '%'
+                && (index + 2 >= encoded_path.length()
+                    || !is_ascii_hex_digit(encoded_path[index + 1])
+                    || !is_ascii_hex_digit(encoded_path[index + 2])))
+                return m_vm.throw_completion<JS::URIError>("Malformed module URL"_utf16);
+        }
+
+        if (!Utf8View { bytes }.validate())
+            return m_vm.throw_completion<JS::URIError>("Malformed module URL"_utf16);
+        if (bytes.contains('\0'))
+            return url.release_value();
+    }
+
     if (bytes.contains('\0'))
         return error("ERR_INVALID_ARG_VALUE", "Module paths must not contain null bytes", true);
 #ifdef _WIN32
@@ -336,6 +391,8 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
     auto path = url_path(*url);
     std::error_code filesystem_error;
     auto status = fs::status(path, filesystem_error);
+    if (metadata && (filesystem_error || !fs::is_regular_file(status)))
+        return url.release_value();
     if (fs::is_directory(status))
         return error("ERR_UNSUPPORTED_DIR_IMPORT",
             "Directory import is not supported: " + path_string(path));

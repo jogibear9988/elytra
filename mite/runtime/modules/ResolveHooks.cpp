@@ -30,7 +30,7 @@ static std::string hook_text(JS::Value value)
 
 JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_resolve_hooks(std::string const& specifier,
     std::string const& parent, bool require, JS::Value attributes,
-    std::vector<std::filesystem::path> const* paths)
+    std::vector<std::filesystem::path> const* paths, ResolutionPurpose purpose)
 {
     if (!m_resolve_hook_dispatcher)
         return JS::js_undefined();
@@ -45,7 +45,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_resolve_hooks(std::string con
         array = JS::Array::create_from(m_realm, values).ptr();
     return JS::call(m_vm, m_resolve_hook_dispatcher.ptr(), JS::js_undefined(),
         hook_string(m_vm, specifier), hook_string(m_vm, parent), JS::Value(require), attributes,
-        array ? JS::Value(array.ptr()) : JS::js_undefined());
+        array ? JS::Value(array.ptr()) : JS::js_undefined(),
+        JS::Value(purpose == ResolutionPurpose::Metadata));
 }
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
@@ -182,6 +183,8 @@ void ModuleLoader::install_resolve_hook_host(JS::Object& host)
 
                 auto specifier = hook_text(vm.argument(0));
                 bool require = vm.argument(2).to_boolean();
+                auto purpose = vm.argument(4).to_boolean() ? ResolutionPurpose::Metadata
+                                                           : ResolutionPurpose::Load;
                 Optional<URL::URL> url;
                 if (require) {
                     if (parent_url->scheme() != "file"sv)
@@ -199,13 +202,16 @@ void ModuleLoader::install_resolve_hook_host(JS::Object& host)
                         ? URL::Parser::basic_parse(view("node:" + target.builtin))
                         : Optional<URL::URL> { self->path_to_url(target.path) };
                 } else {
-                    url = TRY(self->resolve(specifier, parent_text, &conditions));
+                    url = TRY(self->resolve(specifier, parent_text, &conditions, purpose));
                 }
 
                 GC::Root result { JS::Object::create(
                     self->m_realm, self->m_realm.intrinsics().object_prototype()) };
                 result->define_direct_property(
                     "url"_utf16, hook_string(vm, string(url->serialize())), JS::default_attributes);
+                if (purpose == ResolutionPurpose::Metadata)
+                    return result.ptr();
+
                 // Node omits a format hint for builtins/CommonJS require resolution.
                 if (!require && url->scheme() == "data"sv) {
                     auto format = TRY(self->data_module(*url)).format == DataModule::Format::Json

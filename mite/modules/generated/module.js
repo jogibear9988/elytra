@@ -47,7 +47,7 @@ function createResolveHooks(host) {
       }
     };
   }
-  function dispatch(specifier, parentURL, require2, importAttributes, lookupPaths) {
+  function dispatch(specifier, parentURL, require2, importAttributes, lookupPaths, metadata) {
     if (!hooks.length) {
       return void 0;
     }
@@ -64,7 +64,7 @@ function createResolveHooks(host) {
         throw failure("ERR_INVALID_ARG_TYPE", "Module specifier must be a string", TypeError);
       }
       if (index < 0) {
-        return host.defaultResolve(request, input, require2, lookupPaths);
+        return host.defaultResolve(request, input, require2, lookupPaths, metadata);
       }
       let called = false;
       const nextResolve = (nextRequest, changes) => {
