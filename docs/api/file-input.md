@@ -247,10 +247,15 @@ and remove entries. Recursive removal stays within that directory's
 filesystem, limits traversal, and refuses reparse points and protected
 profile storage.
 
-Origin-private storage and restoring native handles from IndexedDB remain
-unavailable on Windows. The Windows renderer workflow exercises the native
-picker and the grant, save, and directory operations. Full Windows desktop
-acceptance remains open.
+Windows implements origin-private storage, usage reporting, restoration
+of origin-private handles, and dedicated-worker synchronous access.
+The browser creates a protected per-user backing directory and applies the
+same 64 MiB per-origin quota, including staged bytes. Native picker handles
+stored in IndexedDB still require Windows restoration support.
+
+The Windows renderer workflow exercises the native picker, grants, saves,
+directory operations, and private storage. Full Windows desktop acceptance
+remains open.
 
 ### Remaining compatibility
 

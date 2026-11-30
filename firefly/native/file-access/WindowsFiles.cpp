@@ -15,7 +15,7 @@ namespace {
     constexpr DWORD share_access = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     constexpr DWORD metadata_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
 
-    enum class Access { Read, Traverse, Create, Write, Save, Stage, Remove };
+    enum class Access { Read, Traverse, Create, Write, Save, Stage, Remove, RemoveLocked, Private };
 
     Error win32_error(DWORD error)
     {
@@ -129,8 +129,8 @@ namespace {
         return file;
     }
 
-    ErrorOr<NonnullOwnPtr<Core::File>> open_relative(
-        Core::File const& directory, StringView name, Kind kind, Access type = Access::Read)
+    ErrorOr<NonnullOwnPtr<Core::File>> open_relative(Core::File const& directory, StringView name,
+        Kind kind, Access type = Access::Read, SECURITY_DESCRIPTOR* security = nullptr)
     {
         if (!valid_name(name, type == Access::Stage))
             return Error::from_errno(EINVAL);
@@ -145,11 +145,13 @@ namespace {
         // reparse point is opened for inspection and refused before any read.
         OBJECT_ATTRIBUTES attributes {};
         InitializeObjectAttributes(
-            &attributes, &component, OBJ_CASE_INSENSITIVE, AK::to_handle(directory.fd()), nullptr);
+            &attributes, &component, OBJ_CASE_INSENSITIVE, AK::to_handle(directory.fd()), security);
         DWORD access = metadata_access;
         bool writable = type == Access::Write || type == Access::Save || type == Access::Stage;
-        if (type == Access::Remove) {
+        if (type == Access::Remove || type == Access::RemoveLocked) {
             access |= DELETE;
+            if (type == Access::RemoveLocked && kind == Kind::File)
+                access |= FILE_READ_DATA;
         } else if (kind == Kind::File) {
             access |= FILE_READ_DATA;
         } else {
@@ -161,9 +163,11 @@ namespace {
             access |= FILE_WRITE_DATA | READ_CONTROL;
         if (type == Access::Stage)
             access |= DELETE | WRITE_DAC;
+        if (type == Access::Private)
+            access |= READ_CONTROL;
 
         auto disposition = FILE_OPEN;
-        if (type == Access::Save || type == Access::Create)
+        if (type == Access::Save || type == Access::Create || security)
             disposition = FILE_OPEN_IF;
         else if (type == Access::Stage)
             disposition = FILE_CREATE;
@@ -185,6 +189,53 @@ namespace {
         static_assert(sizeof(wchar_t) == sizeof(char16_t));
         auto view = Utf16View { reinterpret_cast<char16_t const*>(data), length };
         return Utf16String::from_utf16(view).to_utf8();
+    }
+
+    ErrorOr<ByteBuffer> token_information(HANDLE token, TOKEN_INFORMATION_CLASS type)
+    {
+        DWORD size = 0;
+        if (GetTokenInformation(token, type, nullptr, 0, &size)
+            || GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+            return win32_error(GetLastError());
+        auto bytes = TRY(ByteBuffer::create_uninitialized(size));
+        if (!GetTokenInformation(token, type, bytes.data(), size, &size))
+            return win32_error(GetLastError());
+        return bytes;
+    }
+
+    ErrorOr<void> check_private_acl(Core::File const& directory, PSID user, PSID default_owner)
+    {
+        PSID owner {};
+        PACL acl {};
+        PSECURITY_DESCRIPTOR descriptor {};
+        auto status = GetSecurityInfo(AK::to_handle(directory.fd()), SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl, nullptr,
+            &descriptor);
+        if (status != ERROR_SUCCESS)
+            return win32_error(status);
+        ScopeGuard free_descriptor = [&] { LocalFree(descriptor); };
+
+        SECURITY_DESCRIPTOR_CONTROL control {};
+        DWORD revision {};
+        if (!GetSecurityDescriptorControl(descriptor, &control, &revision))
+            return win32_error(GetLastError());
+
+        if (!owner || (!EqualSid(owner, user) && !EqualSid(owner, default_owner))
+            || !(control & SE_DACL_PROTECTED) || !acl || acl->AceCount != 1)
+            return Error::from_errno(EACCES);
+
+        void* ace {};
+        if (!GetAce(acl, 0, &ace))
+            return win32_error(GetLastError());
+        auto const& header = *static_cast<ACE_HEADER const*>(ace);
+        if (header.AceType != ACCESS_ALLOWED_ACE_TYPE
+            || header.AceFlags != (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE))
+            return Error::from_errno(EACCES);
+
+        auto& allowed = *static_cast<ACCESS_ALLOWED_ACE*>(ace);
+        if (!EqualSid(&allowed.SidStart, user) || allowed.Mask != FILE_ALL_ACCESS)
+            return Error::from_errno(EACCES);
+        return {};
     }
 
     ErrorOr<FILE_ID_INFO> identity(Core::File const& file)
@@ -244,6 +295,38 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_child(
     Core::File const& directory, StringView name, Kind kind, bool create)
 {
     return open_relative(directory, name, kind, create ? Access::Create : Access::Read);
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
+    Core::File const& directory, StringView name, bool create)
+{
+    HANDLE token {};
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return win32_error(GetLastError());
+    ScopeGuard close_token = [&] { CloseHandle(token); };
+    auto user = TRY(token_information(token, TokenUser));
+    auto owner = TRY(token_information(token, TokenOwner));
+    auto sid = reinterpret_cast<TOKEN_USER const*>(user.data())->User.Sid;
+    auto default_owner = reinterpret_cast<TOKEN_OWNER const*>(owner.data())->Owner;
+
+    SECURITY_DESCRIPTOR descriptor {};
+    alignas(ACL)
+        u8 acl_storage[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE] {};
+    if (create) {
+        auto* acl = reinterpret_cast<ACL*>(acl_storage);
+        if (!InitializeAcl(acl, sizeof(acl_storage), ACL_REVISION)
+            || !AddAccessAllowedAceEx(
+                acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS, sid)
+            || !InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION)
+            || !SetSecurityDescriptorDacl(&descriptor, TRUE, acl, FALSE)
+            || !SetSecurityDescriptorControl(&descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+            return win32_error(GetLastError());
+    }
+
+    auto private_directory = TRY(open_relative(
+        directory, name, Kind::Directory, Access::Private, create ? &descriptor : nullptr));
+    TRY(check_private_acl(*private_directory, sid, default_owner));
+    return private_directory;
 }
 
 ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const& file)
@@ -366,9 +449,8 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
         return Error::from_errno(EAGAIN);
     TRY(check_replaceable_file(*current));
     TRY(copy_access_policy(*current, stage));
+    TRY(flush(stage));
     auto stage_handle = AK::to_handle(stage.fd());
-    if (!FlushFileBuffers(stage_handle))
-        return win32_error(GetLastError());
 
     // The target is a single name relative to the directory handle. POSIX
     // replacement semantics keep already opened handles to the old file valid.
@@ -386,6 +468,37 @@ ErrorOr<void> publish_stage(Core::File const& stage, Core::File const& directory
     if (!TRY(is_same_entry(original, *destination)))
         return Error::from_errno(EAGAIN);
     if (!SetFileInformationByHandle(stage_handle, FileRenameInfoEx, rename, length))
+        return win32_error(GetLastError());
+    return {};
+}
+
+ErrorOr<void> lock_private(Core::File const& file, bool exclusive)
+{
+    // OPFS files have a 64 MiB quota. The coordination byte is beyond any
+    // data range so the native lock never prevents ordinary reads or writes.
+    OVERLAPPED range {};
+    range.Offset = 0xfffffff0;
+    range.OffsetHigh = 0x7fffffff;
+    auto flags = LOCKFILE_FAIL_IMMEDIATELY | (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0);
+    if (!LockFileEx(AK::to_handle(file.fd()), flags, 0, 1, 0, &range)) {
+        auto error = GetLastError();
+        return error == ERROR_LOCK_VIOLATION ? Error::from_errno(ENOLCK) : win32_error(error);
+    }
+
+    return {};
+}
+
+void unlock_private(Core::File const& file)
+{
+    OVERLAPPED range {};
+    range.Offset = 0xfffffff0;
+    range.OffsetHigh = 0x7fffffff;
+    (void)UnlockFileEx(AK::to_handle(file.fd()), 0, 1, 0, &range);
+}
+
+ErrorOr<void> flush(Core::File const& file)
+{
+    if (!FlushFileBuffers(AK::to_handle(file.fd())))
         return win32_error(GetLastError());
     return {};
 }
@@ -572,7 +685,7 @@ void DirectoryCursor::restart()
     m_needs_batch = true;
 }
 
-ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next(Mode mode)
+ErrorOr<Optional<DirectoryCursor::Entry>> DirectoryCursor::next(Mode mode)
 {
     if (!m_done) {
         if (m_needs_batch) {
@@ -583,7 +696,7 @@ ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next(Mode m
                 if (error != ERROR_NO_MORE_FILES)
                     return win32_error(error);
                 m_done = true;
-                return Optional<FileAccessGrants::DirectoryEntry> {};
+                return Optional<Entry> {};
             }
 
             m_restart = false;
@@ -611,35 +724,67 @@ ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> DirectoryCursor::next(Mode m
         }
 
         if (entry.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-            if (mode == Mode::Remove)
+            if (mode != Mode::List)
                 return Error::from_errno(EACCES);
-            return Optional<FileAccessGrants::DirectoryEntry> {};
+            return Optional<Entry> {};
         }
 
         auto name = TRY(from_wide(entry.FileName, entry.FileNameLength / sizeof(wchar_t)));
         auto component = name.bytes_as_string_view();
         if (component.is_one_of("."sv, ".."sv))
-            return Optional<FileAccessGrants::DirectoryEntry> {};
-        if (!valid_name(component)) {
-            if (mode == Mode::Remove) {
-                if (component.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive))
+            return Optional<Entry> {};
+        bool staged = component.starts_with(".elytra-file-"sv, CaseSensitivity::CaseInsensitive);
+        if (mode == Mode::Measure && staged && (entry.FileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return Error::from_errno(EACCES);
+        if (!valid_name(component, mode == Mode::Measure && staged)) {
+            if (mode != Mode::List) {
+                if (staged)
                     return Error::from_errno(EBUSY);
                 return Error::from_errno(EACCES);
             }
 
-            return Optional<FileAccessGrants::DirectoryEntry> {};
+            return Optional<Entry> {};
         }
 
         auto kind = entry.FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? Kind::Directory : Kind::File;
-        return Optional<FileAccessGrants::DirectoryEntry> { { move(name), kind } };
+        if (entry.EndOfFile.QuadPart < 0)
+            return Error::from_errno(EIO);
+        return Optional<Entry> { { move(name), kind, static_cast<u64>(entry.EndOfFile.QuadPart) } };
     }
 
-    return Optional<FileAccessGrants::DirectoryEntry> {};
+    return Optional<Entry> {};
+}
+
+ErrorOr<void> measure_bucket(Core::File const& directory, size_t depth, size_t& entries, u64& bytes)
+{
+    if (!depth)
+        return Error::from_errno(E2BIG);
+    auto cursor = TRY(DirectoryCursor::open(directory));
+    while (!cursor->is_done()) {
+        auto entry = TRY(cursor->next(DirectoryCursor::Mode::Measure));
+        if (!entry.has_value())
+            continue;
+        if (!entries)
+            return Error::from_errno(E2BIG);
+        --entries;
+
+        if (entry->kind == Kind::Directory) {
+            auto child
+                = TRY(open_child(directory, entry->name.bytes_as_string_view(), Kind::Directory));
+            TRY(measure_bucket(*child, depth - 1, entries, bytes));
+        } else {
+            if (entry->size > bytes)
+                return Error::from_errno(ENOSPC);
+            bytes -= entry->size;
+        }
+    }
+
+    return {};
 }
 
 static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recursive,
     StringView protected_area, size_t remaining_depth, size_t& remaining_entries,
-    size_t& remaining_scans)
+    size_t& remaining_scans, bool honor_file_locks)
 {
     if (remaining_depth == 0 || remaining_entries == 0)
         return Error::from_errno(E2BIG);
@@ -658,8 +803,8 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
             auto child = TRY(cursor->next(DirectoryCursor::Mode::Remove));
             if (!child.has_value())
                 continue;
-            auto child_handle = open_relative(
-                entry, child->name.bytes_as_string_view(), child->kind, Access::Remove);
+            auto child_handle = open_relative(entry, child->name.bytes_as_string_view(),
+                child->kind, honor_file_locks ? Access::RemoveLocked : Access::Remove);
             if (child_handle.is_error()) {
                 if (child_handle.error().is_errno() && child_handle.error().code() == ENOENT)
                     continue;
@@ -667,13 +812,21 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
             }
 
             TRY(remove_tree(*child_handle.value(), child->kind, true, protected_area,
-                remaining_depth - 1, remaining_entries, remaining_scans));
+                remaining_depth - 1, remaining_entries, remaining_scans, honor_file_locks));
             cursor->restart();
         }
 
         if (TRY(is_within(entry, protected_area)))
             return Error::from_errno(EACCES);
     }
+
+    bool locked = honor_file_locks && kind == Kind::File;
+    if (locked)
+        TRY(lock_private(entry, true));
+    ScopeGuard unlock = [&] {
+        if (locked)
+            unlock_private(entry);
+    };
 
     constexpr DWORD remove_name = 0x1;
     constexpr DWORD posix_semantics = 0x2;
@@ -684,17 +837,18 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
     return {};
 }
 
-ErrorOr<void> remove_entry(
-    Core::File const& directory, StringView name, bool recursive, StringView protected_area)
+ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
+    StringView protected_area, bool honor_file_locks)
 {
     if (TRY(is_within(directory, protected_area)))
         return Error::from_errno(EACCES);
 
     auto kind = Kind::File;
-    auto entry = open_relative(directory, name, kind, Access::Remove);
+    auto access = honor_file_locks ? Access::RemoveLocked : Access::Remove;
+    auto entry = open_relative(directory, name, kind, access);
     if (entry.is_error() && entry.error().is_errno() && entry.error().code() == EISDIR) {
         kind = Kind::Directory;
-        entry = open_relative(directory, name, kind, Access::Remove);
+        entry = open_relative(directory, name, kind, access);
     }
 
     if (entry.is_error()) {
@@ -705,8 +859,8 @@ ErrorOr<void> remove_entry(
 
     size_t remaining_entries = 4096;
     size_t remaining_scans = 20 * 1024;
-    return remove_tree(
-        *entry.value(), kind, recursive, protected_area, 64, remaining_entries, remaining_scans);
+    return remove_tree(*entry.value(), kind, recursive, protected_area, 64, remaining_entries,
+        remaining_scans, honor_file_locks);
 }
 
 }

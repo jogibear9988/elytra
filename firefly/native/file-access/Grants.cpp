@@ -83,6 +83,10 @@ public:
 
     ~Writer()
     {
+#ifdef AK_OS_WINDOWS
+        if (private_bucket)
+            WindowsFileAccess::unlock_private(*locked_original);
+#endif
         if (temporary_name.is_empty())
             return;
 #ifdef AK_OS_WINDOWS
@@ -102,6 +106,13 @@ public:
     NonnullOwnPtr<Core::File> file;
     NonnullRefPtr<PrivateBucket> bucket;
     bool writable;
+
+#ifdef AK_OS_WINDOWS
+    ~SyncAccess()
+    {
+        WindowsFileAccess::unlock_private(*file);
+    }
+#endif
 };
 
 FileAccessGrants::FileAccessGrants() = default;
@@ -226,6 +237,30 @@ static ErrorOr<ByteBuffer> read_at(int fd, u64 offset, size_t count)
 
     buffer.resize(used);
     return buffer;
+}
+#endif
+
+#ifdef AK_OS_WINDOWS
+ErrorOr<bool> FileAccessGrants::PrivateBucket::is_same_bucket(PrivateBucket const& other) const
+{
+    return WindowsFileAccess::is_same_entry(*directory, *other.directory);
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> FileAccessGrants::PrivateBucket::open_locator(
+    ReadonlySpan<String> components, Kind kind, bool writable) const
+{
+    auto current = TRY(WindowsFileAccess::duplicate(*directory));
+    for (size_t index = 0; index < components.size(); ++index) {
+        auto name = components[index].bytes_as_string_view();
+        bool last = index + 1 == components.size();
+        if (last && writable)
+            current = TRY(WindowsFileAccess::open_writable_child(*current, name, false));
+        else
+            current
+                = TRY(WindowsFileAccess::open_child(*current, name, last ? kind : Kind::Directory));
+    }
+
+    return current;
 }
 #endif
 
@@ -402,12 +437,27 @@ ErrorOr<String> FileAccessGrants::begin_write(
     auto writer_token = new_token();
     auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
 #ifdef AK_OS_WINDOWS
-    auto parent = TRY(WindowsFileAccess::duplicate(*target->value->parent));
-    TRY(check_public_directory(parent->fd()));
+    auto parent = entry->private_bucket
+        ? TRY(entry->private_bucket->open_locator(
+              entry->private_path->span().slice(0, entry->private_path->size() - 1),
+              Kind::Directory))
+        : TRY(WindowsFileAccess::duplicate(*target->value->parent));
+    if (!entry->private_bucket)
+        TRY(check_public_directory(parent->fd()));
+
     auto original
         = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
-    if (!TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original)))
+    if (entry->private_bucket) {
+        TRY(WindowsFileAccess::lock_private(*original, false));
+    } else if (!TRY(WindowsFileAccess::is_same_entry(*entry->descriptor, *original))) {
         return Error::from_errno(EAGAIN);
+    }
+
+    ArmedScopeGuard unlock = [&] {
+        if (entry->private_bucket)
+            WindowsFileAccess::unlock_private(*original);
+    };
+
     auto file = TRY(WindowsFileAccess::create_stage(*parent, name.view(), *original));
     ArmedScopeGuard discard = [&] { (void)WindowsFileAccess::discard_stage(*file); };
 
@@ -415,6 +465,8 @@ ErrorOr<String> FileAccessGrants::begin_write(
         auto size = TRY(WindowsFileAccess::size(*original));
         if (size > max_initial_copy)
             return Error::from_errno(E2BIG);
+        if (entry->private_bucket)
+            TRY(entry->private_bucket->check_growth(size));
         for (u64 offset = 0; offset < size;) {
             auto bytes = TRY(
                 WindowsFileAccess::read(*original, offset, min<u64>(max_read_size, size - offset)));
@@ -425,11 +477,12 @@ ErrorOr<String> FileAccessGrants::begin_write(
         }
     }
 
-    auto* writer = new (nothrow)
-        Writer { owner, token, move(parent), move(file), move(name), {}, move(original) };
+    auto* writer = new (nothrow) Writer { owner, token, move(parent), move(file), move(name),
+        entry->private_bucket, move(original) };
     if (!writer)
         return Error::from_errno(ENOMEM);
     discard.disarm();
+    unlock.disarm();
     TRY(m_writers.try_set(writer_token, adopt_own(*writer)));
     return writer_token;
 #else
@@ -501,6 +554,12 @@ ErrorOr<void> FileAccessGrants::write(
         return {};
     }
 
+    if (writer->private_bucket) {
+        auto size = TRY(WindowsFileAccess::size(*writer->file));
+        if (offset + bytes.size() > size)
+            TRY(writer->private_bucket->check_growth(offset + bytes.size() - size));
+    }
+
     ArmedScopeGuard discard = [&] { m_writers.remove(token); };
     TRY(writer->file->seek(static_cast<i64>(offset), SeekMode::SetPosition));
     TRY(writer->file->write_until_depleted(bytes));
@@ -550,6 +609,12 @@ ErrorOr<void> FileAccessGrants::truncate(Document owner, String const& token, u6
     if (size > static_cast<u64>(NumericLimits<i64>::max()))
         return Error::from_errno(EINVAL);
 
+    if (writer->private_bucket) {
+        auto current = TRY(WindowsFileAccess::size(*writer->file));
+        if (size > current)
+            TRY(writer->private_bucket->check_growth(size - current));
+    }
+
     ArmedScopeGuard discard = [&] { m_writers.remove(token); };
     TRY(writer->file->truncate(static_cast<size_t>(size)));
     discard.disarm();
@@ -589,7 +654,16 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     auto target = m_save_targets.find(writer->entry_token);
     VERIFY(entry != m_entries.end() && target != m_save_targets.end());
 #ifdef AK_OS_WINDOWS
-    TRY(check_public_directory(writer->parent->fd()));
+    if (writer->private_bucket) {
+        auto const& path = *entry->value.private_path;
+        auto current_parent = TRY(writer->private_bucket->open_locator(
+            path.span().slice(0, path.size() - 1), Kind::Directory));
+        if (!TRY(WindowsFileAccess::is_same_entry(*current_parent, *writer->parent)))
+            return Error::from_errno(EAGAIN);
+    } else {
+        TRY(check_public_directory(writer->parent->fd()));
+    }
+
     TRY(WindowsFileAccess::publish_stage(
         *writer->file, *writer->parent, target->value->name.view(), *writer->locked_original));
 #else
@@ -747,13 +821,6 @@ ErrorOr<FileAccessGrants::SyncAccess*> FileAccessGrants::lookup_sync(
 ErrorOr<String> FileAccessGrants::begin_sync(
     Document owner, String const& token, bool writable, bool exclusive)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)writable;
-    (void)exclusive;
-    return Error::from_errno(ENOTSUP);
-#else
     auto entry = TRY(lookup(owner, token, Kind::File));
     if (!entry->private_bucket)
         return Error::from_errno(EBADF);
@@ -762,8 +829,12 @@ ErrorOr<String> FileAccessGrants::begin_sync(
 
     auto file = TRY(
         entry->private_bucket->open_locator(entry->private_path->span(), Kind::File, writable));
+#ifdef AK_OS_WINDOWS
+    TRY(WindowsFileAccess::lock_private(*file, exclusive));
+#else
     if (flock(file->fd(), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) < 0)
         return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
+#endif
 
     auto session = TRY(adopt_nonnull_own_or_enomem(new (nothrow) SyncAccess {
         owner,
@@ -775,20 +846,17 @@ ErrorOr<String> FileAccessGrants::begin_sync(
     auto result = new_token();
     TRY(m_sync_access.try_set(result, move(session)));
     return result;
-#endif
 }
 
 ErrorOr<ByteBuffer> FileAccessGrants::sync_read(
     Document owner, String const& token, u64 offset, size_t count)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)offset;
-    (void)count;
-    return Error::from_errno(ENOTSUP);
-#else
     auto handle = TRY(lookup_sync(owner, token));
+#ifdef AK_OS_WINDOWS
+    if (count > max_read_size || offset > static_cast<u64>(NumericLimits<i64>::max()) - count)
+        return Error::from_errno(EINVAL);
+    return WindowsFileAccess::read(*handle->file, offset, count);
+#else
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
         return Error::from_errno(EINVAL);
     auto bytes = TRY(ByteBuffer::create_uninitialized(count));
@@ -806,14 +874,20 @@ ErrorOr<ByteBuffer> FileAccessGrants::sync_read(
 ErrorOr<void> FileAccessGrants::sync_write(
     Document owner, String const& token, u64 offset, ReadonlyBytes bytes)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)offset;
-    (void)bytes;
-    return Error::from_errno(ENOTSUP);
-#else
     auto handle = TRY(lookup_sync(owner, token, true));
+#ifdef AK_OS_WINDOWS
+    if (bytes.size() > max_read_size
+        || offset > static_cast<u64>(NumericLimits<i64>::max()) - bytes.size())
+        return Error::from_errno(EINVAL);
+    if (bytes.is_empty())
+        return {};
+
+    auto length = TRY(WindowsFileAccess::size(*handle->file));
+    if (offset + bytes.size() > length)
+        TRY(handle->bucket->check_growth(offset + bytes.size() - length));
+    TRY(handle->file->seek(static_cast<i64>(offset), SeekMode::SetPosition));
+    return handle->file->write_until_depleted(bytes);
+#else
     if (bytes.size() > max_read_size
         || offset > static_cast<u64>(NumericLimits<off_t>::max()) - bytes.size())
         return Error::from_errno(EINVAL);
@@ -836,13 +910,15 @@ ErrorOr<void> FileAccessGrants::sync_write(
 
 ErrorOr<void> FileAccessGrants::sync_truncate(Document owner, String const& token, u64 size)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    (void)size;
-    return Error::from_errno(ENOTSUP);
-#else
     auto handle = TRY(lookup_sync(owner, token, true));
+#ifdef AK_OS_WINDOWS
+    if (size > static_cast<u64>(NumericLimits<i64>::max()))
+        return Error::from_errno(EINVAL);
+    auto length = TRY(WindowsFileAccess::size(*handle->file));
+    if (size > length)
+        TRY(handle->bucket->check_growth(size - length));
+    return handle->file->truncate(static_cast<size_t>(size));
+#else
     if (size > static_cast<u64>(NumericLimits<off_t>::max()))
         return Error::from_errno(EINVAL);
     auto length = static_cast<u64>(TRY(Core::System::fstat(handle->file->fd())).st_size);
@@ -856,24 +932,20 @@ ErrorOr<void> FileAccessGrants::sync_truncate(Document owner, String const& toke
 
 ErrorOr<u64> FileAccessGrants::sync_size(Document owner, String const& token)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto handle = TRY(lookup_sync(owner, token));
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::size(*handle->file);
+#else
     return static_cast<u64>(TRY(Core::System::fstat(handle->file->fd())).st_size);
 #endif
 }
 
 ErrorOr<void> FileAccessGrants::sync_flush(Document owner, String const& token)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)token;
-    return Error::from_errno(ENOTSUP);
-#else
     auto handle = TRY(lookup_sync(owner, token, true));
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::flush(*handle->file);
+#else
     if (fsync(handle->file->fd()) < 0)
         return Error::from_errno(errno);
     return {};
@@ -897,21 +969,37 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
 
-    TRY(check_public_directory(parent->descriptor->fd()));
-    if (create
-        && TRY(WindowsFileAccess::child_is_within(
-            *parent->descriptor, name, m_private_area.bytes_as_string_view())))
-        return Error::from_errno(EACCES);
-    auto file = TRY(WindowsFileAccess::open_child(*parent->descriptor, name, kind, create));
-    TRY(check_public_directory(file->fd()));
+    auto bucket = parent->private_bucket;
+    auto private_path = parent->private_path;
+    OwnPtr<Core::File> current_parent;
+    if (bucket) {
+        if (private_path->size() >= 64)
+            return Error::from_errno(E2BIG);
+        current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
+        TRY(private_path->try_append(TRY(String::from_utf8(name))));
+        if (create)
+            TRY(bucket->check_growth(0));
+    } else {
+        TRY(check_public_directory(parent->descriptor->fd()));
+        if (create
+            && TRY(WindowsFileAccess::child_is_within(
+                *parent->descriptor, name, m_private_area.bytes_as_string_view())))
+            return Error::from_errno(EACCES);
+    }
+
+    auto& parent_file = current_parent ? *current_parent : *parent->descriptor;
+    auto file = TRY(WindowsFileAccess::open_child(parent_file, name, kind, create));
+    if (!bucket)
+        TRY(check_public_directory(file->fd()));
     auto writable = parent->writable;
     if (!writable || kind == Kind::Directory)
-        return remember(owner, name, kind, move(file), writable);
+        return remember(owner, name, kind, move(file), writable, move(bucket), move(private_path));
 
-    auto parent_copy = TRY(WindowsFileAccess::duplicate(*parent->descriptor));
+    auto parent_copy = TRY(WindowsFileAccess::duplicate(parent_file));
     auto target = TRY(adopt_nonnull_own_or_enomem(
         new (nothrow) SaveTarget { move(parent_copy), ByteString { name } }));
-    auto handle = TRY(remember(owner, name, kind, move(file), true));
+    auto handle
+        = TRY(remember(owner, name, kind, move(file), true, move(bucket), move(private_path)));
     auto stored = m_save_targets.try_set(handle.token, move(target));
     if (stored.is_error()) {
         release(owner, handle.token);
@@ -989,6 +1077,12 @@ ErrorOr<void> FileAccessGrants::remove(
 #ifdef AK_OS_WINDOWS
     if (!directory->writable)
         return Error::from_errno(EACCES);
+    if (directory->private_bucket) {
+        auto current = TRY(directory->private_bucket->open_locator(
+            directory->private_path->span(), Kind::Directory));
+        return WindowsFileAccess::remove_entry(*current, name, recursive, {}, true);
+    }
+
     return WindowsFileAccess::remove_entry(
         *directory->descriptor, name, recursive, m_private_area.bytes_as_string_view());
 #else
@@ -1022,15 +1116,15 @@ ErrorOr<bool> FileAccessGrants::is_same_entry(
 {
     auto a = TRY(lookup(owner, left, false));
     auto b = TRY(lookup(owner, right, false));
-#ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::is_same_entry(*a->descriptor, *b->descriptor);
-#else
     if (static_cast<bool>(a->private_bucket) != static_cast<bool>(b->private_bucket))
         return false;
     if (a->private_bucket)
         return a->kind == b->kind && a->private_path == b->private_path
             && TRY(a->private_bucket->is_same_bucket(*b->private_bucket));
 
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::is_same_entry(*a->descriptor, *b->descriptor);
+#else
     return identical(TRY(Core::System::fstat(a->descriptor->fd())),
         TRY(Core::System::fstat(b->descriptor->fd())));
 #endif
@@ -1041,10 +1135,6 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
 {
     auto directory = TRY(lookup(owner, token, Kind::Directory));
     auto descendant = TRY(lookup(owner, descendant_token));
-#ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::resolve(
-        *directory->descriptor, *descendant->descriptor, descendant->kind);
-#else
     if (static_cast<bool>(directory->private_bucket)
         != static_cast<bool>(descendant->private_bucket))
         return Optional<Vector<String>> {};
@@ -1065,6 +1155,10 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
         return Optional<Vector<String>> { move(relative) };
     }
 
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::resolve(
+        *directory->descriptor, *descendant->descriptor, descendant->kind);
+#else
     auto identity = TRY(Core::System::fstat(descendant->descriptor->fd()));
     if (identical(TRY(Core::System::fstat(directory->descriptor->fd())), identity))
         return Optional<Vector<String>> { Vector<String> {} };
@@ -1100,6 +1194,8 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
     return Optional<Vector<String>> { move(relative) };
 #endif
 }
+
+static constexpr u64 private_storage_quota = 64 * 1024 * 1024;
 
 #ifndef AK_OS_WINDOWS
 static ErrorOr<void> measure_bucket(
@@ -1153,7 +1249,7 @@ static ErrorOr<void> measure_bucket(
     }
 }
 
-static constexpr u64 private_storage_quota = 64 * 1024 * 1024;
+#endif
 
 ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth) const
 {
@@ -1161,10 +1257,15 @@ ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth) const
         return Error::from_errno(ENOSPC);
     auto bytes = private_storage_quota - growth;
     size_t entries = 4095;
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::measure_bucket(*directory, 64, entries, bytes);
+#else
     auto volume = TRY(Core::System::fstat(directory->fd())).st_dev;
     return measure_bucket(directory->fd(), volume, 64, entries, bytes);
+#endif
 }
 
+#ifndef AK_OS_WINDOWS
 static ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(int parent, StringView name)
 {
     auto basename = ByteString { name };
@@ -1182,20 +1283,28 @@ static ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(int parent, Str
 ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView bucket_key)
 {
 #ifdef AK_OS_WINDOWS
-    (void)profile_data;
-    (void)bucket_key;
-    return 0;
+    auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
 #else
     if (!is_entry_name(bucket_key))
         return Error::from_errno(EINVAL);
     auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
+#endif
+
     auto measured = [&]() -> ErrorOr<u64> {
+        size_t entries = 4095;
+        auto remaining = private_storage_quota;
+#ifdef AK_OS_WINDOWS
+        auto private_area = TRY(
+            WindowsFileAccess::open_private_directory(*profile, "ElytraOriginFiles"sv, false));
+        auto bucket
+            = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, false));
+        auto result = WindowsFileAccess::measure_bucket(*bucket, 64, entries, remaining);
+#else
         auto private_area = TRY(open_entry(profile->fd(), "ElytraOriginFiles"sv, Kind::Directory));
         auto bucket = TRY(open_entry(private_area->fd(), bucket_key, Kind::Directory));
         auto status = TRY(Core::System::fstat(bucket->fd()));
-        size_t entries = 4095;
-        auto remaining = private_storage_quota;
         auto result = measure_bucket(bucket->fd(), status.st_dev, 64, entries, remaining);
+#endif
         if (result.is_error()) {
             if (result.error().is_errno() && result.error().code() == ENOSPC)
                 return private_storage_quota;
@@ -1207,29 +1316,33 @@ ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView
     if (measured.is_error() && measured.error().is_errno() && measured.error().code() == ENOENT)
         return 0;
     return measured;
-#endif
 }
 
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_private(
     Document owner, StringView profile_data, StringView bucket_key)
 {
-#ifdef AK_OS_WINDOWS
-    (void)owner;
-    (void)profile_data;
-    (void)bucket_key;
-    return Error::from_errno(ENOTSUP);
-#else
-    if (!is_entry_name(bucket_key) || m_entries.size() >= max_grants)
+    if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);
 
+#ifdef AK_OS_WINDOWS
+    auto profile = TRY(WindowsFileAccess::open_absolute(profile_data, Kind::Directory));
+    auto private_area
+        = TRY(WindowsFileAccess::open_private_directory(*profile, "ElytraOriginFiles"sv, true));
+    auto bucket_directory
+        = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, true));
+    auto duplicate = TRY(WindowsFileAccess::duplicate(*bucket_directory));
+#else
+    if (!is_entry_name(bucket_key))
+        return Error::from_errno(ENOSPC);
     auto profile = TRY(open_entry(AT_FDCWD, profile_data, Kind::Directory));
     auto private_area = TRY(open_private_directory(profile->fd(), "ElytraOriginFiles"sv));
     auto bucket_directory = TRY(open_private_directory(private_area->fd(), bucket_key));
     auto duplicate = TRY(open_entry(bucket_directory->fd(), "."sv, Kind::Directory));
+#endif
+
     auto bucket = TRY(try_make_ref_counted<PrivateBucket>(move(duplicate)));
     return remember(owner, ""sv, Kind::Directory, move(bucket_directory), true, move(bucket),
         Vector<String> {});
-#endif
 }
 
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_private(Document owner,
@@ -1650,13 +1763,14 @@ ErrorOr<FileAccessGrants::FileVersion> FileAccessGrants::file_version(
     Document owner, String const& token) const
 {
     auto entry = TRY(lookup(owner, token, Kind::File));
-#ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::version(*entry->descriptor);
-#else
     OwnPtr<Core::File> current;
     if (entry->private_bucket)
         current = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
-    auto status = TRY(Core::System::fstat(current ? current->fd() : entry->descriptor->fd()));
+    auto const& file = current ? *current : *entry->descriptor;
+#ifdef AK_OS_WINDOWS
+    return WindowsFileAccess::version(file);
+#else
+    auto status = TRY(Core::System::fstat(file.fd()));
 #ifdef AK_OS_MACOS
     auto modified = status.st_mtimespec;
     auto changed = status.st_ctimespec;
@@ -1678,6 +1792,12 @@ ErrorOr<ByteBuffer> FileAccessGrants::read(
 #ifdef AK_OS_WINDOWS
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<i64>::max()) - count)
         return Error::from_errno(EINVAL);
+    if (entry->private_bucket) {
+        auto file
+            = TRY(entry->private_bucket->open_locator(entry->private_path->span(), Kind::File));
+        return WindowsFileAccess::read(*file, offset, count);
+    }
+
     return WindowsFileAccess::read(*entry->descriptor, offset, count);
 #else
     if (count > max_read_size || offset > static_cast<u64>(NumericLimits<off_t>::max()) - count)
@@ -1709,7 +1829,12 @@ ErrorOr<String> FileAccessGrants::begin_iteration(Document owner, String const& 
         return Error::from_errno(ENOSPC);
 
 #ifdef AK_OS_WINDOWS
-    auto stream = TRY(WindowsFileAccess::DirectoryCursor::open(*directory->descriptor));
+    OwnPtr<Core::File> current;
+    if (directory->private_bucket)
+        current = TRY(directory->private_bucket->open_locator(
+            directory->private_path->span(), Kind::Directory));
+    auto stream = TRY(
+        WindowsFileAccess::DirectoryCursor::open(current ? *current : *directory->descriptor));
     auto cursor = TRY(
         adopt_nonnull_own_or_enomem(new (nothrow) Cursor { owner, directory_token, move(stream) }));
     auto token = new_token();
@@ -1752,7 +1877,8 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
     TRY(page.entries.try_ensure_capacity(count));
 #ifdef AK_OS_WINDOWS
     auto directory = TRY(lookup(owner, it->value->directory_token, Kind::Directory));
-    TRY(check_public_directory(directory->descriptor->fd()));
+    if (!directory->private_bucket)
+        TRY(check_public_directory(directory->descriptor->fd()));
     ArmedScopeGuard retire = [&] { m_cursors.remove(it); };
     auto& stream = *it->value->stream;
     for (size_t scans = 0; scans < max_scans_per_page && page.entries.size() < count; ++scans) {
@@ -1764,14 +1890,14 @@ ErrorOr<FileAccessGrants::DirectoryPage> FileAccessGrants::next_entries(
 
         if (!entry.has_value())
             continue;
-        if (!m_private_area.is_empty()) {
+        if (!directory->private_bucket && !m_private_area.is_empty()) {
             auto candidate = WindowsFileAccess::open_child(
                 *directory->descriptor, entry->name.bytes_as_string_view(), entry->kind);
             if (candidate.is_error() || check_public_directory(candidate.value()->fd()).is_error())
                 continue;
         }
 
-        page.entries.append(entry.release_value());
+        page.entries.append({ move(entry->name), entry->kind });
     }
 #else
     auto* stream = it->value->stream;

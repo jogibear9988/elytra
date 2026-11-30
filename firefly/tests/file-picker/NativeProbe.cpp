@@ -420,7 +420,82 @@ int main(int argc, char** argv)
             "Windows navigation discards the temporary file and revokes its writer");
         require(grants.read(owner, file.token, 0, 1).is_error(),
             "Windows navigation revokes file grants");
-        std::puts("PASS native Windows file and directory grants, mutation and staged saves");
+        QTemporaryDir profile;
+        QTemporaryDir unsafe_profile;
+        require(
+            profile.isValid() && unsafe_profile.isValid(), "Windows private filesystem profiles");
+        auto profile_utf8 = QFileInfo(profile.path()).canonicalFilePath().toUtf8();
+        StringView profile_path { profile_utf8.constData(), profile_utf8.size() };
+        auto private_area = QDir(profile.path()).filePath("ElytraOriginFiles").toUtf8();
+        grants.set_private_area(
+            MUST(String::from_utf8(StringView(private_area.constData(), private_area.size()))));
+
+        require(QDir(unsafe_profile.path()).mkdir("ElytraOriginFiles"),
+            "create a private-area fixture with inherited permissions");
+        auto unsafe_utf8 = QFileInfo(unsafe_profile.path()).canonicalFilePath().toUtf8();
+        require(grants
+                    .admit_private(
+                        owner, StringView(unsafe_utf8.constData(), unsafe_utf8.size()), "bucket"sv)
+                    .is_error(),
+            "Windows refuses a preexisting unprotected private area");
+        require(MUST(Grants::private_usage(profile_path, "unused"sv)) == 0
+                && !QFileInfo::exists(QString::fromUtf8(private_area)),
+            "Windows usage of an unused bucket does not create the backing area");
+
+        auto bucket = MUST(grants.admit_private(owner, profile_path, "bucket"sv));
+        auto private_file
+            = MUST(grants.child(owner, bucket.token, "private.txt"sv, Grants::Kind::File, true));
+        require(grants
+                    .admit(owner, StringView(private_area.constData(), private_area.size()),
+                        Grants::Kind::Directory)
+                    .is_error(),
+            "Windows native picker grants cannot enter private storage");
+
+        Grants worker;
+        auto same_location = MUST(worker.reopen_private(
+            foreign, profile_path, "bucket"sv, { "private.txt"_string }, Grants::Kind::File));
+        require(worker
+                    .reopen_private(foreign, profile_path, "other-bucket"sv,
+                        { "private.txt"_string }, Grants::Kind::File)
+                    .is_error(),
+            "Windows origin-private locators stay in their authenticated bucket");
+        auto sync = MUST(grants.begin_sync(owner, private_file.token, true, true));
+        require(worker.begin_write(foreign, same_location.token, false).is_error()
+                && worker.begin_sync(foreign, same_location.token, false, false).is_error()
+                && grants.remove(owner, bucket.token, "private.txt"sv, false).is_error(),
+            "Windows exclusive sync access coordinates other brokers, streams and removal");
+        require(grants.sync_write(foreign, sync, 0, "denied"sv.bytes()).is_error(),
+            "Windows sync token is bound to the requesting document");
+        MUST(grants.sync_write(owner, sync, 0, "private"sv.bytes()));
+        MUST(grants.sync_truncate(owner, sync, 8));
+        MUST(grants.sync_flush(owner, sync));
+        require(MUST(grants.sync_size(owner, sync)) == 8,
+            "Windows sync access reports the truncated length");
+        auto sync_bytes = MUST(grants.sync_read(owner, sync, 0, 8));
+        require(sync_bytes.bytes().slice(0, 7) == "private"sv.bytes() && sync_bytes[7] == 0,
+            "Windows sync reads see writes and zero padding");
+        grants.close_sync(owner, sync);
+        auto read_only_sync = MUST(worker.begin_sync(foreign, same_location.token, false, false));
+        require(worker.sync_write(foreign, read_only_sync, 0, "denied"sv.bytes()).is_error(),
+            "Windows read-only sync access refuses writes");
+        worker.close_sync(foreign, read_only_sync);
+
+        auto private_writer = MUST(worker.begin_write(foreign, same_location.token, false));
+        require(worker.truncate(foreign, private_writer, 65 * 1024 * 1024).is_error(),
+            "Windows rejects origin-private staged growth beyond the quota");
+        MUST(worker.write(foreign, private_writer, 0, "modified"sv.bytes()));
+        require(MUST(Grants::private_usage(profile_path, "bucket"sv)) == 16,
+            "Windows usage includes staged and committed file bytes");
+        MUST(worker.finish_write(foreign, private_writer, true));
+        auto current = MUST(grants.read(owner, private_file.token, 0, 8));
+        require(current.bytes() == "modified"sv.bytes()
+                && MUST(Grants::private_usage(profile_path, "bucket"sv)) == 8,
+            "Windows retained locators read the current entry and quota drops after close");
+        MUST(grants.remove(owner, bucket.token, "private.txt"sv, false));
+        require(worker.read(foreign, same_location.token, 0, 8).is_error(),
+            "Windows retained locators detect deletion across brokers");
+
+        std::puts("PASS native Windows file grants, staged saves, and private filesystem");
     }
 #else
     {

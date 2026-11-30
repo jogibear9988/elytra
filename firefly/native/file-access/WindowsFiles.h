@@ -12,8 +12,19 @@ ErrorOr<NonnullOwnPtr<Core::File>> open_child(
 
 ErrorOr<NonnullOwnPtr<Core::File>> duplicate(Core::File const&);
 
-ErrorOr<void> remove_entry(
-    Core::File const& directory, StringView name, bool recursive, StringView protected_area);
+ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
+    StringView protected_area, bool honor_file_locks = false);
+
+ErrorOr<NonnullOwnPtr<Core::File>> open_private_directory(
+    Core::File const& directory, StringView name, bool create);
+
+ErrorOr<void> measure_bucket(Core::File const&, size_t depth, size_t& entries, u64& bytes);
+
+ErrorOr<void> lock_private(Core::File const&, bool exclusive);
+
+void unlock_private(Core::File const&);
+
+ErrorOr<void> flush(Core::File const&);
 
 ErrorOr<NonnullOwnPtr<Core::File>> open_writable_child(
     Core::File const& directory, StringView name, bool create);
@@ -49,9 +60,15 @@ class DirectoryCursor {
 public:
     static ErrorOr<NonnullOwnPtr<DirectoryCursor>> open(Core::File const&);
 
-    enum class Mode { List, Remove };
+    enum class Mode { List, Remove, Measure };
 
-    ErrorOr<Optional<FileAccessGrants::DirectoryEntry>> next(Mode = Mode::List);
+    struct Entry {
+        String name;
+        FileAccessGrants::Kind kind;
+        u64 size;
+    };
+
+    ErrorOr<Optional<Entry>> next(Mode = Mode::List);
 
     bool is_done() const
     {

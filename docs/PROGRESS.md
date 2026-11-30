@@ -17829,6 +17829,28 @@ removal of siblings, reparse refusal and protection of existing and
 prospective profile paths. Native Windows runtime verification,
 origin-private storage and saved native handle restoration remain open.
 
+
+## Implement Windows origin-private storage and sync access
+
+The Windows broker now opens an authenticated origin bucket under the
+profile. The storage root and bucket have protected current-user ACLs.
+The broker refuses to adopt a preexisting root with inherited access.
+Origin-private handles resolve from the live bucket directory and survive
+atomic file replacement across browser brokers. Usage includes committed
+and staged bytes and enforces the existing per-origin quota.
+
+Dedicated workers use native byte-range locks for synchronous file
+access. Staged writers and removal use the same coordination lock so
+an exclusive sync session can block them. The lock byte sits beyond
+the quota-limited file data.
+
+The Windows sources cross-compiled into x64 COFF objects. The macOS
+Release build, native picker probe, and hidden browser fixture passed.
+The Windows native fixture checks ACL refusal, isolated buckets,
+cross-broker locking and identity, quota, staged publication, and
+deletion. Hosted Windows runtime verification, private browsing,
+service-worker startup and durable native handle references remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
