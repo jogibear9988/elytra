@@ -16,6 +16,13 @@ For a pin update, port patches that no longer apply in a separate scratch
 worktree and run the renderer gate with the resulting patch stack. Verify that
 any generated C++ or Rust adapters still consume the intended patch sources.
 
+When rebasing the browser session adapters, review the tab creation and
+prepared-page adoption checks in `tooling/prepare_view_preferences.py`
+and the navigation helper launch in `tooling/prepare_crash_hooks.py`.
+Keep session identity attached to the existing view or prepared page when
+replacing a renderer, including after a private-session reset. Run
+`check-firefly-renderer-session-routing` with the normal renderer gate.
+
 The indexed gitlink and vendor/ladybird.json must name the same full commit.
 The manifest supplies the generated process.versions.libjs value. Historical
 ADRs retain the revisions they inspected; they are not active build pins.

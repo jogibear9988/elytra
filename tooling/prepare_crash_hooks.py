@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose owned report directory/application metadata without modifying Ladybird capture/storage."""
+"""Compose browser-process policy into the pinned upstream application and crash sources."""
 
 import argparse
 import hashlib
@@ -38,10 +38,33 @@ FILES = {
 
 APPLICATION_SOURCE = "Libraries/LibWebView/Application.cpp"
 APPLICATION_DIGEST = "64fd7359a9b48ba637a4051b8306e9ee7223584c327e50cddd437fe6f1cbf4c1"
+SESSION_LOOKUP = (
+    "    auto client = TRY(create_web_content_client(session_for_new_view(is_private), "
+    "page_id, root_navigable_id, initial_document_state_id, move(remote_navigables), "
+    "move(initial_history_entry), system_visibility_state));"
+)
+OWNED_SESSION_LOOKUP = """    RefPtr<BrowsingSession> session;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        if (!view.has_traversable())
+            return IterationDecision::Continue;
+        auto navigable = view.traversable().find(root_navigable_id);
+        if (!navigable.has_value())
+            return IterationDecision::Continue;
+
+        auto& owner = view.session();
+        if (auto source = navigable->reporting_page(); source && &source->client().session() != &owner)
+            return IterationDecision::Break;
+        session = &owner;
+        return IterationDecision::Break;
+    });
+    if (!session || session->is_private() != is_private)
+        return Error::from_string_literal("No matching browsing session owns the navigation");
+
+    auto client = TRY(create_web_content_client(*session, page_id, root_navigable_id, initial_document_state_id, move(remote_navigables), move(initial_history_entry), system_visibility_state));"""
 
 
 def application_changes(source):
-    """Keep browser reporting and disposal out of a trusted embedded profile."""
+    """Keep embedded application policies and navigation bound to their native owners."""
     start = "    // Reports belong to the profile they came from, whose own setting decides what happens to them.\n"
     end = "    // Test results must not depend on the languages of the machine running the tests.\n"
     if source.count(start) != 1 or source.count(end) != 1:
@@ -58,6 +81,7 @@ def application_changes(source):
     )
     coordination = "    bool coordinate_browser_process = !headless_mode.has_value() && !webdriver_browser_endpoint.has_value() && !m_stats_log && should_coordinate_browser_process();"
     return [
+        (SESSION_LOOKUP, OWNED_SESSION_LOOKUP),
         (
             coordination,
             coordination.replace(
@@ -85,13 +109,13 @@ def adapt_application(source):
     result = source
     for original, replacement in changes:
         if result.count(original) != 1:
-            raise ValueError("Review missing/duplicate crash profile ownership seam")
+            raise ValueError("Review missing/duplicate application ownership seam")
         result = result.replace(original, replacement)
     restored = result
     for original, replacement in reversed(changes):
         restored = restored.replace(replacement, original)
     if restored != source:
-        raise ValueError("Crash profile composition altered unrelated upstream bytes")
+        raise ValueError("Application composition altered unrelated upstream bytes")
     return PREFIX + result
 
 
@@ -146,13 +170,11 @@ def main():
             except ValueError:
                 pass
             else:
-                raise AssertionError("Missing/duplicate crash profile seam accepted")
+                raise AssertionError("Missing/duplicate application ownership seam accepted")
     output = args.output / "Application.cpp"
     if not output.exists() or output.read_text() != result:
         output.write_text(result)
-    print(
-        "PASS native crash directory/metadata seams, fingerprints, exact restoration and drift refusal"
-    )
+    print("PASS application ownership and crash seams, exact restoration and drift refusal")
 
 
 if __name__ == "__main__":

@@ -213,6 +213,7 @@ def main():
         "check-firefly-global-shortcut-host",
         "check-firefly-global-shortcut-unavailable",
         "check-firefly-renderer-permission-policy",
+        "check-firefly-renderer-session-routing",
     ]
     if sys.platform == "darwin":
         native_services.extend(

@@ -17921,6 +17921,24 @@ broker cross-compiled to x64 COFF. Public private-window creation,
 native Windows and Linux acceptance, and service-worker startup remain
 open.
 
+## Preserve browsing session ownership when a renderer is replaced
+
+New tabs launch against the session already owned by their native view.
+Prepared pages keep their original session when attached to a view, with
+an identity check against any owner. Navigation-created helpers resolve
+the session from the browser's canonical navigable and reject a missing
+or incompatible owner. A private-session reset no longer sends an older
+view's replacement renderer into the new private session.
+
+The macOS Release build and headless renderer regression passed. The
+session probe loads a real page, leaves that private view alive while
+creating another private session, terminates its owned renderer, and
+verifies that the replacement restores the same document in its original
+session. It also checks prepared-page adoption and rejection of missing
+or incompatible owners. The headless probe joins the macOS Release,
+Linux renderer, and experimental Windows renderer gates. Public named
+partitions and service-worker startup remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

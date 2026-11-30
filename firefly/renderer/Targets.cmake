@@ -98,6 +98,12 @@ add_custom_target(
     DEPENDS firefly-renderer-probe
     USES_TERMINAL VERBATIM)
 
+add_custom_target(
+    check-firefly-renderer-session-routing
+    COMMAND "$<TARGET_FILE:firefly-renderer-probe>" --check-session-routing about:blank
+    DEPENDS firefly-renderer-probe
+    USES_TERMINAL VERBATIM)
+
 if(APPLE
    OR WIN32
    OR CMAKE_SYSTEM_NAME STREQUAL "Linux")

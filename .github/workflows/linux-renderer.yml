@@ -139,6 +139,10 @@ jobs:
         run: |
           set -o pipefail
           python tooling/tests/test_renderer.py --probe build/linux-renderer/bin/firefly-renderer-probe --artifacts-dir build/linux-renderer-artifacts 2>&1 | tee build/linux-renderer-acceptance.log
+      - name: Headless renderer keeps the owning browsing session on process replacement
+        run: |
+          set -o pipefail
+          cmake --build build/linux-renderer --target check-firefly-renderer-session-routing --parallel 3 2>&1 | tee build/linux-renderer-session-routing.log
       - name: Native bounded protocol file bodies and separate-process streaming
         run: |
           set -o pipefail

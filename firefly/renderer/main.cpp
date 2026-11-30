@@ -7,16 +7,41 @@
 #include "HelperDirectory.h"
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Process.h>
 #include <LibCore/Promise.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibMain/Main.h>
+#include <LibURL/Parser.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/WebContentClient.h>
 #include <cstdio>
 
 namespace Firefly {
+
+static ErrorOr<void> wait_for_renderer_condition(Core::EventLoop& loop, Function<bool()> predicate)
+{
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(
+        AK::Duration::from_seconds(15), [&] { timed_out = true; });
+    timer->start();
+    loop.spin_until([&] { return timed_out || predicate(); });
+    timer->stop();
+    if (timed_out)
+        return Error::from_string_literal("Timed out waiting for the renderer");
+    return {};
+}
+
+static ErrorOr<String> await_page_info(WebView::ViewImplementation& view, Core::EventLoop& loop)
+{
+    auto info = view.request_internal_page_info(WebView::PageInfoType::Text);
+    TRY(wait_for_renderer_condition(
+        loop, [&] { return info->is_resolved() || info->is_rejected(); }));
+    return info->await();
+}
 
 // Own the embedding callbacks, while reusing upstream's process launch, IPC,
 // view and compositor. No Mite host capabilities are installed in WebContent.
@@ -43,6 +68,67 @@ public:
         }
 
         return app;
+    }
+
+    ErrorOr<int> check_session_routing()
+    {
+        auto theme_path
+            = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+        auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
+        auto size = Web::DevicePixelSize { 320, 200 };
+        auto first = WebView::HeadlessWebView::create(theme, size, WebView::IsPrivate::Yes);
+        auto address = URL::Parser::basic_parse("data:text/html,<p>original-private-session</p>"sv);
+        VERIFY(address.has_value());
+        bool loaded = false;
+        first->on_load_finish = [&](URL::URL const& url) {
+            if (url == *address)
+                loaded = true;
+        };
+
+        first->load_from_browser_ui(*address);
+        TRY(wait_for_renderer_condition(*m_loop, [&] { return loaded; }));
+        reset_private_browsing_session();
+        auto second = WebView::HeadlessWebView::create(move(theme), size, WebView::IsPrivate::Yes);
+        if (&first->session() == &second->session())
+            return Error::from_string_literal("Private session reset reused the old session");
+        (void)TRY(await_page_info(*second, *m_loop));
+
+        loaded = false;
+        auto previous_client = RefPtr { &first->page().client() };
+        auto& traversable = first->traversable();
+        TRY(Core::Process::terminate_process(
+            previous_client->pid(), Core::Process::TerminationMode::Forceful));
+        TRY(wait_for_renderer_condition(*m_loop, [&] {
+            auto page = traversable.display_page();
+            return page && page->is_open() && &page->client() != previous_client.ptr();
+        }));
+        if (&first->page().client().session() != &first->session())
+            return Error::from_string_literal("The replacement renderer lost its browsing session");
+        TRY(wait_for_renderer_condition(*m_loop, [&] { return loaded; }));
+        auto text = TRY(await_page_info(*first, *m_loop));
+        if (!text.contains("original-private-session"sv))
+            return Error::from_string_literal("The replacement renderer did not restore the page");
+
+        auto entry = traversable.session_history().current_entry().descriptor();
+        auto wrong_kind = launch_child_frame_web_content_process(WebView::IsPrivate::No,
+            traversable.remote_navigable_graph(), traversable.id(), entry,
+            traversable.system_visibility_state());
+        auto missing_owner = launch_child_frame_web_content_process(WebView::IsPrivate::Yes,
+            traversable.remote_navigable_graph(), allocate_ui_process_cross_process_id(),
+            move(entry), traversable.system_visibility_state());
+        if (!wrong_kind.is_error() || !missing_owner.is_error())
+            return Error::from_string_literal("Navigation admitted a mismatched or missing owner");
+
+        auto popup_client = TRY(launch_web_content_process_without_page(first->session()));
+        auto& popup_page = popup_client->open_initial_page_for_new_top_level_traversable();
+        auto adopted = WebView::HeadlessWebView::create_child(
+            *first, popup_page.traversable(), WebView::HeadlessWebView::IsOwnedByParent::Yes);
+        if (&adopted->session() != &first->session())
+            return Error::from_string_literal("Adopted page lost its original browsing session");
+        (void)TRY(await_page_info(*adopted, *m_loop));
+
+        outln("PASS replacement and adopted renderers preserve their browsing session after reset");
+        return 0;
     }
 
     ErrorOr<int> run_probe()
@@ -149,6 +235,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     TRY(native_arguments.initialize(arguments));
     arguments = native_arguments.arguments();
 #endif
+    bool check_session_routing
+        = arguments.strings.size() > 1 && arguments.strings[1] == "--check-session-routing"sv;
+    Vector<StringView> probe_arguments;
+    if (check_session_routing) {
+        probe_arguments.append(arguments.strings.first());
+        for (auto argument : arguments.strings.slice(2))
+            probe_arguments.append(argument);
+        arguments.strings = probe_arguments.span();
+    }
+
     Firefly::Diagnostics::HelperDirectoryOption helper;
     TRY(helper.parse(arguments));
     arguments.strings = helper.arguments.span();
@@ -161,5 +257,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     arguments.strings = isolated_arguments.span();
     auto application
         = TRY(Firefly::RendererApplication::create_checked(arguments, helper.selected));
+    if (check_session_routing)
+        return application->check_session_routing();
     return application->run_probe();
 }

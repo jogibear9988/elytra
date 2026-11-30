@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose exact canvas and owned-view zoom seams without changing Ladybird."""
+"""Compose canvas, zoom, and native tab session ownership without modifying Ladybird."""
 
 import argparse
 import hashlib
@@ -16,16 +16,49 @@ DIGEST = canvas.DIGEST
 PREFIX = '#include "native/zoom/View.h"\n'
 NEEDLE = "void ViewImplementation::apply_zoom_for_current_host()\n{\n"
 REPLACEMENT = NEEDLE + "    if (Firefly::Zoom::owns_view(*this))\n        return;\n"
+TAB_PROCESS = (
+    "        auto page = MUST(Application::the().open_page_for_new_tab(m_is_private));\n"
+    "        traversable = page->traversable();\n"
+    "    }"
+)
+TAB_SESSION = "    VERIFY(page().client().is_private() == m_is_private);"
+SESSION_SEAMS = (
+    (
+        TAB_PROCESS,
+        """        auto& application = Application::the();
+        auto page = [&]() -> ErrorOr<NonnullRefPtr<WebContentPage>> {
+            if (m_session.ptr() == &Application::default_session())
+                return application.open_page_for_new_tab(IsPrivate::No);
+            auto client = TRY(application.launch_web_content_process_without_page(*m_session));
+            return client->open_initial_page_for_new_top_level_traversable();
+        }();
+        traversable = MUST(page)->traversable();
+    } else {
+        auto page = traversable->display_page();
+        VERIFY(page && page->client().is_private() == m_is_private);
+        if (m_owner_view_id.has_value()) {
+            auto owner = find_view_by_id(*m_owner_view_id);
+            VERIFY(owner.has_value() && &owner->session() == &page->client().session());
+        }
+        m_session = page->client().session();
+    }""",
+    ),
+    (TAB_SESSION, "    VERIFY(&page().client().session() == m_session.ptr());"),
+)
 
 
 def revert(output):
-    """Undo only the two owned seams, refusing missing or repeated compositions."""
+    """Undo only the owned seams, refusing missing or repeated compositions."""
     if not output.startswith(PREFIX + canvas.PREFIX):
         raise ValueError("Review view preferences adapter prefix")
     if output.count(PREFIX) != 1 or output.count(canvas.PREFIX) != 1:
         raise ValueError("Review repeated view preferences adapter prefix")
     if output.count(REPLACEMENT) != 1 or output.count(canvas.REPLACEMENT) != 1:
         raise ValueError("Review view preferences adapter reversal")
+    for seam, replacement in SESSION_SEAMS:
+        if output.count(replacement) != 1:
+            raise ValueError("Review native tab session reversal")
+        output = output.replace(replacement, seam)
     return (
         output.removeprefix(PREFIX + canvas.PREFIX)
         .replace(REPLACEMENT, NEEDLE)
@@ -38,6 +71,10 @@ def adapt(original):
     if original.count(NEEDLE) != 1 or PREFIX in original or REPLACEMENT in original:
         raise ValueError("Review owned-view zoom seam after upstream change")
     output = PREFIX + canvas.adapt(original).replace(NEEDLE, REPLACEMENT)
+    for seam, replacement in SESSION_SEAMS:
+        if output.count(seam) != 1 or replacement in output:
+            raise ValueError("Review native tab session seam after upstream change")
+        output = output.replace(seam, replacement)
     if revert(output) != original:
         raise ValueError("View preferences adapter changed unrelated source bytes")
     return output
@@ -57,6 +94,11 @@ def prepare(source, output_dir):
         original.replace(canvas.NEEDLE, ""),
         original + canvas.NEEDLE,
         canvas.PREFIX + original,
+        *(
+            invalid
+            for seam, _ in SESSION_SEAMS
+            for invalid in (original.replace(seam, ""), original + seam)
+        ),
         output,
     ):
         try:
@@ -80,7 +122,7 @@ def main():
         prepare(ROOT / "vendor/ladybird" / SOURCE, args.output_dir)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    print("PASS view preferences pin, canvas/zoom exact reversal and seam drift/repetition refusal")
+    print("PASS view preferences and session pin, exact reversal and seam drift refusal")
 
 
 if __name__ == "__main__":
