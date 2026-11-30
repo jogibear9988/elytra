@@ -18289,6 +18289,19 @@ local file access from directory roots to process authority. Browser file
 open scope, linked runtime verification and the full renderer build remain
 part of the promotion gate.
 
+## Restore the candidate browser IPC and navigation composition
+
+The November 30 WebContentPage adapter keeps native request admission
+and document handoff on either side of asynchronous response transfer.
+It rechecks live page, navigation and loader identity after owned
+callbacks. The permission adapter composes on the same source without
+moving the upstream CSP, local-file and process ownership checks.
+
+The full-source pin, exact reversal, scalar diagnostic controls and
+permission composition passed. The composed WebContentPage unit compiled
+with candidate IPC headers. Browser file-root ownership and its native
+read paths still need to be wired and verified before the pin can ship.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -6,10 +6,10 @@ import hashlib
 from pathlib import Path
 from prepare_permission_hooks import adapt as permission_adapt
 
-# Reviewed f9acbe91: upstream now carries the admitted file grant to the
-# navigation loader. Keep that ownership and the existing IPC event ordering.
+# Validate navigation and document identity again after each owned callback.
+# The upstream population and response-transfer order stays in the original body.
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "81817c5a69a5fb69bf2733d132ea5c25cb849e039f7a100d3c2d8efae3bfffbb"
+EXPECTED = "730ac5af07231c7882a02611ffc914e3d3953fb67eb878ae9f8a3a108e0eea1f"
 SEAM = "    if (auto* webdriver_bidi = WebDriverBiDi::the())\n        webdriver_bidi->did_receive_event(*this, navigable_id, name, move(params));"
 HOOK = "    if (Firefly::receive_native_ipc(*this, navigable_id, name, params)) return;\n"
 
