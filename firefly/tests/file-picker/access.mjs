@@ -1,6 +1,6 @@
 /** Browser-level acceptance for picked files, capability IPC, and real writable streams. */
 import { app, BrowserWindow, session, WebContentsView } from 'firefly';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 app.setPath('userData', process.env.ELYTRA_TEST_PROFILE);
@@ -708,22 +708,52 @@ try {
 }
 </script>`;
 
-const reloaded = `<!doctype html><title>CHECKING</title><script type="module">
+const reloaded = (isolated = false) => `<!doctype html><title>CHECKING</title><script type="module">
 ${storageCode}
+function check(value, message) {
+  if (!value) throw Error(message);
+}
 try {
   const directory = await navigator.storage.getDirectory();
   const file = await directory.getFileHandle('private.txt');
+  check(!${isolated}, 'another origin opened a private file');
   const stored = await restoreHandle();
   const native = await restoreHandle('native');
-  document.title = stored instanceof FileSystemFileHandle && await stored.isSameEntry(file)
-    && await (await stored.getFile()).text() === 'private contents'
-    && native instanceof FileSystemFileHandle && native.name === 'selected.txt'
-    && await native.queryPermission() === 'granted'
-    && await native.queryPermission({ mode: 'readwrite' }) === 'prompt'
-    && await (await native.getFile()).text() === 'modified with permission'
-    ? 'PASS_RELOAD' : 'FAIL:stored handle';
+  check(stored instanceof FileSystemFileHandle, 'private handle did not deserialize');
+  check(await stored.isSameEntry(file), 'private handle points to a different file');
+  check(await (await stored.getFile()).text() === 'private contents', 'restored private contents differ');
+  check(native instanceof FileSystemFileHandle, 'native handle did not deserialize');
+  check(native.name === 'selected.txt', 'restored native handle name differs');
+  const read = await native.queryPermission();
+  check(read === 'granted', 'restored native read permission is ' + read);
+  const write = await native.queryPermission({ mode: 'readwrite' });
+  check(write === 'prompt', 'restored native write permission is ' + write);
+  check(await (await native.getFile()).text() === 'modified with permission', 'restored native contents differ');
+  document.title = 'PASS_RELOAD';
 } catch (error) {
-  document.title = error.name === 'NotFoundError' ? 'PASS_ISOLATED' : 'FAIL:' + error.name;
+  document.title = ${isolated} && error.name === 'NotFoundError'
+    ? 'PASS_ISOLATED' : 'FAIL:' + error.name + ': ' + error.message;
+}
+</script>`;
+
+// IndexedDB on this Ladybird pin lives in the renderer. The profile on
+// disk carries the origin-private files across application launches.
+const reopenedProfile = `<!doctype html><title>CHECKING</title><script type="module">
+try {
+  const root = await navigator.storage.getDirectory();
+  const handle = await root.getFileHandle('private.txt');
+  const original = await handle.getFile();
+  if (await original.text() !== 'private contents') throw Error('stored bytes differ');
+  const writer = await handle.createWritable({ keepExistingData: true });
+  await writer.seek(original.size);
+  await writer.write(' after restart');
+  await writer.close();
+  if (await (await handle.getFile()).text() !== 'private contents after restart') {
+    throw Error('reopened file did not accept a write');
+  }
+  document.title = 'PASS_REOPENED_PROFILE';
+} catch (error) {
+  document.title = 'FAIL:' + error.name + ': ' + error.message;
 }
 </script>`;
 
@@ -737,7 +767,7 @@ const otherOrigin = createServer((request, response) => {
     </script>`);
     return;
   }
-  response.end(reloaded);
+  response.end(reloaded(true));
 });
 
 const partitionPage = `<!doctype html><title>LOADING</title><button style="width:180px;height:70px">Pick</button>
@@ -930,61 +960,88 @@ const server = createServer((request, response) => {
     response.end(request.url === '/worker.js' ? workerSource : cloneWorker);
     return;
   }
+  if (request.url === '/reopen-profile') {
+    response.setHeader('content-type', 'text/html');
+    response.end(reopenedProfile);
+    return;
+  }
   if (request.url?.split('?')[0] !== '/' && request.url !== '/reload') {
     response.writeHead(404).end();
     return;
   }
   response.setHeader('content-type', 'text/html');
-  response.end(request.url === '/reload' ? reloaded : source);
+  response.end(request.url === '/reload' ? reloaded() : source);
 });
-let window;
-try {
-  await app.whenReady();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  await new Promise((resolve) => otherOrigin.listen(0, '127.0.0.1', resolve));
-  const origin = `http://127.0.0.1:${otherOrigin.address().port}`;
-  window = new BrowserWindow({ width: 640, height: 400 });
-  await window.loadURL(`http://127.0.0.1:${server.address().port}/?clone-origin=${origin}`);
-  let title;
-  for (let i = 0; i < 1000; i++) {
-    title = window.webContents.getTitle();
-    if (title === 'PASS_FILE_ACCESS_IPC' || title.startsWith('FAIL:')) {
-      break;
+
+function listen(httpServer, port) {
+  return new Promise((resolve, reject) => {
+    httpServer.once('error', reject);
+
+    httpServer.listen(port, '127.0.0.1', () => {
+      httpServer.removeListener('error', reject);
+      resolve();
+    });
+  });
+}
+
+async function expectStorageTitle(window, url, expected) {
+  await window.loadURL(url);
+  for (let i = 0; i < 500; ++i) {
+    const observed = window.webContents.getTitle();
+    if (observed === expected) {
+      return;
+    }
+    if (observed.startsWith('FAIL:')) {
+      throw Error(observed);
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  if (title !== 'PASS_FILE_ACCESS_IPC') {
-    throw Error(`Unexpected title ${title}`);
-  }
-  if (readFileSync(process.env.ELYTRA_TEST_SAVE_FILE, 'utf8') !== 'hello Elytra') {
-    throw Error('Saved bytes on disk did not match renderer readback');
-  }
-  if (readFileSync(process.env.ELYTRA_TEST_OPEN_FILE, 'utf8') !== 'modified with permission') {
-    throw Error('Permission escalation did not authorize the selected file write');
-  }
+  throw Error(`Storage check expected ${expected}, got ${window.webContents.getTitle()}`);
+}
 
-  async function expectStorageTitle(url, expected) {
-    await window.loadURL(url);
-    for (let i = 0; i < 500; ++i) {
-      const observed = window.webContents.getTitle();
-      if (observed === expected) {
-        return;
-      }
-      if (observed.startsWith('FAIL:')) {
-        throw Error(observed);
+let window;
+try {
+  await app.whenReady();
+  await listen(server, Number(process.env.ELYTRA_TEST_RESTORE_PORT || 0));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  if (process.env.ELYTRA_TEST_RESTORE_PORT) {
+    window = new BrowserWindow({ show: false });
+    await expectStorageTitle(window, `${base}/reopen-profile`, 'PASS_REOPENED_PROFILE');
+    console.log('PASS File System Access profile restore');
+  } else {
+    await listen(otherOrigin, 0);
+    const origin = `http://127.0.0.1:${otherOrigin.address().port}`;
+    window = new BrowserWindow({ width: 640, height: 400 });
+    await window.loadURL(`${base}/?clone-origin=${origin}`);
+    let title;
+    for (let i = 0; i < 1000; i++) {
+      title = window.webContents.getTitle();
+      if (title === 'PASS_FILE_ACCESS_IPC' || title.startsWith('FAIL:')) {
+        break;
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    throw Error(`Storage check expected ${expected}, got ${window.webContents.getTitle()}`);
-  }
+    if (title !== 'PASS_FILE_ACCESS_IPC') {
+      throw Error(`Unexpected title ${title}`);
+    }
+    if (readFileSync(process.env.ELYTRA_TEST_SAVE_FILE, 'utf8') !== 'hello Elytra') {
+      throw Error('Saved bytes on disk did not match renderer readback');
+    }
+    if (readFileSync(process.env.ELYTRA_TEST_OPEN_FILE, 'utf8') !== 'modified with permission') {
+      throw Error('Permission escalation did not authorize the selected file write');
+    }
 
-  await expectStorageTitle(`http://127.0.0.1:${server.address().port}/reload`, 'PASS_RELOAD');
-  await expectStorageTitle(`${origin}/`, 'PASS_ISOLATED');
-  await checkPartitions(`http://127.0.0.1:${server.address().port}`);
-  await new Promise((resolve) => otherOrigin.close(resolve));
-  console.log(
-    'PASS File System Access WebIDL, native pickers, permission changes and named partition isolation'
-  );
+    await expectStorageTitle(window, `${base}/reload`, 'PASS_RELOAD');
+    await expectStorageTitle(window, `${origin}/`, 'PASS_ISOLATED');
+    await checkPartitions(base);
+    await new Promise((resolve) => otherOrigin.close(resolve));
+    if (process.env.ELYTRA_TEST_RECORD_PORT) {
+      writeFileSync(process.env.ELYTRA_TEST_RECORD_PORT, String(server.address().port));
+    }
+    console.log(
+      'PASS File System Access WebIDL, native pickers, permission changes and named partition isolation'
+    );
+  }
   window.destroy();
   await new Promise((resolve) => server.close(resolve));
   app.quit();

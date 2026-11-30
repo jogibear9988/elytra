@@ -14,6 +14,11 @@ from test_renderer import ROOT, run
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", required=True, type=Path)
+    parser.add_argument(
+        "--previous-probe",
+        type=Path,
+        help="write origin-private files with this build before reopening them with --probe",
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
         root = Path(temporary)
@@ -32,14 +37,29 @@ def main():
             ELYTRA_TEST_PROFILE=str(profile),
             ELYTRA_TEST_SAVE_FILE=str(target),
         )
-        result = run(args.probe.resolve(), ROOT / "firefly/tests/file-picker/access.mjs")
+        fixture = ROOT / "firefly/tests/file-picker/access.mjs"
+        port_file = root / "origin-port"
+        if args.previous_probe:
+            os.environ["ELYTRA_TEST_RECORD_PORT"] = str(port_file)
+        baseline = args.previous_probe or args.probe
+        result = run(baseline.resolve(), fixture)
         if result.returncode or "PASS File System Access WebIDL" not in result.stdout:
             raise SystemExit(f"{result.stdout}\n{result.stderr}")
         if target.read_bytes() != b"hello Elytra":
             raise SystemExit("Unexpected on-disk result")
-        if list((profile / "ElytraOriginFiles").glob(".session-*")):
+        if any((profile / "data" / "ElytraOriginFiles").glob(".session-*")):
             raise SystemExit("Temporary partition data survived clean desktop shutdown")
         print(result.stdout.strip())
+        if args.previous_probe:
+            del os.environ["ELYTRA_TEST_RECORD_PORT"]
+            os.environ["ELYTRA_TEST_RESTORE_PORT"] = port_file.read_text(encoding="ascii")
+            restored = run(args.probe.resolve(), fixture)
+            if (
+                restored.returncode
+                or "PASS File System Access profile restore" not in restored.stdout
+            ):
+                raise SystemExit(f"{restored.stdout}\n{restored.stderr}")
+            print(restored.stdout.strip())
 
 
 if __name__ == "__main__":

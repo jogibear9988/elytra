@@ -18886,12 +18886,22 @@ backend explicitly returns unavailable on Windows for descriptor
 transfer. Keep Elytra's Windows provider covered while adapting the
 new common interfaces.
 
-The temporary port index at `build/ladybird-refresh-50f3f97ce/patch-port.index`
-has both worker IPC routes and selects the upstream stream inheritance,
-serialization generator and StorageManager IDL. The StorageManager
-Rust implementation is the remaining three-way conflict. The port
-still needs to consolidate the duplicate handle bindings and validate
-storage and picker behavior before changing the gitlink.
+The review has since moved to official upstream
+`75c234b3af8af23b65a73591508a3bf516e6e5b4`. The temporary index
+`build/ladybird-refresh-50f3f97ce/pin-75c.index` contains the draft
+port of both patches with no unresolved index entries. It retains the
+upstream Rust FileSystem interfaces and removes duplicate C++ WebIDL
+registrations. StorageManager uses the upstream Rust directory entry
+point and retains worker estimates. LibWeb binding generation passed
+for all 766 registered IDLs. The upstream commits between the two
+review tips do not change any generator or WebIDL input.
+
+The checked-in filesystem patch still fails direct application at the
+new review tip. The draft needs to route native picker and drop grants
+through the canonical Rust handles and keep existing origin-private
+files available through the new engine. The Windows provider still
+needs its portable I/O path. Keep the validated candidate gitlink and
+manifest until the refreshed renderer builds and passes acceptance.
 
 ## Read native port messages from the Rust event cell
 
@@ -18976,6 +18986,18 @@ The macOS ARM64 Release headless isolation probe passed, including
 listener, signal, handler, event value and promise revocation. The
 hidden File System Access browser fixture and native storage and
 Fetch probes passed earlier in this candidate's Release build.
+
+## Verify origin-private files across renderer builds
+
+The filesystem acceptance runner can seed a temporary profile with a
+previous renderer, then start the candidate at the same loopback
+origin. It verifies that the candidate opens the existing private file,
+keeps its contents and appends through a writable stream. The same-pin
+restart passed using the macOS ARM64 Release renderer. The test still
+checks FileSystemHandle serialization and deserialization with
+IndexedDB during navigation. Ladybird keeps that database in renderer
+memory, so the restart check covers the files that actually persist
+on disk. Cross-pin verification awaits a linked refreshed renderer.
 
 ## Resume
 

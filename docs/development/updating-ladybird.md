@@ -500,6 +500,21 @@ The hidden browser fixture drives native Qt file and directory drops and
 checks hover, synthetic file denial and actual readback. Its Qt events
 are sent to the test widget without interacting with the desktop.
 
+When changing the origin-private storage backend or its routing, preserve
+a previous build's `firefly-file-access-probe` and run the compatibility
+check against the candidate.
+
+```sh
+python3 tooling/tests/test_file_access.py \
+  --previous-probe /path/to/previous/bin/firefly-file-access-probe \
+  --probe /path/to/candidate/bin/firefly-file-access-probe
+```
+
+The test restarts the app at the same loopback origin and reads and
+updates the previous build's origin-private file. Both test phases use
+a temporary profile. IndexedDB handle round trips are exercised by the
+navigation tests within the seed renderer.
+
 ## Session permission adapters
 
 Review the owned permission compositions whenever the upstream permission model or
