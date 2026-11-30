@@ -343,6 +343,13 @@ the `FileSystemHandle.move()` overloads. The native macOS provider tests
 cover close order, locking, and moves. Browser runtime acceptance for
 this candidate is pending.
 
+With `keepExistingData: true`, the candidate prepares the staged copy in
+one-MiB steps and resolves `createWritable()` after the copy completes.
+Native copies can exceed 16 MiB. If the source changes while being copied,
+the promise rejects and the unfinished copy is discarded. Origin-private
+copies are still charged against the storage quota. The separate 16 MiB
+limit for native `getFile()` snapshots still applies.
+
 `await handle.move(newName)` renames an entry. Use
 `await handle.move(directory)` to keep its name, or
 `await handle.move(directory, newName)` to rename while moving. For

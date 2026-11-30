@@ -407,6 +407,50 @@ int main(int argc, char** argv)
             removed_named_neighbor.is_error() && removed_named_neighbor.error().code() == ENOENT,
             "named native subtree removal retires descendant file grants");
 
+        auto copy_file = MUST(page_grants.child(
+            page, move_destination.token, "prepare-large.txt"sv, Grants::Kind::File, true));
+        constexpr u64 tail_offset = 17 * 1024 * 1024;
+        auto initial_writer = MUST(page_grants.begin_write(page, copy_file.token, false));
+        MUST(page_grants.write(page, initial_writer, tail_offset, "tail"sv.bytes()));
+        MUST(page_grants.finish_write(page, initial_writer, true));
+
+        auto preparation = MUST(
+            page_grants.start_write(page, copy_file.token, true, Grants::WriterLock::Siloed));
+        require(page_grants.prepare_write(worker, preparation).is_error(),
+            "another document cannot prepare a writable stage");
+        require(!MUST(page_grants.prepare_write(page, preparation)),
+            "a large original needs more than one bounded preparation step");
+        auto early_write = page_grants.write(page, preparation, 0, "early"sv.bytes());
+        require(early_write.is_error() && early_write.error().code() == EBUSY,
+            "a stream cannot write before its original bytes are copied");
+
+        size_t steps = 1;
+        while (!MUST(page_grants.prepare_write(page, preparation)))
+            ++steps;
+        require(steps == 17, "each preparation step copies at most one MiB");
+        MUST(page_grants.write(page, preparation, 0, "head"sv.bytes()));
+        MUST(page_grants.finish_write(page, preparation, true));
+        auto copied_head = MUST(page_grants.read(page, copy_file.token, 0, 4));
+        auto copied_tail = MUST(page_grants.read(page, copy_file.token, tail_offset, 4));
+        require(copied_head.bytes() == "head"sv.bytes() && copied_tail.bytes() == "tail"sv.bytes(),
+            "keepExistingData retains bytes beyond the former native copy limit");
+
+        auto changing = MUST(
+            page_grants.start_write(page, copy_file.token, true, Grants::WriterLock::Siloed));
+        require(!MUST(page_grants.prepare_write(page, changing)), "start copying the old version");
+        auto newer = MUST(
+            page_grants.begin_write(page, copy_file.token, false, Grants::WriterLock::Siloed));
+        MUST(page_grants.write(page, newer, 0, "new"sv.bytes()));
+        MUST(page_grants.finish_write(page, newer, true));
+        auto stale_copy = page_grants.prepare_write(page, changing);
+        auto newer_bytes = MUST(page_grants.read(page, copy_file.token, 0, 4));
+        require(stale_copy.is_error() && stale_copy.error().code() == EAGAIN
+                && page_grants.finish_write(page, changing, true).is_error()
+                && newer_bytes.bytes() == "new"sv.bytes(),
+            "preparation drops its stage when a sibling publishes a different source");
+        MUST(page_grants.remove(page, move_destination.token, "prepare-large.txt"sv, false));
+        page_grants.release(page, copy_file.token);
+
         auto old_native_path
             = fixture_directory.filePath("native-destination/stale-unlink.txt").toUtf8();
         auto old_native_grant = MUST(page_grants.admit_save(page, view(old_native_path)));

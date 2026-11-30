@@ -195,6 +195,9 @@ public:
     NonnullOwnPtr<Core::File> file;
     ByteString temporary_name;
     RefPtr<PrivateBucket> private_bucket;
+    u64 copy_size { 0 };
+    u64 copied { 0 };
+    Optional<String> copy_revision;
 
     ~Writer()
     {
@@ -596,6 +599,14 @@ ErrorOr<NonnullRefPtr<FileAccessGrants::WriteSequence>> FileAccessGrants::WriteS
 ErrorOr<String> FileAccessGrants::begin_write(
     Document owner, String const& token, bool keep_existing_data, WriterLock lock)
 {
+    auto writer = TRY(start_write(owner, token, keep_existing_data, lock));
+    while (!TRY(prepare_write(owner, writer))) { }
+    return writer;
+}
+
+ErrorOr<String> FileAccessGrants::start_write(
+    Document owner, String const& token, bool keep_existing_data, WriterLock lock)
+{
     auto entry = TRY(lookup(owner, token, Kind::File));
     auto target = m_save_targets.find(token);
     if (!entry->writable || target == m_save_targets.end())
@@ -612,8 +623,6 @@ ErrorOr<String> FileAccessGrants::begin_write(
             return Error::from_errno(EBUSY);
     }
 
-    // Public files can be much larger than the private quota. Bound their copy on the IPC thread.
-    constexpr u64 max_native_initial_copy = 16 * 1024 * 1024;
     auto writer_token = new_token();
     auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
 #ifdef AK_OS_WINDOWS
@@ -635,31 +644,7 @@ ErrorOr<String> FileAccessGrants::begin_write(
         = TRY(WriteSequence::acquire(target->value->name, lock, move(parent), move(original)));
     auto file
         = TRY(WindowsFileAccess::create_stage(*sequence->parent, name.view(), *sequence->current));
-    ArmedScopeGuard discard = [&] { (void)WindowsFileAccess::discard_stage(*file); };
-
-    if (keep_existing_data) {
-        auto size = TRY(WindowsFileAccess::size(*sequence->current));
-        if (!entry->private_bucket && size > max_native_initial_copy)
-            return Error::from_errno(E2BIG);
-        if (entry->private_bucket)
-            TRY(entry->private_bucket->check_growth(size));
-        for (u64 offset = 0; offset < size;) {
-            auto bytes = TRY(WindowsFileAccess::read(
-                *sequence->current, offset, min<u64>(max_read_size, size - offset)));
-            if (bytes.is_empty())
-                return Error::from_errno(EAGAIN);
-            TRY(file->write_until_depleted(bytes.bytes()));
-            offset += bytes.size();
-        }
-    }
-
-    auto* writer = new (nothrow)
-        Writer { owner, token, move(sequence), move(file), move(name), entry->private_bucket };
-    if (!writer)
-        return Error::from_errno(ENOMEM);
-    discard.disarm();
-    TRY(m_writers.try_set(writer_token, adopt_own(*writer)));
-    return writer_token;
+    ArmedScopeGuard unlink_on_error = [&] { (void)WindowsFileAccess::discard_stage(*file); };
 #else
     auto parent = entry->private_bucket
         ? TRY(entry->private_bucket->open_locator(
@@ -692,37 +677,69 @@ ErrorOr<String> FileAccessGrants::begin_write(
     ArmedScopeGuard close_on_error = [&] { (void)Core::System::close(fd); };
     auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
     close_on_error.disarm();
-    if (keep_existing_data) {
-        auto descriptor = sequence->current->fd();
-        auto metadata = TRY(Core::System::fstat(descriptor));
-        auto size = static_cast<u64>(metadata.st_size);
-        if (!entry->private_bucket && size > max_native_initial_copy)
-            return Error::from_errno(E2BIG);
-        if (entry->private_bucket)
-            TRY(entry->private_bucket->check_growth(size));
-        for (u64 offset = 0; offset < size;) {
-            auto bytes = TRY(read_at(descriptor, offset, min<u64>(max_read_size, size - offset)));
-            if (bytes.is_empty())
-                return Error::from_errno(EAGAIN);
-            TRY(file->write_until_depleted(bytes.bytes()));
-            offset += bytes.size();
-        }
-    }
+#endif
 
-    auto* writer = new (nothrow)
-        Writer { owner, token, move(sequence), move(file), move(name), entry->private_bucket };
+    u64 copy_size = 0;
+    if (keep_existing_data) {
+#ifdef AK_OS_WINDOWS
+        copy_size = TRY(WindowsFileAccess::size(*sequence->current));
+#else
+        auto metadata = TRY(Core::System::fstat(sequence->current->fd()));
+        if (metadata.st_size < 0)
+            return Error::from_errno(EIO);
+        copy_size = static_cast<u64>(metadata.st_size);
+#endif
+        if (entry->private_bucket)
+            TRY(entry->private_bucket->check_growth(copy_size));
+    }
+    auto copy_revision = copy_size ? sequence->version : Optional<String> {};
+    if (copy_size && !copy_revision.has_value())
+        return Error::from_errno(EAGAIN);
+
+    auto* writer = new (nothrow) Writer { owner, token, move(sequence), move(file), move(name),
+        entry->private_bucket, copy_size, 0, move(copy_revision) };
     if (!writer)
         return Error::from_errno(ENOMEM);
     unlink_on_error.disarm();
     TRY(m_writers.try_set(writer_token, adopt_own(*writer)));
     return writer_token;
+}
+
+ErrorOr<bool> FileAccessGrants::prepare_write(Document owner, String const& token)
+{
+    auto writer = TRY(lookup_writer(owner, token));
+    if (writer->copied == writer->copy_size)
+        return true;
+
+    ArmedScopeGuard discard = [&] { m_writers.remove(token); };
+    auto const& original = *writer->sequence->current;
+    if (TRY(file_version_for(original)).fingerprint != *writer->copy_revision)
+        return Error::from_errno(EAGAIN);
+
+    auto count = min<u64>(max_read_size, writer->copy_size - writer->copied);
+    if (writer->private_bucket)
+        TRY(writer->private_bucket->check_growth(count));
+#ifdef AK_OS_WINDOWS
+    auto bytes = TRY(WindowsFileAccess::read(original, writer->copied, count));
+#else
+    auto bytes = TRY(read_at(original.fd(), writer->copied, count));
 #endif
+    if (bytes.size() != count
+        || TRY(file_version_for(original)).fingerprint != *writer->copy_revision)
+        return Error::from_errno(EAGAIN);
+    TRY(writer->file->write_until_depleted(bytes.bytes()));
+
+    writer->copied += count;
+    discard.disarm();
+    return writer->copied == writer->copy_size;
 }
 
 ErrorOr<void> FileAccessGrants::write(
     Document owner, String const& token, u64 offset, ReadonlyBytes bytes)
 {
     auto writer = TRY(lookup_writer(owner, token));
+    if (writer->copied != writer->copy_size)
+        return Error::from_errno(EBUSY);
 #ifdef AK_OS_WINDOWS
     if (bytes.size() > max_read_size
         || offset > static_cast<u64>(NumericLimits<i64>::max()) - bytes.size())
@@ -785,6 +802,8 @@ ErrorOr<void> FileAccessGrants::write(
 ErrorOr<void> FileAccessGrants::truncate(Document owner, String const& token, u64 size)
 {
     auto writer = TRY(lookup_writer(owner, token));
+    if (writer->copied != writer->copy_size)
+        return Error::from_errno(EBUSY);
 #ifdef AK_OS_WINDOWS
     if (size > static_cast<u64>(NumericLimits<i64>::max()))
         return Error::from_errno(EINVAL);
@@ -829,6 +848,9 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
 #endif
         return {};
     }
+
+    if (writer->copied != writer->copy_size)
+        return Error::from_errno(EBUSY);
 
     auto entry = m_entries.find(writer->entry_token);
     auto target = m_save_targets.find(writer->entry_token);

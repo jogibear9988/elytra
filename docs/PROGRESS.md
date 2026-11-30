@@ -19411,6 +19411,30 @@ suites on macOS ARM64. The previous Windows AppContainer failure persists
 on the refresh candidate because the runner did not report the expected
 WFP denial event.
 
+## Open writable streams with large originals and wrap sync handles
+
+The browser prepares `keepExistingData` in at most one-MiB steps and
+returns a writable stream after preparation. Every step checks the
+original revision and runs as a separate request. A concurrent
+publication or failed copy drops the temporary file. Native initial
+copies no longer have a 16 MiB limit. Origin-private staging counts toward the storage quota.
+Native `getFile()` snapshots are limited to 16 MiB.
+
+The linked macOS renderer at `2ac1a9e62` progressed past writable stream
+creation, then crashed in `createSyncAccessHandle()`. The stack pointed
+to the generated C++ wrapper table. The File System Access patch now
+returns a typed Rust wrapper for synchronous handles, as it does for
+the writable stream.
+
+The macOS ARM64 session fixture passed with a staged copy larger than
+16 MiB, reads beyond the former limit after publication, refusal of
+writes during preparation, document ownership, and an intervening
+siloed publication. C++ syntax, Rust Release checking with generated
+bindings, and strict ordered patch application passed. Firefly Release
+configuration passed. The browser fixture covers a large native original
+and multi-step preparation in a dedicated worker. A linked browser run
+and native Linux and Windows results are still required.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -299,11 +299,18 @@ namespace {
     void open_writer(Responder const& reply, FileAccessGrants& grants, String const& token,
         bool keep_existing_data, FileAccessGrants::WriterLock lock, JsonObject metadata = {})
     {
-        auto writer = grants.begin_write(reply.document, token, keep_existing_data, lock);
-        if (writer.is_error())
+        auto writer = grants.start_write(reply.document, token, keep_existing_data, lock);
+        if (writer.is_error()) {
             metadata.set("error"sv, file_access_error(writer.error()));
-        else
-            metadata.set("writer"sv, writer.release_value());
+        } else {
+            auto ready = grants.prepare_write(reply.document, writer.value());
+            if (ready.is_error()) {
+                metadata.set("error"sv, file_access_error(ready.error()));
+            } else {
+                metadata.set("writer"sv, writer.release_value());
+                metadata.set("preparing"sv, !ready.value());
+            }
+        }
         reply.send(move(metadata));
     }
 
@@ -325,6 +332,18 @@ namespace {
                 lock = *exclusive ? WriterLock::Exclusive : WriterLock::Siloed;
             open_writer(reply, grants, *token,
                 options.get_bool("keepExistingData"sv).value_or(false), lock, move(permission));
+            return;
+        }
+
+        if (operation == "prepareWriter"sv) {
+            auto ready = grants.prepare_write(reply.document, *token);
+            if (ready.is_error()) {
+                reply.fail(ready.error());
+            } else {
+                JsonObject metadata;
+                metadata.set("preparing"sv, !ready.value());
+                reply.send(move(metadata));
+            }
             return;
         }
 

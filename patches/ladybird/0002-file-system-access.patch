@@ -204,10 +204,10 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
  }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..3dd065cc5bbb296b0e50cd0657ebfa122484820c
+index 0000000000000000000000000000000000000000..60810a551ea4ad65a6442eebcd4ed45c0851b16c
 --- /dev/null
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/exports.rs
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,145 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -344,11 +344,14 @@ index 0000000000000000000000000000000000000000..3dd065cc5bbb296b0e50cd0657ebfa12
 +        _ => return null_mut(),
 +    };
 +    let provider = CppCell::from_lent(provider);
-+    cell_into_abi(allocate(vm, |_| {
++    let handle = allocate(vm, |_| {
 +        super::file_system_sync_access_handle::FileSystemSyncAccessHandle::from_provider(
 +            realm, provider, mode,
 +        )
-+    }))
++    });
++    let cx = CallContext::new(vm, realm);
++    // This interface has no entry in the C++ wrapper table.
++    wrap(&cx, handle).as_ptr().cast()
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_directory_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_directory_handle.rs
 index bd9d06d01f249ee867c82d65c8e31c64acf44317..00d78090a717ff40cf69d3be7fc5dea92f1b8d29 100644
@@ -4572,10 +4575,10 @@ index 0000000000000000000000000000000000000000..15e187a2dcdc007d4f6955eaab330079
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a45e9b87c
+index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d66406133c
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,266 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4585,9 +4588,7 @@ index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a
 +#include <LibGC/Root.h>
 +#include <LibJS/HostClassBuilder.h>
 +#include <LibJS/Runtime/ArrayBuffer.h>
-+#include <LibWeb/Bindings/RustInterface.h>
 +#include <LibWeb/Bindings/RustSerialization.h>
-+#include <LibWeb/Bindings/WrapperWorld.h>
 +#include <LibWeb/FileSystemAccess/FileSystemFileHandle.h>
 +#include <LibWeb/FileSystemAccess/FileSystemSyncAccessHandle.h>
 +#include <LibWeb/FileSystemAccess/Provider.h>
@@ -4597,7 +4598,7 @@ index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a
 +namespace Web::FileSystemAccess {
 +
 +extern "C" {
-+void* web_file_system_sync_access_handle_from_provider(JSVM*, JS::Realm*, GC::Cell*, u8 mode);
++JSObject* web_file_system_sync_access_handle_from_provider(JSVM*, JS::Realm*, GC::Cell*, u8 mode);
 +void web_provider_create_sync_access_handle(FileSystemFileHandle*, u8 mode, WebIDL::Promise*);
 +JSCompletion web_provider_sync_transfer(FileSystemSyncAccessHandle*, JS::Realm*, JS::Object*, bool has_at, u64 at, bool writing, u64* count);
 +JSCompletion web_provider_sync_truncate(FileSystemSyncAccessHandle*, JS::Realm*, u64);
@@ -4838,10 +4839,7 @@ index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a
 +            reject(*promise, "UnknownError"sv);
 +            return;
 +        }
-+        auto& cell = *GC::static_cell_cast<Bindings::RustInterfaceCell>(static_cast<GC::Cell*>(raw));
-+        auto wrapper = Bindings::wrap_rust_interface_object(Bindings::host_defined_wrapper_world(realm), realm,
-+            Bindings::InterfaceName::FileSystemSyncAccessHandle, cell);
-+        WebIDL::resolve_promise(*promise, wrapper.ptr());
++        WebIDL::resolve_promise(*promise, JS::HostABI::object_from_abi(raw));
 +    });
 +    return {};
 +}
@@ -4849,10 +4847,10 @@ index 0000000000000000000000000000000000000000..56140e9cf22d6dab93876979c099322a
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b7adf9787dd743bf04cf84bdf4bb0b390ba735d7
+index 0000000000000000000000000000000000000000..1e4080f8200dae88bf5159fe87fe4e17c4351546
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,340 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4907,6 +4905,7 @@ index 0000000000000000000000000000000000000000..b7adf9787dd743bf04cf84bdf4bb0b39
 +
 +    JS::ThrowCompletionOr<JS::Value> write(JS::VM&);
 +    GC::Ref<WebIDL::Promise> finish(JS::Realm&, bool commit);
++    void open_stream(GC::Root<WebIDL::Promise>, bool siloed, bool preparing);
 +
 +private:
 +    virtual void finalize() override
@@ -5109,6 +5108,61 @@ index 0000000000000000000000000000000000000000..b7adf9787dd743bf04cf84bdf4bb0b39
 +    return promise->promise();
 +}
 +
++void WriteSession::open_stream(GC::Root<WebIDL::Promise> promise, bool siloed, bool preparing)
++{
++    if (preparing) {
++        // Worker requests can complete synchronously. Yield between copy steps
++        // to keep large files off the native IPC dispatch stack.
++        Core::deferred_invoke([session = GC::Root { *this }, promise = move(promise), siloed]() mutable {
++            JsonObject options;
++            options.set("operation"sv, "prepareWriter"sv);
++            options.set("token"sv, session->m_token);
++            auto& environment = *session->m_environment;
++            request(environment, move(options),
++                [session = move(session), promise = move(promise), siloed](JsonObject result, ByteBuffer) mutable {
++                    if (reject_if_failed(*promise, result)) {
++                        session->discard(WebIDL::promise_realm(*promise));
++                        return;
++                    }
++                    session->open_stream(move(promise), siloed,
++                        result.get_bool("preparing"sv).value_or(false));
++                });
++        });
++        return;
++    }
++
++    auto& realm = WebIDL::promise_realm(*promise);
++    HTML::TemporaryExecutionContext context(
++        realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
++    auto sink = JS::Object::create(realm, nullptr);
++    auto write = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
++        realm.heap(), GC::captures(GC::Ref { *this }),
++        [](auto& session, auto& vm) { return session->write(vm); });
++    sink->define_native_function(realm, "write"_utf16, write, 1, JS::default_attributes);
++
++    auto close = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
++        realm.heap(), GC::captures(GC::Ref { *this }), [](auto& session, auto& vm) {
++            return session->finish(*vm.current_realm(), true)->promise();
++        });
++    sink->define_native_function(realm, "close"_utf16, close, 0, JS::default_attributes);
++
++    auto abort = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
++        realm.heap(), GC::captures(GC::Ref { *this }), [](auto& session, auto& vm) {
++            return session->finish(*vm.current_realm(), false)->promise();
++        });
++    sink->define_native_function(realm, "abort"_utf16, abort, 1, JS::default_attributes);
++
++    auto* stream = web_rust_file_system_writable_file_stream_create(
++        JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::value_to_abi(sink), siloed);
++    if (!stream) {
++        discard(realm);
++        reject(*promise, "UnknownError"sv);
++        return;
++    }
++
++    WebIDL::resolve_promise(*promise, JS::HostABI::object_from_abi(stream));
++}
++
 +WebIDL::ExceptionOr<void> FileSystemFileHandle::create_writable(
 +    bool keep_existing_data, bool siloed, GC::Ref<WebIDL::Promise> promise)
 +{
@@ -5130,36 +5184,8 @@ index 0000000000000000000000000000000000000000..b7adf9787dd743bf04cf84bdf4bb0b39
 +            }
 +
 +            auto& realm = WebIDL::promise_realm(*promise);
-+            HTML::TemporaryExecutionContext context(
-+                realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 +            GC::Root session { realm.heap().allocate<WriteSession>(*environment, *handle, *writer) };
-+            auto sink = JS::Object::create(realm, nullptr);
-+            auto write = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
-+                realm.heap(), GC::captures(GC::Ref { *session }),
-+                [](auto& session, auto& vm) { return session->write(vm); });
-+            sink->define_native_function(realm, "write"_utf16, write, 1, JS::default_attributes);
-+
-+            auto close = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
-+                realm.heap(), GC::captures(GC::Ref { *session }), [](auto& session, auto& vm) {
-+                    return session->finish(*vm.current_realm(), true)->promise();
-+                });
-+            sink->define_native_function(realm, "close"_utf16, close, 0, JS::default_attributes);
-+
-+            auto abort = GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(
-+                realm.heap(), GC::captures(GC::Ref { *session }), [](auto& session, auto& vm) {
-+                    return session->finish(*vm.current_realm(), false)->promise();
-+                });
-+            sink->define_native_function(realm, "abort"_utf16, abort, 1, JS::default_attributes);
-+
-+            auto* stream = web_rust_file_system_writable_file_stream_create(
-+                JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::value_to_abi(sink), siloed);
-+            if (!stream) {
-+                WebIDL::mark_promise_as_handled(*session->finish(realm, false));
-+                reject(*promise, "UnknownError"sv);
-+                return;
-+            }
-+
-+            WebIDL::resolve_promise(*promise, JS::HostABI::object_from_abi(stream));
++            session->open_stream(move(promise), siloed, result.get_bool("preparing"sv).value_or(false));
 +        });
 +    return {};
 +}

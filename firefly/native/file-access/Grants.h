@@ -81,6 +81,10 @@ public:
     ErrorOr<String> begin_write(
         Document, String const& token, bool keep_existing_data, WriterLock = WriterLock::Shared);
 
+    ErrorOr<String> start_write(Document, String const& token, bool keep_existing_data, WriterLock);
+
+    ErrorOr<bool> prepare_write(Document, String const& writer);
+
     ErrorOr<void> write(Document, String const& writer, u64 offset, ReadonlyBytes);
 
     ErrorOr<void> truncate(Document, String const& writer, u64 size);

@@ -92,6 +92,18 @@ try {
   readonly.close();
   check(await (await file.getFile()).text() === 'work', 'async read sees sync commit');
   check((await navigator.storage.estimate()).usage >= initialUsage + 4, 'worker estimate includes private file bytes');
+  const prepared = await directory.getFileHandle('worker-prepared.txt', { create: true });
+  const offset = 1024 * 1024;
+  const seed = await prepared.createWritable();
+  await seed.write({ type: 'write', position: offset, data: 'worker copy' });
+  await seed.close();
+  const staged = await prepared.createWritable({ keepExistingData: true });
+  await staged.write('head');
+  await staged.close();
+  const snapshot = await prepared.getFile();
+  check(await snapshot.slice(0, 4).text() === 'head' &&
+    await snapshot.slice(offset).text() === 'worker copy', 'worker prepares an existing file in multiple steps');
+  await directory.removeEntry(prepared.name);
   globalThis.retainedAccess = await file.createSyncAccessHandle();
   postMessage({ ok: true });
 } catch (error) {
@@ -600,6 +612,20 @@ try {
   }
 
   if (new URL(location.href).searchParams.has('check-native-removal')) {
+    const large = await selectedDirectory.getFileHandle('prepare-large.txt', { create: true });
+    const initial = await large.createWritable();
+    await initial.write('original prefix');
+    await initial.truncate(17 * 1024 * 1024);
+    await initial.close();
+    const copied = await large.createWritable({ keepExistingData: true });
+    await copied.seek('original prefix'.length);
+    await copied.write(' retained');
+    await copied.truncate('original prefix retained'.length);
+    await copied.close();
+    check(await (await large.getFile()).text() === 'original prefix retained',
+      'preparation preserves native originals larger than sixteen MiB');
+    await selectedDirectory.removeEntry(large.name);
+
     const directory = await selectedDirectory.getDirectoryHandle('native-remove-directory', { create: true });
     const target = await directory.getFileHandle('remove.txt', { create: true });
     const alias = await directory.getFileHandle('remove.txt');
