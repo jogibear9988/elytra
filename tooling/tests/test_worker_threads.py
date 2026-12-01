@@ -30,6 +30,10 @@ CASES = {
             "PASS Worker environment snapshots, cross-field identity, deletion and nested inheritance"
         ],
     ),
+    "errors.mjs": (
+        15,
+        ["PASS Error types, stacks, cause graph and marks survive native Worker snapshots"],
+    ),
     "message-channel.mjs": (
         15,
         ["PASS local MessageChannel snapshots, bidirectional delivery, refs and ordered close"],

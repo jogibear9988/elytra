@@ -21332,3 +21332,21 @@ checks for structuredClone and Worker messages passed. The pinned real
 xterm terminal parser and reset fixture passed on Node and Mite. All 172
 standalone Release tests and 28,425 documentation links and resources
 passed. Hosted platform acceptance remains open.
+
+## Carry Error diagnostics through structured clone and Worker snapshots
+
+Standalone structuredClone and the Worker codec now recognize native
+Error objects using private LibJS predicates. They reconstruct the
+standard Error types, own message, string stack, and own cause. A cause
+can refer back to the error or share objects with other parts of the
+graph. Custom names normalize to Error. Custom properties such as code
+and AggregateError's errors list are omitted, matching the pinned
+Node behavior. Marked errors and invalid causes remain clone failures.
+
+The differential covered native startup data, messages in both worker
+directions, a local MessagePort and standalone clones on Node 24.15,
+macOS ARM64 Mite and Firefly-as-Node. Cause property flags were checked
+individually because Mite's node:assert deep Error comparison is still
+partial. The documentation site passed 28,426 link and resource checks.
+All 172 standalone Release tests passed. Hosted platform acceptance
+remains open.

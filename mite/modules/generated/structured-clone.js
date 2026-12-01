@@ -29,6 +29,52 @@ function createCollectionSnapshots() {
   return { mapEntries, setValues };
 }
 
+// mite/runtime/bootstrap/clone/errors.mjs
+function createErrorSnapshots() {
+  const descriptor = Object.getOwnPropertyDescriptor;
+  const define = Object.defineProperty;
+  const hasOwn = Object.hasOwn;
+  const types = /* @__PURE__ */ Object.create(null);
+  for (const Type of [
+    Error,
+    EvalError,
+    RangeError,
+    ReferenceError,
+    SyntaxError,
+    TypeError,
+    URIError
+  ]) {
+    types[Type.name] = Type;
+  }
+  function restoreCause(target, value) {
+    define(target, "cause", { value, writable: true, configurable: true });
+  }
+  function describeError(source, string) {
+    const sourceName = source.name;
+    const name = typeof sourceName === "string" && types[sourceName] ? sourceName : "Error";
+    const ownMessage = descriptor(source, "message");
+    const message = ownMessage && hasOwn(ownMessage, "value") ? string(`${ownMessage.value}`) : null;
+    const sourceStack = source.stack;
+    const stack = typeof sourceStack === "string" ? string(sourceStack) : null;
+    const cause = descriptor(source, "cause");
+    return [name, message, stack, cause && hasOwn(cause, "value") ? cause : void 0];
+  }
+  function restoreError(name, message, stack) {
+    if (typeof name !== "string" || !types[name] || message !== null && typeof message !== "string" || stack !== null && typeof stack !== "string") {
+      return void 0;
+    }
+    const Type = types[name];
+    const error = message === null ? new Type() : new Type(message);
+    define(error, "stack", {
+      value: stack === null ? void 0 : stack,
+      writable: true,
+      configurable: true
+    });
+    return error;
+  }
+  return { describeError, restoreError, restoreCause };
+}
+
 // mite/runtime/bootstrap/clone/transfers.mjs
 function createTransfers(native, CloneError) {
   const marked = /* @__PURE__ */ new WeakSet();
@@ -152,6 +198,7 @@ function createViewSnapshots(isDataView) {
 // mite/runtime/bootstrap/clone/structured-clone.mjs
 function createStructuredClone(host) {
   const { mapEntries, setValues } = createCollectionSnapshots();
+  const { describeError, restoreError, restoreCause } = createErrorSnapshots();
   const apply = Reflect.apply;
   const keys = Object.keys;
   const descriptor = Object.getOwnPropertyDescriptor;
@@ -181,6 +228,7 @@ function createStructuredClone(host) {
     isTypedArray,
     isDataView,
     isOrdinaryObject,
+    isCloneableError,
     collectionKind
   } = host.types;
   const mapHas = Map.prototype.has;
@@ -405,6 +453,18 @@ function createStructuredClone(host) {
         const values = setValues(source, property);
         for (let i = 0; i < values.length; i++) {
           apply(setAdd, result3, [visit(values[i], depth + 1)]);
+        }
+        return result3;
+      }
+      if (isCloneableError(source)) {
+        if (isMarkedUncloneable(source)) {
+          fail("Object is marked as uncloneable");
+        }
+        const [name, message, stack, cause] = describeError(source, string);
+        const result3 = remember(source, restoreError(name, message, stack));
+        if (cause) {
+          property();
+          restoreCause(result3, visit(cause.value, depth + 1));
         }
         return result3;
       }

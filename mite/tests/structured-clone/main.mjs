@@ -272,11 +272,7 @@ if (mite) {
   }
 }
 if (mite) {
-  for (const value of [
-    new SharedArrayBuffer(8),
-    new Uint8Array(new SharedArrayBuffer(8)),
-    new Error('native-error')
-  ]) {
+  for (const value of [new SharedArrayBuffer(8), new Uint8Array(new SharedArrayBuffer(8))]) {
     assert.throws(
       () => clone(value),
       (error) => error.name === 'DataCloneError' || error.code === 'ERR_MITE_UNSUPPORTED_API'

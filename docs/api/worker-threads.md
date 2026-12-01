@@ -68,7 +68,7 @@ child stay local to it and are visible to workers that child creates later.
 ## Messages and limits
 
 Messages are independent snapshots of plain objects, arrays, strings, numbers,
-bigints, fixed-length ArrayBuffers, typed arrays, DataViews, maps and sets.
+bigints, fixed-length ArrayBuffers, typed arrays, DataViews, maps, sets and errors.
 Cycles and repeated references are preserved within the supported graph.
 Typed arrays and DataViews keep their kind, offsets and lengths, including
 when several views refer to the same copied backing buffer. Buffer values
@@ -76,6 +76,11 @@ arrive as Uint8Arrays. Maps and sets preserve entry order and identity
 relationships and arrive as base `Map` and `Set` instances without custom
 properties. Shared backing, resizable or detached buffers,
 unsupported object kinds and custom plain-object prototypes are rejected.
+
+Errors preserve their standard type, own message, string stack and own cause.
+The cause participates in the same graph as the rest of the message, including
+cycles and aliases. The copy omits custom properties such as `code`. Error
+subclasses with nonstandard names arrive as plain Error objects.
 
 `markAsUncloneable(value)` marks an object by identity in its own JavaScript
 realm. Worker messages and `structuredClone()` reject a marked plain object

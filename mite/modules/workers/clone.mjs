@@ -1,9 +1,11 @@
 /** Bounded independent-heap message snapshots. Never move JavaScript objects between VMs. */
 import createCollectionSnapshots from '../../runtime/bootstrap/clone/collections.mjs';
+import createErrorSnapshots from '../../runtime/bootstrap/clone/errors.mjs';
 import createViewSnapshots from '../../runtime/bootstrap/clone/views.mjs';
 
 export default function createClone(types, isMarkedUncloneable) {
   const { mapEntries, setValues } = createCollectionSnapshots();
+  const { describeError, restoreError, restoreCause } = createErrorSnapshots();
   const { describeView, restoreView } = createViewSnapshots(types.isDataView);
   const apply = Reflect.apply;
   const MapCtor = Map;
@@ -138,6 +140,17 @@ export default function createClone(types, isMarkedUncloneable) {
         }
         const [name, backing, offset, length] = view;
         nodes[id] = ['v', name, visit(backing, depth + 1), offset, length];
+      } else if (types.isCloneableError(value)) {
+        if (isMarkedUncloneable(value)) {
+          fail('Object is marked as uncloneable');
+        }
+        const [name, message, stack, cause] = describeError(value, string);
+        const error = ['e', name, message, stack];
+        if (cause) {
+          countProperties(1);
+          error[4] = visit(cause.value, depth + 1);
+        }
+        nodes[id] = error;
       } else {
         const array = isArray(value);
         if (!array) {
@@ -233,6 +246,13 @@ export default function createClone(types, isMarkedUncloneable) {
       if (node[0] === 'v') {
         return null;
       }
+      if (node[0] === 'e') {
+        const error = restoreError(node[1], node[2], node[3]);
+        if (!error || (node.length !== 4 && node.length !== 5)) {
+          fail('Invalid worker error');
+        }
+        return error;
+      }
       if (node[0] === 'b') {
         const length = node[1];
         if (
@@ -315,7 +335,15 @@ export default function createClone(types, isMarkedUncloneable) {
     }
     let properties = 0;
     for (let id = 0; id < nodes.length; id++) {
-      const [kind, entries] = nodes[id];
+      const node = nodes[id];
+      const [kind, entries] = node;
+      if (kind === 'e' && node.length === 5) {
+        if (++properties > 131072) {
+          fail('Worker message property budget exceeded');
+        }
+        restoreCause(objects[id], unpack(node[4]));
+        continue;
+      }
       if (kind !== 'a' && kind !== 'o' && kind !== 'm' && kind !== 's') {
         continue;
       }

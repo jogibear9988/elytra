@@ -3,6 +3,7 @@
 #include "platform/util/Types.h"
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/DataView.h>
+#include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/TypedArray.h>
@@ -119,6 +120,14 @@ GC::Ref<JS::Object> create_structured_clone_types_host(JS::Realm& realm)
             auto value = vm.argument(0);
             return JS::Value(value.is_object()
                 && value.as_object().engine_class_id() == JS_LAYOUT_CLASS_ID_OBJECT
+                && !JS::host_class_of(value.as_object()));
+        },
+        1, JS::default_attributes);
+    result->define_native_function(
+        realm, "isCloneableError"_utf16,
+        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+            auto value = vm.argument(0);
+            return JS::Value(value.is_object() && JS::Error::is_engine_class_of(value.as_object())
                 && !JS::host_class_of(value.as_object()));
         },
         1, JS::default_attributes);

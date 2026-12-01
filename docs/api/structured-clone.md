@@ -17,10 +17,13 @@ console.log(copy.self === copy, original.values[0]); // true, 0
 
 Returns a synchronous, independent, mutable copy. Supported values include
 primitives (including undefined, BigInt, NaN and negative zero), ordinary objects,
-sparse arrays, Date, RegExp, Map, Set, ArrayBuffer, intrinsic typed arrays and
-DataView. Cycles and repeated references retain their relationships within the
+sparse arrays, Date, RegExp, Map, Set, intrinsic Error types, ArrayBuffer,
+intrinsic typed arrays and DataView. Cycles and repeated references retain their relationships within the
 copy. Views sharing one buffer share a new copied buffer with their original
-offsets/lengths. Buffer becomes Uint8Array. RegExp lastIndex resets to zero.
+offsets and lengths. Buffer becomes Uint8Array. RegExp lastIndex resets to zero.
+Errors with standard names keep their type, own message, string stack and own
+cause. Cause graphs can share objects and contain cycles. The copy omits custom
+properties such as `code` and uses plain Error for nonstandard names.
 
 Ordinary/custom-class instances copy enumerable own string-keyed properties and
 normalize their prototype to Object.prototype. Array holes are retained. Getters
@@ -43,7 +46,7 @@ listed buffers attached. The transfer list respects marks set by
 
 ## Unsupported values and bounds
 
-Functions, symbols, Proxies, weak collections, Promises, native errors, opaque
+Functions, symbols, Proxies, weak collections, Promises, opaque
 host objects and unsupported engine objects fail with DataCloneError. Shared and
 resizable buffers are unsupported. Blob/File, URL/search parameters, streams,
 fetch objects and cancellation controllers/signals are not silently converted to

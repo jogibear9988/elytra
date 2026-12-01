@@ -29,6 +29,52 @@ function createCollectionSnapshots() {
   return { mapEntries, setValues };
 }
 
+// mite/runtime/bootstrap/clone/errors.mjs
+function createErrorSnapshots() {
+  const descriptor = Object.getOwnPropertyDescriptor;
+  const define = Object.defineProperty;
+  const hasOwn = Object.hasOwn;
+  const types = /* @__PURE__ */ Object.create(null);
+  for (const Type of [
+    Error,
+    EvalError,
+    RangeError,
+    ReferenceError,
+    SyntaxError,
+    TypeError,
+    URIError
+  ]) {
+    types[Type.name] = Type;
+  }
+  function restoreCause(target, value) {
+    define(target, "cause", { value, writable: true, configurable: true });
+  }
+  function describeError(source, string) {
+    const sourceName = source.name;
+    const name = typeof sourceName === "string" && types[sourceName] ? sourceName : "Error";
+    const ownMessage = descriptor(source, "message");
+    const message = ownMessage && hasOwn(ownMessage, "value") ? string(`${ownMessage.value}`) : null;
+    const sourceStack = source.stack;
+    const stack = typeof sourceStack === "string" ? string(sourceStack) : null;
+    const cause = descriptor(source, "cause");
+    return [name, message, stack, cause && hasOwn(cause, "value") ? cause : void 0];
+  }
+  function restoreError(name, message, stack) {
+    if (typeof name !== "string" || !types[name] || message !== null && typeof message !== "string" || stack !== null && typeof stack !== "string") {
+      return void 0;
+    }
+    const Type = types[name];
+    const error = message === null ? new Type() : new Type(message);
+    define(error, "stack", {
+      value: stack === null ? void 0 : stack,
+      writable: true,
+      configurable: true
+    });
+    return error;
+  }
+  return { describeError, restoreError, restoreCause };
+}
+
 // mite/runtime/bootstrap/clone/views.mjs
 function createViewSnapshots(isDataView) {
   const descriptor = Object.getOwnPropertyDescriptor;
@@ -87,6 +133,7 @@ function createViewSnapshots(isDataView) {
 // mite/modules/workers/clone.mjs
 function createClone(types, isMarkedUncloneable) {
   const { mapEntries, setValues } = createCollectionSnapshots();
+  const { describeError, restoreError, restoreCause } = createErrorSnapshots();
   const { describeView, restoreView } = createViewSnapshots(types.isDataView);
   const apply = Reflect.apply;
   const MapCtor = Map;
@@ -212,6 +259,17 @@ function createClone(types, isMarkedUncloneable) {
         }
         const [name, backing, offset2, length] = view;
         nodes[id] = ["v", name, visit(backing, depth + 1), offset2, length];
+      } else if (types.isCloneableError(value2)) {
+        if (isMarkedUncloneable(value2)) {
+          fail("Object is marked as uncloneable");
+        }
+        const [name, message, stack, cause] = describeError(value2, string);
+        const error = ["e", name, message, stack];
+        if (cause) {
+          countProperties(1);
+          error[4] = visit(cause.value, depth + 1);
+        }
+        nodes[id] = error;
       } else {
         const array = isArray(value2);
         if (!array) {
@@ -301,6 +359,13 @@ function createClone(types, isMarkedUncloneable) {
       if (node[0] === "v") {
         return null;
       }
+      if (node[0] === "e") {
+        const error = restoreError(node[1], node[2], node[3]);
+        if (!error || node.length !== 4 && node.length !== 5) {
+          fail("Invalid worker error");
+        }
+        return error;
+      }
       if (node[0] === "b") {
         const length = node[1];
         if (node.length !== 2 || !Number.isInteger(length) || length < 0 || length > wireLength - binaryOffset) {
@@ -359,7 +424,15 @@ function createClone(types, isMarkedUncloneable) {
     }
     let properties = 0;
     for (let id = 0; id < nodes.length; id++) {
-      const [kind, entries] = nodes[id];
+      const node = nodes[id];
+      const [kind, entries] = node;
+      if (kind === "e" && node.length === 5) {
+        if (++properties > 131072) {
+          fail("Worker message property budget exceeded");
+        }
+        restoreCause(objects[id], unpack(node[4]));
+        continue;
+      }
       if (kind !== "a" && kind !== "o" && kind !== "m" && kind !== "s") {
         continue;
       }

@@ -1,10 +1,12 @@
 /** Bounded graph copies and ArrayBuffer detachment within the owner realm. */
 import createCollectionSnapshots from './collections.mjs';
+import createErrorSnapshots from './errors.mjs';
 import createTransfers from './transfers.mjs';
 import createViewSnapshots from './views.mjs';
 
 export default function createStructuredClone(host) {
   const { mapEntries, setValues } = createCollectionSnapshots();
+  const { describeError, restoreError, restoreCause } = createErrorSnapshots();
 
   const apply = Reflect.apply;
   const keys = Object.keys;
@@ -35,6 +37,7 @@ export default function createStructuredClone(host) {
     isTypedArray,
     isDataView,
     isOrdinaryObject,
+    isCloneableError,
     collectionKind
   } = host.types;
   const mapHas = Map.prototype.has;
@@ -278,6 +281,18 @@ export default function createStructuredClone(host) {
         const values = setValues(source, property);
         for (let i = 0; i < values.length; i++) {
           apply(setAdd, result, [visit(values[i], depth + 1)]);
+        }
+        return result;
+      }
+      if (isCloneableError(source)) {
+        if (isMarkedUncloneable(source)) {
+          fail('Object is marked as uncloneable');
+        }
+        const [name, message, stack, cause] = describeError(source, string);
+        const result = remember(source, restoreError(name, message, stack));
+        if (cause) {
+          property();
+          restoreCause(result, visit(cause.value, depth + 1));
         }
         return result;
       }
