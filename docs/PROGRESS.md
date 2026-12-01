@@ -20150,12 +20150,6 @@ The pin remains at `d9e818f874` while the package and platform
 checks finish. The next candidate still has upstream's service-worker
 creation FIXME.
 
-## Resume
-
-1. Read this file, the specification, and `git status` / recent commits.
-2. Initialize dependencies with `git submodule update --init --recursive`.
-3. Follow the README build/test instructions, then take the next unchecked slice.
-
 ## Refresh candidate to d0555f431
 
 The pristine Ladybird gitlink and manifest now point to
@@ -20179,3 +20173,29 @@ on the `d9e818f874` preview exited before renderer startup.
 The main-process log identifies the missing
 `BrowserWindow.setSheetOffset()` method on the custom-title path.
 The earlier native-title profile remains the tested configuration.
+
+## Validate Mite on d0555f431
+
+Revision `a47f1313` built on macOS ARM64. The first local Mite run
+used the old converter-trimmed ICU data archive, producing 296
+encoding differences. Relinking with the previously validated,
+pinned full ICU data archive fixed the fixture. The full rerun passed
+all 172 CTest cases in 58.86 seconds. The executable reports
+`d0555f43105e54f10861de6090e89f7b6b404e99` and constructs a Big5 decoder.
+The seven upstream guard tests, the isolated Rust lock guard test,
+and missing/duplicate `form_submission` routing controls also passed.
+
+GitHub source style and generated adapters passed in run
+`46615176976` for `a47f1313`. Windows AppContainer run `46615176730`
+passed physical staging and source contracts, then failed the
+same exact WFP event check as the previous candidate. The process
+identity was retained, but the denied connection's local port had
+no corresponding kernel event. The macOS Release package and the
+Linux and Windows renderer runs are in flight. The local Firefly
+Release build includes the browser File System Access probe.
+
+## Resume
+
+1. Read this file, the specification, and `git status` / recent commits.
+2. Initialize dependencies with `git submodule update --init --recursive`.
+3. Follow the README build/test instructions, then take the next unchecked slice.
