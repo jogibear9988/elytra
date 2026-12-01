@@ -20507,8 +20507,29 @@ local `5773c58ab` renderer run remain pending.
 
 The API reference now identifies `f6c21ce0a` as the latest candidate
 with completed macOS browser coverage and `5773c58ab` as the in-flight
-browser candidate. The verified platform scope and the seven
-outstanding OPFS assertions are unchanged.
+browser candidate. The reference records macOS browser coverage
+and lists the seven outstanding OPFS assertions.
+
+## Refresh the next candidate to 931c0447d
+
+The pristine Ladybird gitlink and manifest pin
+`931c0447d6d859db179a76fe0bb24633ecc3b025`, which moves HTML dialog
+state, lifecycle and bindings to Rust. The getBoxQuads and File System
+Access patches apply in order (tree `bd452a6926ecd848f9014a0837d4268cee7ec3dc`).
+The toolchain, Rust lock, vcpkg manifest and Service Worker sources
+match the preceding pin.
+
+The canvas adapter accepts the reviewed Document input after dialog
+tracing moved to Rust. Its blend substitution reverses to the exact
+upstream source. The Rust router recognizes the added dialog binding
+and routes it to the upstream file. The owned MessagePort route remains
+covered by the generated source check.
+
+The pristine-source guard, 136-package lock check, native macOS ARM64
+Release Mite configuration and all four upstream and Rust lock CTest
+guards passed. The native Firefly Release configuration also passed,
+including the generated adapter guards. Native compilation and
+browser acceptance remain open on this revision.
 
 ## Resume
 

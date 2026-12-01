@@ -23,6 +23,8 @@ ENTRIES = {
             "d21da2d757e523c63e2e3c7d78c6983f28e239e90b4ec5ca90a1497d374f53a7",
             # f6c21ce0a moves popover tracing and fullscreen popover cleanup to Rust.
             "fac630586671488cd2020ff0c603536556ab4e9fb3a4842b98568d18cad72b4a",
+            # 931c0447d moves dialog tracing to the Rust document extras.
+            "44d4b7bb85bd5febe8034abbaa3ca01050edf723a4b6d2195a2cc34b70b93bc8",
         ),
         "    return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));\n",
         "    return Firefly::Canvas::base(*this, CSS::SystemColor::canvas(canvas_color_scheme(read))).blend(background_color(read));\n",
