@@ -20034,6 +20034,28 @@ The tentative worker WPT still passes all 90 cases. The new
 `d9e818f874` patch stack applies. Full build and hosted platform
 validation of this revision remain pending.
 
+## Run the imported worker lock suite in browser acceptance
+
+The macOS and Linux File System Access browser target now serves
+Ladybird's pinned cross-primitive OPFS worker fixture in a hidden
+window with a separate in-memory session. It checks the harness
+status, all subtests and the test count from upstream's expected
+output. The server exposes only the fixture and its five scripts.
+The Python driver checks completion when the suite is required.
+Previous-build profile compatibility runs still use only their
+original browser fixture.
+
+The new runner passed all 90 cases against the macOS ARM64
+`6ac468845` relink. For `d9e818f874`, the current patched renderer
+and native OPFS translation units compiled and LibWeb linked. The
+relocated native session probe passed the resource-lifetime checks on
+this pin. The exact `8ee287da` Linux and Windows development workflows passed
+in runs `46603419366` and `46603419368`. Native renderer and packaged
+desktop acceptance on the new pin remain pending. The existing
+sealed Code-OSS stage at upstream `6531648f` also passed the current
+payload verifier. A package and workspace smoke on the new engine
+are still required.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

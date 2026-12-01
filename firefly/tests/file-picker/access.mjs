@@ -2,6 +2,10 @@
 import { app, BrowserWindow, session, WebContentsView } from 'firefly';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { checkWorkerWpt, loadWorkerWpt } from './worker-wpt.mjs';
+
+const wptRoot = process.env.ELYTRA_TEST_OPFS_WPT_ROOT;
+const workerWpt = wptRoot ? loadWorkerWpt(wptRoot) : undefined;
 
 app.setPath('userData', process.env.ELYTRA_TEST_PROFILE);
 
@@ -1377,6 +1381,15 @@ async function checkPartitions(base) {
 
 const server = createServer((request, response) => {
   response.setHeader('connection', 'close');
+  const wpt = workerWpt?.routes.get(request.url);
+  if (wpt !== undefined) {
+    response.setHeader(
+      'content-type',
+      request.url.endsWith('.html') ? 'text/html' : 'text/javascript'
+    );
+    response.end(wpt);
+    return;
+  }
   if (request.url?.startsWith('/partition?')) {
     response.setHeader('content-type', 'text/html');
     response.end(partitionPage);
@@ -1489,6 +1502,9 @@ try {
     await expectStorageTitle(window, `${base}/reload`, 'PASS_RELOAD');
     await expectStorageTitle(window, `${origin}/`, 'PASS_ISOLATED');
     await checkPartitions(base);
+    if (workerWpt) {
+      await checkWorkerWpt(base, workerWpt.count);
+    }
     await new Promise((resolve) => otherOrigin.close(resolve));
     if (process.env.ELYTRA_TEST_RECORD_PORT) {
       writeFileSync(process.env.ELYTRA_TEST_RECORD_PORT, String(server.address().port));

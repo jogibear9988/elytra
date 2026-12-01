@@ -30,9 +30,13 @@ def prepare_trial(root):
     return profile, target
 
 
-def check_trial(probe, fixture, profile, target):
+def check_trial(probe, fixture, profile, target, *, worker_wpt=False):
     result = run(probe.resolve(), fixture)
-    if result.returncode or "PASS File System Access WebIDL" not in result.stdout:
+    if (
+        result.returncode
+        or "PASS File System Access WebIDL" not in result.stdout
+        or (worker_wpt and " imported OPFS worker WPT cases" not in result.stdout)
+    ):
         raise SystemExit(f"{probe}: {result.stdout}\n{result.stderr}")
     if target.read_bytes() != b"hello Elytra":
         raise SystemExit(f"{probe}: unexpected bytes in saved file")
@@ -75,6 +79,7 @@ def main():
     parser.add_argument(
         "--check-null-write", action="store_true", help="require null stream chunks to be rejected"
     )
+    parser.add_argument("--worker-wpt-root", type=Path, help="run the imported OPFS worker suite")
     args = parser.parse_args()
     fixture = ROOT / "firefly/tests/file-picker/access.mjs"
     with tempfile.TemporaryDirectory(prefix="firefly-file-access-") as temporary:
@@ -96,9 +101,12 @@ def main():
                 file.seek(17 * 1024 * 1024)
                 file.write(b"tail")
             os.environ["ELYTRA_TEST_LARGE_DROP"] = str(large_drop)
+        if args.worker_wpt_root:
+            os.environ["ELYTRA_TEST_OPFS_WPT_ROOT"] = str(args.worker_wpt_root.resolve(strict=True))
         try:
-            check_trial(args.probe, fixture, profile, target)
+            check_trial(args.probe, fixture, profile, target, worker_wpt=bool(args.worker_wpt_root))
         finally:
+            os.environ.pop("ELYTRA_TEST_OPFS_WPT_ROOT", None)
             os.environ.pop("ELYTRA_TEST_DIRECT_REMOVAL", None)
             os.environ.pop("ELYTRA_TEST_PRIVATE_MOVE", None)
             os.environ.pop("ELYTRA_TEST_NATIVE_MOVE", None)
