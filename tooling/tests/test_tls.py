@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Use independent Node TLS peers to compare real encrypted records and trust failures."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 from pathlib import Path
 import shutil
@@ -28,10 +26,21 @@ def main():
     policy = subprocess.run(
         [args.mite, str(root / "validation.mjs")], capture_output=True, text=True, timeout=10
     )
-    assert policy.returncode == 0 and not policy.stderr and policy.stdout == "TLS policy 27\n", (
+    assert policy.returncode == 0 and not policy.stderr and policy.stdout == "TLS policy 30\n", (
         policy
     )
     print("PASS explicit TLS option/mode policy", flush=True)
+    subprocess.run(
+        [
+            args.node,
+            str(root / "tunnel-peer.mjs"),
+            str(root / "fixtures"),
+            args.mite,
+            *(["--native-only"] if args.native_only else []),
+        ],
+        check=True,
+        timeout=65,
+    )
     for exe in [args.mite] if args.native_only else [args.node, args.mite]:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

@@ -4,6 +4,8 @@ export default function createTlsModule(host) {
   const { Buffer, abort, native } = host;
   const tick = host.process.nextTick;
   const states = new WeakMap();
+  const wrappedTransports = new WeakSet();
+  const socketPending = Object.getOwnPropertyDescriptor(Socket.prototype, 'pending').get;
   let extraCertificates;
   let systemCertificates;
   const token = {};
@@ -164,6 +166,57 @@ export default function createTlsModule(host) {
     return { identity, servername, ca, reject, minimum, maximum, alpn };
   }
 
+  /** A wrapper owns the binary read side and closes its underlying transport. */
+  function validateTransport(transport, options) {
+    if (!options.host && !options.servername) {
+      throw failure(
+        'ERR_INVALID_ARG_VALUE',
+        'Supply the TLS destination host or servername',
+        TypeError
+      );
+    }
+    const tls = states.get(transport);
+    let pending;
+    if (tls) {
+      pending = !tls.ready;
+    } else {
+      try {
+        pending = Reflect.apply(socketPending, transport, []);
+      } catch {
+        throw failure(
+          'ERR_INVALID_ARG_TYPE',
+          'socket must be a native Socket or TLSSocket',
+          TypeError
+        );
+      }
+    }
+    if (pending || transport.destroyed || !transport.readable || !transport.writable) {
+      throw failure('ERR_SOCKET_CLOSED', 'TLS wrapping requires a connected, open socket');
+    }
+    if (
+      wrappedTransports.has(transport) ||
+      transport.readableEncoding ||
+      transport.listenerCount('data') ||
+      transport.listenerCount('readable')
+    ) {
+      throw failure('ERR_INVALID_ARG_VALUE', 'TLS wrapping requires exclusive binary reads');
+    }
+  }
+
+  function startHandshake(socket) {
+    if (!socket.destroyed) {
+      try {
+        output(
+          socket,
+          states.get(socket).engine.receive(),
+          (error) => error && socket.destroy(error)
+        );
+      } catch (error) {
+        socket.destroy(error);
+      }
+    }
+  }
+
   /** Serialize record writes with native TCP completions, keeping queued JS bytes rooted. */
   function pump(socket) {
     const state = states.get(socket);
@@ -233,11 +286,14 @@ export default function createTlsModule(host) {
   }
 
   class TLSSocket extends Socket {
-    constructor(privateToken, options) {
+    constructor(privateToken, options, existing) {
       if (privateToken !== token) {
         unsupported('Direct TLSSocket construction/wrapping');
       }
       const config = configuration(options);
+      if (existing !== undefined) {
+        validateTransport(existing, options);
+      }
       super({ allowHalfOpen: options.allowHalfOpen, highWaterMark: options.highWaterMark });
       const engine = native.create(
         config.identity,
@@ -248,14 +304,21 @@ export default function createTlsModule(host) {
         config.maximum,
         config.alpn
       );
-      const transport = new Socket({
-        noDelay: options.noDelay ?? true,
-        keepAlive: options.keepAlive,
-        keepAliveInitialDelay: options.keepAliveInitialDelay
-      });
+      const transport =
+        existing ??
+        new Socket({
+          noDelay: options.noDelay ?? true,
+          keepAlive: options.keepAlive,
+          keepAliveInitialDelay: options.keepAliveInitialDelay
+        });
+      if (existing !== undefined) {
+        wrappedTransports.add(transport);
+        transport.pause();
+      }
       const state = {
         engine,
         transport,
+        wrapped: existing !== undefined,
         ready: false,
         ended: false,
         closed: false,
@@ -273,44 +336,51 @@ export default function createTlsModule(host) {
       this.secureConnecting = true;
       this.servername = config.servername || undefined;
 
-      transport.on('error', (error) => this.destroy(error));
+      const transportListeners = {
+        error: (error) => this.destroy(error),
 
-      transport.on('timeout', () => this.emit('timeout'));
+        timeout: () => this.emit('timeout'),
 
-      transport.on('data', (data) => {
-        if (this.destroyed) {
-          return;
-        }
-        try {
-          output(this, engine.receive(data), (error) => error && this.destroy(error));
-
-          pump(this);
-        } catch (error) {
-          this.destroy(error);
-        }
-      });
-
-      transport.once('connect', () => {
-        this.connecting = false;
-        this.emit('connect');
-        if (!this.destroyed) {
+        data: (data) => {
+          if (this.destroyed) {
+            return;
+          }
           try {
-            output(this, engine.receive(), (error) => error && this.destroy(error));
+            output(this, engine.receive(data), (error) => error && this.destroy(error));
+
+            pump(this);
           } catch (error) {
             this.destroy(error);
           }
-        }
-      });
+        },
 
-      transport.on('end', () => {
-        if (!state.ended && !this.destroyed) {
-          this.destroy(
-            failure('ERR_SSL_UNEXPECTED_EOF_WHILE_READING', 'TLS peer closed without close_notify')
-          );
+        end: () => {
+          if (!state.ended && !this.destroyed) {
+            this.destroy(
+              failure(
+                'ERR_SSL_UNEXPECTED_EOF_WHILE_READING',
+                'TLS peer closed without close_notify'
+              )
+            );
+          }
         }
-      });
+      };
+      for (const [event, listener] of Object.entries(transportListeners)) {
+        transport.on(event, listener);
+      }
+
+      if (!state.wrapped) {
+        transport.once('connect', () => {
+          this.connecting = false;
+          this.emit('connect');
+          startHandshake(this);
+        });
+      }
 
       transport.once('close', () => {
+        for (const [event, listener] of Object.entries(transportListeners)) {
+          transport.removeListener(event, listener);
+        }
         state.closed = true;
         if (!this.destroyed) {
           this.destroy(state.ended ? undefined : failure('ECONNRESET', 'TLS transport closed'));
@@ -338,10 +408,21 @@ export default function createTlsModule(host) {
       if (options.timeout !== undefined) {
         this.setTimeout(options.timeout);
       }
+      if (state.wrapped) {
+        tick(() => {
+          startHandshake(this);
+          if (!this.destroyed) {
+            transport.resume();
+          }
+        });
+      }
     }
 
     connect(...args) {
       const state = states.get(this);
+      if (state.wrapped) {
+        throw failure('ERR_SOCKET_ALREADY_BOUND', 'Wrapped TLS socket is already connected');
+      }
       const previous = this.connecting;
       this.connecting = true;
       try {
@@ -505,9 +586,13 @@ export default function createTlsModule(host) {
             port: list[0],
             ...(typeof list[1] === 'string' ? { host: list[1] } : {})
           };
-    const socket = new TLSSocket(token, options);
+    const { socket: existing, ...tlsOptions } = options;
+    const socket = new TLSSocket(token, tlsOptions, existing);
     if (callback) {
       socket.once('secureConnect', callback);
+    }
+    if (existing !== undefined) {
+      return socket;
     }
     try {
       socket.connect({

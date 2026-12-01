@@ -20740,3 +20740,22 @@ continued duplex traffic and shut down TLS cleanly. The macOS ARM64
 Release suite passed all 172 cases in 46.32 seconds and Firefly
 rebuilt with the same Mite sources. Automatic proxy discovery and TLS
 wrapping over an existing tunnel remain Code-OSS dependencies.
+
+## Authenticate HTTPS destinations through CONNECT tunnels
+
+`tls.connect({ socket })` adopts a connected native TCP socket or an
+established TLS socket. Its independent OpenSSL session authenticates
+the destination using the supplied host or servername. The wrapper
+owns the binary reader and closes the underlying transport, removing
+its listeners on close. A second wrapper and a socket with an existing
+reader are rejected without taking ownership.
+
+Node 24.15 and the macOS ARM64 Release Mite at Ladybird `8a5257c5c`
+completed real HTTPS requests through owned loopback HTTP and HTTPS
+proxies, using both a custom Agent and the locked `https-proxy-agent`
+7.0.6 package. A wrong destination identity gave
+`ERR_TLS_CERT_ALTNAME_INVALID` and sent no HTTP request to the
+destination. The Mite-only controls checked reader ownership and
+transport listener cleanup. All 172 CTest cases passed in 49.50
+seconds, and Firefly rebuilt. Automatic proxy discovery and native
+Linux/Windows coverage of this slice remain open.

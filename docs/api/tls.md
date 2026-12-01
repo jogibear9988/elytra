@@ -29,7 +29,8 @@ subscribes once to secureConnect. ESM and CommonJS share the builtin instance.
 
 | Option | Contract |
 | --- | --- |
-| host / port | TCP target; host defaults to localhost; port is required |
+| host / port | TCP target. For a supplied socket, the host names the TLS destination and the port is unused. |
+| socket | Connected native Socket or already established TLSSocket, owned by the new TLS wrapper |
 | servername | DNS SNI name and verified peer identity; otherwise verify host, without implicit SNI |
 | ca | PEM string, byte buffer or array; replaces default trust, not an addition; empty array trusts no CA |
 | rejectUnauthorized | Default true; explicit false permits verification failure and records authorizationError |
@@ -47,6 +48,24 @@ An IP host is verified against IP SANs. Legacy numeric IPv4 spellings such as
 connection; they cannot select DNS-SAN verification for an IP route. Explicit IP-valued servername is rejected;
 use the IP host and omit SNI. Internationalized names and all normalization edge
 cases are not certified; use ASCII/IDNA DNS names for this slice.
+
+## TLS through a CONNECT tunnel
+
+Pass the socket from a successful CONNECT reply to
+`tls.connect({ socket, servername, ca })`. Set `servername` or `host` to the
+destination identity. A native TCP socket works for an HTTP proxy, and the
+proxy's established TLS socket works for an HTTPS proxy. The destination
+handshake uses its own certificate verification and emits `secureConnect`
+when ready. The wrapper retains and closes the original transport.
+
+Pass an open socket with exclusive binary reads. Remove any reader before
+wrapping it and return any CONNECT bytes you need to preserve with
+`socket.unshift(head)`. Pending connections, generic Duplex streams and
+a second wrapper on the same socket are rejected explicitly.
+
+The Node 24.15 differential covers authenticated requests through both proxy
+types, a wrong destination name, and socket ownership. It uses a custom
+`https.Agent` and the locked `https-proxy-agent` 7.0.6 package.
 
 ## Trust and errors
 
@@ -94,7 +113,7 @@ forced GC checks native record ownership in the non-GUI host.
 
 ## Unsupported modes
 
-Direct TLSSocket construction/wrapping, TLS servers, reusable SecureContext,
+Direct TLSSocket construction, TLS servers, reusable SecureContext,
 client certificates/key/PFX, custom ciphers, custom checkServerIdentity, sessions,
 PSK callbacks, renegotiation, tracing and key material export
 remain unsupported. Unavailable provider policies (secureOptions, sigalgs,

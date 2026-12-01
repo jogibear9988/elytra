@@ -22,6 +22,7 @@ remain unverified; native platform evidence is limited to the baseline above.
 | time-span | 5.1.0 | partial | Published ESM entry samples native process.hrtime.bigint; timer-spanning millisecond/rounded/second/nanosecond methods, units and five original-clock delegations pass locally against Node | MIT |
 | convert-hrtime | 5.0.0 | partial | Unmodified ESM dependency converts actual native BigInt elapsed values; units and BigInt nanoseconds exercised through time-span | MIT |
 | ws | 8.21.0 | partial | Published ESM exports and real HTTP server upgrade, bidirectional binary echo, close code/reason and native socket cleanup on macOS ARM64 | MIT |
+| https-proxy-agent | 7.0.6 | partial | Published entry with a real native HTTPS request through HTTP and HTTPS CONNECT proxies. Destination SNI, certificate rejection, and successful HTTP response tested on macOS ARM64 through the TLS suite. | MIT |
 
 The time-span workflow passes locally on macOS and in the scoped Linux/Windows
 02ed03f native Release gates. Its counting wrapper delegates every call to the original

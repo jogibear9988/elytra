@@ -104,7 +104,8 @@ This implementation does not reuse sockets: requests send `Connection: close`.
 `keepAlive: true`, `reuseSocket` and automatic `proxyEnv` routing fail explicitly;
 `keepSocketAlive` returns false. Unlike modern Node, Mite's `globalAgent` also
 defaults to no reuse. Manual proxy tunnels use the CONNECT handoff below.
-Wrapping existing sockets with TLS remains unsupported.
+Start [TLS to the destination](tls.md#tls-through-a-connect-tunnel) over the
+handed-off socket when needed.
 
 Reference: [Node Agent API](https://nodejs.org/docs/latest-v24.x/api/http.html#class-httpagent).
 
@@ -160,7 +161,8 @@ Without a connect listener, the client closes the socket. An empty CONNECT
 request sends no implicit Content-Length or Transfer-Encoding. The differential
 over native TCP checks the authority on the wire, successful duplex traffic,
 407 replies, a method change before the request headers are sent, and cleanup
-without a listener.
+without a listener. See [TLS through a CONNECT tunnel](tls.md#tls-through-a-connect-tunnel)
+for HTTPS destinations.
 
 ## ClientRequest and streams
 

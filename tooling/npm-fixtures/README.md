@@ -22,6 +22,7 @@ Mite's executable uses LibJS and does not invoke Node/npm.
 | escape-string-regexp | 5.0.0 | MIT | ESM package fixture |
 | eventemitter3 | 5.0.1 | MIT | Conditional import/require exports and event behavior |
 | ws | 8.21.0 | MIT | Real WebSocket client and HTTP server binary echo and close handshake |
+| https-proxy-agent | 7.0.6 | MIT | TLS suite coverage of authenticated HTTPS requests through real HTTP and HTTPS proxies |
 
 The runner requires each installed upstream license file to remain present.
 See `docs/compatibility/npm-packages-0.1.md` for the measured scope and limitations.

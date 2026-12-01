@@ -1,4 +1,5 @@
 /** Unsupported modes and malformed internal inputs must reject without opening transports. */
+import { Socket } from 'node:net';
 import * as tls from 'node:tls';
 const cases = [
   [() => tls.createServer(), 'ERR_MITE_UNSUPPORTED_API'],
@@ -21,6 +22,9 @@ const cases = [
     [{ host: '2130706433' }, 'ERR_INVALID_ARG_VALUE'],
     [{ servername: '127.1' }, 'ERR_INVALID_ARG_VALUE'],
     [{ timeout: '1' }, 'ERR_INVALID_ARG_TYPE'],
+    [{ socket: {} }, 'ERR_INVALID_ARG_TYPE'],
+    [{ socket: new Socket() }, 'ERR_SOCKET_CLOSED'],
+    [{ host: undefined, socket: new Socket() }, 'ERR_INVALID_ARG_VALUE'],
     [{ cert: '' }, 'ERR_MITE_UNSUPPORTED_API'],
     [{ secureOptions: 0 }, 'ERR_MITE_UNSUPPORTED_API'],
     [{ sigalgs: 'rsa_pss_rsae_sha256' }, 'ERR_MITE_UNSUPPORTED_API'],
