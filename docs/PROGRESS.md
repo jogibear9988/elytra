@@ -20641,3 +20641,19 @@ still need acceptance of the HTTP upgrade and WebSocket fixture.
 1. Read this file, the specification, and `git status` / recent commits.
 2. Initialize dependencies with `git submodule update --init --recursive`.
 3. Follow the README build/test instructions, then take the next unchecked slice.
+
+## Refresh the next candidate to 8a5257c5c
+
+The Ladybird gitlink and manifest pin
+`8a5257c5ce426957e3d152ac405cfc61ef421129` from the official upstream.
+This six-commit update changes DOM element and attribute handling, style
+invalidation, SVG presentation attributes, painting, and regex search.
+The Rust toolchain, Cargo lock, vcpkg manifest, CMake helpers and LibJS
+sources match the previous candidate.
+
+The pristine-source check and the 136-package aggregate Rust lock check
+pass. Both the getBoxQuads and File System Access patches apply in order,
+producing tree `b000759bc61b6cb981638218193aa72e2193e82a`. Standalone
+macOS ARM64 Release Mite configuration passes. Native build, picker IPC,
+writable streams, origin-private storage, CSSOM View, and hosted platform
+results are tracked for this pin.
