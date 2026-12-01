@@ -119,7 +119,9 @@ try {
   assert.deepEqual(physical.rendererAssets.aliases, []);
   assert.equal(verifiedRefresh(output).previous.physicalRendererOutput, true);
   fs.writeFileSync(path.join(output, 'out/main.js'), '// edited renderer copy\n');
+
   assert.throws(() => verifiedRefresh(output), /Edited physical renderer output: out\/main.js/);
+
   console.log('PASS verifier accepts a fresh physical out tree and refuses edited copies');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

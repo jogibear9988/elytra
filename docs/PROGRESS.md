@@ -20435,6 +20435,11 @@ Mite configuration passed. Native compilation and renderer
 acceptance remain pending on this candidate. This update adds no
 Service Worker support to the File System Access API.
 
+The hosted source-style gate flagged spacing between the appended
+compiler-test statements. The maintained-source formatter and the
+real physical-output fixture both pass locally with the corrected
+spacing. The hosted style gate must rerun.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
