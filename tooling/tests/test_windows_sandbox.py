@@ -2,12 +2,13 @@
 """Require actual AppContainer tokens, denied native I/O and broker-owned child lifetime.
 
 This fixture uses a static native worker, not LibWeb. Renderer integration and
-its complete resource/IPC policy remain separate required acceptance. A socket
-access error is observed denial; a pending timeout requires separate successful
-OS network-isolation capability diagnosis, not a timeout-as-denial inference.
+its complete resource and IPC policy remain separate required acceptance. A
+pending socket needs independent OS evidence of AppContainer policy denial.
+The worker and listener reports keep connection failure and attribution separate.
 """
 
 import argparse
+from contextlib import nullcontext
 import ctypes as C
 from ctypes import wintypes as W
 import json
@@ -21,9 +22,10 @@ import tempfile
 import time
 
 from _windows_processes import WindowsProcesses
+from _windows_sandbox_audit import failure_audit, query_loopback_record
 
 
-def network_evidence(report, kernel, child, remote_port, exit_code):
+def network_evidence(report, kernel, child, remote_port, exit_code, security_record=None):
     """Raw child results and independent exact-parent kernel evidence stay separate."""
     operation = report.pop("networkOperation")
     error = report.pop("networkError")
@@ -52,8 +54,15 @@ def network_evidence(report, kernel, child, remote_port, exit_code):
         return "OS capability-policy diagnosis corroborates pending connection"
     # The child explicitly reports UNRESOLVED (exit 2, false), never fake denial.
     assert denied is False and exit_code == 2, (report, exit_code)
-    assert local_port != 0 and any(event["localPort"] == local_port for event in events), kernel
-    return "exact parent-observed WFP AppContainer capability drop"
+    assert local_port != 0, kernel
+    if any(event["localPort"] == local_port for event in events):
+        return "exact parent-observed WFP AppContainer capability drop"
+    if security_record is not None:
+        armed, exited = int(kernel["armed"]), int(kernel["exit"])
+        assert child["creationTicks"] <= armed <= exited, kernel
+        if security_record(local_port, remote_port, armed, exited):
+            return "exact listener-side Security audit AppContainer loopback drop"
+    raise AssertionError(kernel)
 
 
 def line(process, timeout=20):
@@ -101,7 +110,7 @@ def cleanup(profile):
     assert result >= 0 or (result & 0xFFFFFFFF) in (0x80070002, 0x80070003, 0x80070490), result
 
 
-def exercise(probe, artifacts, mode, audit=False):
+def exercise(probe, artifacts, mode, audit=False, audit_security=False):
     native = WindowsProcesses()
     with tempfile.TemporaryDirectory(prefix="firefly-sandbox-") as directory:
         root = Path(directory).resolve()
@@ -174,12 +183,32 @@ def exercise(probe, artifacts, mode, audit=False):
                         json.dumps(diagnostics, separators=(",", ":")),
                     )
                     report = envelope["worker"]
+                    observe_security = None
+                    if audit_security:
+                        # Security event 5157 attributes the inbound block to this listener.
+                        listener_pid = os.getpid()
+                        with native.handle(
+                            native.kernel.OpenProcess(0x1000, False, listener_pid)
+                        ) as owner:
+                            listener_image = native.image_name(owner, native=True)
+
+                        def observe_security(source, destination, armed, exited):
+                            record = query_loopback_record(
+                                listener_pid, listener_image, source, destination, armed, exited
+                            )
+                            if record is not None:
+                                (artifacts / "checks-security-loopback.json").write_text(
+                                    json.dumps(record, indent=2) + "\n"
+                                )
+                            return record
+
                     evidence = network_evidence(
                         report,
                         envelope["kernel"],
                         child,
                         listener.getsockname()[1],
                         process.returncode,
+                        observe_security,
                     )
                     print("PASS native network evidence:", evidence)
                     assert report == {
@@ -223,6 +252,11 @@ def main():
         action="store_true",
         help="Probe-only temporary WFP capability-drop logging keyword, restored and verified; hosted CI opt-in",
     )
+    parser.add_argument(
+        "--audit-security-loopback",
+        action="store_true",
+        help="Temporarily enable failure auditing for Security event 5157, restoring the prior mask",
+    )
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("Native Windows AppContainer acceptance is required")
@@ -238,7 +272,10 @@ def main():
     # separate socket timeout to its AppContainer policy.
     exercise(probe, artifacts, "suspended")
     exercise(probe, artifacts, "hold")
-    exercise(probe, artifacts, "checks", args.audit_capability_drop)
+    with failure_audit() if args.audit_security_loopback else nullcontext():
+        exercise(
+            probe, artifacts, "checks", args.audit_capability_drop, args.audit_security_loopback
+        )
     print(
         "Component proof only; LibWeb renderer/IPC/resource integration and production containment remain unfinished"
     )

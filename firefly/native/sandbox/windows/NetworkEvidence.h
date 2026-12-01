@@ -385,6 +385,11 @@ public:
             throw std::runtime_error("WFP audit ownership/restore failed; no cleanup claim");
     }
 
+    UINT64 armed_at() const
+    {
+        return m_begin;
+    }
+
     std::vector<Record> records()
     {
         std::lock_guard lock(m_mutex);

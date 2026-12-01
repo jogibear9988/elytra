@@ -673,7 +673,9 @@ int run_probe(int argc, wchar_t** argv)
         report.pop_back();
         std::cout << "{\"worker\":" << report << ",\"childExit\":" << status
                   << ",\"kernel\":{\"retainedIdentity\":true,\"pid\":" << child->pid()
-                  << ",\"birth\":\"" << SandboxNetworkProbe::timestamp(birth) << "\",\"events\":[";
+                  << ",\"birth\":\"" << SandboxNetworkProbe::timestamp(birth) << "\",\"armed\":\""
+                  << network_observer->armed_at() << "\",\"exit\":\""
+                  << SandboxNetworkProbe::timestamp(exit) << "\",\"events\":[";
         bool first = true;
         for (auto const& record : records) {
             if (!first)

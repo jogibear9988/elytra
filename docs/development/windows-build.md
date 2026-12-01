@@ -693,3 +693,19 @@ starting the Rust service. The service's offline mode clears ICE servers and
 disables local network discovery. Windows WebRTC networking remains unsupported.
 The native broker gate checks the helper's token, private IPC, offline peer
 creation and process exit. Its hosted result is pending.
+
+Windows can attribute a loopback block to the listening process. The hosted
+sandbox fixture now also checks Security event 5157 for the exact native
+listener PID and image, inbound IPv4 TCP socket tuple, and the OS filter
+origin `AppContainer Loopback`. The event must fall between arming and exit
+of the independently identified AppContainer worker. This path corroborates
+only an unresolved socket attempt with its actual local port. An unrelated
+firewall block or an empty Security log cannot establish isolation.
+
+The hosted fixture enables only failure auditing in the Filtering Platform
+Connection subcategory when needed and verifies restoration. The default
+local probe leaves audit settings alone. The Windows 11 ARM64 fixture produced
+a real listener event which passed native Security log retrieval and the Python
+attribution check with the existing audit settings. Hosted x64 validation is
+tracked separately from this local component evidence.
+[Windows filter origin auditing](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/filter-origin-documentation)

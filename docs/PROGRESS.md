@@ -20960,3 +20960,22 @@ Loopback` as its filter origin. This identifies a distinct observation path.
 It must bind the native child lifetime, both ports, and the actual listener
 identity before it can establish a denial. No audit settings changed in
 this VM. Seven source controls and four verifier controls passed.
+
+## Corroborate AppContainer loopback blocks through Security event 5157
+
+The Windows ARM64 guest's live loopback receiver emitted Security event 5157.
+Its PID and application were the listening Python process, while the source
+port matched the suspended-and-verified worker's actual socket. The event
+named `AppContainer Loopback` and occurred between arming and native worker
+exit. Native event-log retrieval and the same verifier used by CI accepted
+record `10513950`. The guest's existing audit mask was read before and after
+and stayed at failure-only. The ordinary user ran the broker and an independent
+system process performed the read-only Security log query.
+
+The hosted AppContainer fixture now uses this independent evidence when
+Winsock returns a pending timeout and no exact capability-drop callback is
+available. It still verifies the live token, native child lifetime, all other
+sandbox checks and lack of an accepted connection. It enables only the
+Filtering Platform Connection failure flag when required and verifies
+restoration. Nine verifier and audit controls and seven source checks passed.
+The hosted Windows x64 result and full desktop/release gates remain open.

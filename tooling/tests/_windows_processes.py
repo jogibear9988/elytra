@@ -174,11 +174,15 @@ class WindowsProcesses:
                     raise ProcessLookupError(pid) from error
                 raise
 
-    def inspect_handle(self, process, pid):
+    def image_name(self, process, native=False):
         length = W.DWORD(32768)
         image = C.create_unicode_buffer(length.value)
-        if not self.kernel.QueryFullProcessImageNameW(process, 0, image, C.byref(length)):
+        if not self.kernel.QueryFullProcessImageNameW(process, int(native), image, C.byref(length)):
             raise C.WinError(C.get_last_error())
+        return image.value
+
+    def inspect_handle(self, process, pid):
+        image = self.image_name(process)
         creation, exit_time, kernel, user = (W.FILETIME() for _ in range(4))
         if not self.kernel.GetProcessTimes(
             process, C.byref(creation), C.byref(exit_time), C.byref(kernel), C.byref(user)
@@ -189,7 +193,7 @@ class WindowsProcesses:
             raise C.WinError(C.get_last_error())
         value = {
             "pid": pid,
-            "image": str(Path(image.value).resolve(strict=True)),
+            "image": str(Path(image).resolve(strict=True)),
             "creationTicks": (creation.dwHighDateTime << 32) | creation.dwLowDateTime,
             "inJob": bool(in_job.value),
             "token": self.token(process),

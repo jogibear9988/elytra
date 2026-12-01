@@ -12,6 +12,7 @@ on:
       - 'tooling/tests/test_windows_sandbox_evidence.py'
       - 'tooling/tests/test_windows_network_evidence_source.py'
       - 'tooling/tests/_windows_processes.py'
+      - 'tooling/tests/_windows_sandbox_audit.py'
       - 'tooling/tests/test_windows_helper_source.py'
       - 'tooling/windows-sandbox/**'
       - 'tooling/check_uv_headers.py'
@@ -91,7 +92,7 @@ jobs:
       - name: Independent native token and real denied-operation/lifetime acceptance
         shell: pwsh
         run: |
-          python tooling/tests/test_windows_sandbox.py --probe build/windows-sandbox/firefly-windows-sandbox-probe.exe --artifacts-dir build/windows-sandbox-artifacts --audit-capability-drop 2>&1 | Tee-Object windows-sandbox-acceptance.log
+          python tooling/tests/test_windows_sandbox.py --probe build/windows-sandbox/firefly-windows-sandbox-probe.exe --artifacts-dir build/windows-sandbox-artifacts --audit-security-loopback 2>&1 | Tee-Object windows-sandbox-acceptance.log
           if ($LASTEXITCODE) { throw 'Native AppContainer component acceptance failed' }
       - name: Preserve native component evidence
         if: always()
