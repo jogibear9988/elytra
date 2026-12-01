@@ -20695,3 +20695,24 @@ run passed 172 of 172 tests in 67.18 seconds.
 The patched Firefly Release configuration, source adapter guards and
 native dependency checks passed. Renderer compilation and browser
 acceptance were still running when the Mite suite finished.
+
+## Validate the 8a5257c5c Firefly renderer
+
+The macOS ARM64 Firefly Release build and the owned renderer helper
+linked on `8a5257c5c`. Production renderer probes passed the three
+native File System Access pickers, permission changes, writable streams,
+partition isolation, and all 90 cross-primitive OPFS cases. The expanded
+OPFS gate passed 319 of 326 assertions across 26 suites, with seven
+tracked differences. Both upstream getBoxQuads suites passed all seven
+assertions. The separate native tests passed private-session cleanup,
+picker history and session routing after renderer replacement.
+
+The local dependency cache contains archives built with a newer macOS
+deployment version than the link target. These checks cover the local
+ARM64 host. The rebuilt hosted macOS job `46642361302` passed pinned
+dependency bootstrap and entered Release compilation. Native Linux
+Mite passed `46642192766` on this pin and the Windows package
+component job `46642192682` passed its compiled Designer and Code-OSS
+payload checks. The Windows AppContainer run `46642192149`
+recorded no expected WFP event. Hosted renderer and release
+acceptance remains open.
