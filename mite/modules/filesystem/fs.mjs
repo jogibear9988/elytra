@@ -3,6 +3,7 @@ import createReadStream from './read-stream.mjs';
 import createWriteStreams from './write-stream.mjs';
 import createStatWatchers from './stat-watcher.mjs';
 import createEventWatchers from './event-watcher.mjs';
+import createPromiseWatcher from './promise-watcher.mjs';
 import createDirectories from './directory.mjs';
 import createCopyTree from './copy-tree.mjs';
 import createPathReadStreams from './path-read-stream.mjs';
@@ -498,7 +499,8 @@ export default function createFileSystemModule(host) {
 
   const fs = { constants, Stats, Dirent };
   Object.assign(fs, createStatWatchers(host, { path, nativePath, stats }));
-  Object.assign(fs, createEventWatchers(host, { path, nativePath }));
+  const { watch } = createEventWatchers(host, { path, nativePath });
+  fs.watch = watch;
   for (const op of [
     'readFile',
     'realpath',
@@ -988,7 +990,7 @@ export default function createFileSystemModule(host) {
       return acquire();
     })
   );
-  const promises = { constants };
+  const promises = { constants, watch: createPromiseWatcher(host, watch, path) };
   for (const op of [
     'readFile',
     'realpath',

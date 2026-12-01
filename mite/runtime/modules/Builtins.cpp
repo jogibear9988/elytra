@@ -90,7 +90,7 @@ static constexpr std::string_view fs_exports[] = { "open", "openSync", "close", 
 static constexpr std::string_view fs_promises_exports[]
     = { "open", "constants", "readFile", "writeFile", "appendFile", "access", "stat", "lstat",
           "mkdir", "chmod", "mkdtemp", "rm", "rmdir", "unlink", "rename", "readdir", "realpath",
-          "copyFile", "link", "readlink", "symlink", "utimes", "opendir", "cp" };
+          "copyFile", "link", "readlink", "symlink", "utimes", "opendir", "cp", "watch" };
 static constexpr std::string_view async_hooks_exports[] = { "AsyncLocalStorage", "AsyncResource",
     "executionAsyncId", "triggerAsyncId", "executionAsyncResource", "createHook" };
 static constexpr std::string_view querystring_exports[]

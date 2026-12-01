@@ -20562,6 +20562,18 @@ digest, x64 PE header, pinned SHA-512 and cache reuse passed, along
 with the bootstrap selection and redirect tests. Native Windows
 execution and the full CI gate require the next hosted run.
 
+## Iterate native filesystem events from fs.promises.watch
+
+Mite exposes a lazy async iterator over its existing libuv file
+watcher. The iterator owns handle cleanup, propagates native errors
+and abort reasons, and applies the Node 24.15 queue limit and overflow
+behavior. Its named export shares identity with fs.promises.watch.
+
+The macOS ARM64 Release Node 24.15 differential passed real native
+events, iterator disposal, invalid options, cancellation, warning
+and error overflow. The full 172-case suite passed in 58.02 seconds
+on Ladybird `931c0447d`. Hosted execution remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -119,6 +119,7 @@ def main():
         "recursive",
         "abort",
         "validation",
+        "promise-watch",
         "unref",
         "unref-explicit",
         "policy",

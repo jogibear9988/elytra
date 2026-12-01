@@ -66,9 +66,37 @@ owned through actual uv_close completion, and shutdown stops every active watche
 before the JS realm is retired. Unreferenced watchers continue receiving events
 while other work keeps the runtime alive, but do not prevent natural process exit.
 
-Filesystem events are OS/filesystem dependent: network shares, inode replacement
-and platform-specific event loss remain limitations of this API. This does not
-implement fs.promises.watch or promise-iterator queue/overflow policy.
+Filesystem events are OS/filesystem dependent. Network shares, inode replacement,
+and platform-specific event loss remain limitations of this API.
+
+## fs.promises.watch
+
+`watch()` from `node:fs/promises` starts the same native watcher on the
+iterator's first `next()`. It yields objects with `eventType` and
+`filename` properties. Breaking a `for await` loop releases the watcher.
+Use an AbortSignal to interrupt a pending read. Aborting closes the
+native handle and the iterator rejects with `AbortError`, including
+the original reason as `cause`.
+
+```js
+import { watch } from 'node:fs/promises';
+
+for await (const event of watch('./workspace', { signal: AbortSignal.timeout(5000) })) {
+  console.log(event.eventType, event.filename);
+}
+```
+
+Asynchronous watch options use an object. `persistent`, `recursive`
+and `encoding` use the native backend and retain its platform limits.
+Node 24.15 rejects the `buffer` encoding for this iterator. Use a
+supported text encoding. A Buffer path is valid.
+
+`maxQueue` defaults to 2,048 events. `overflow: 'ignore'` drops new
+events beyond that limit and emits a warning. `overflow: 'error'`
+closes the watcher and rejects with `ERR_FS_WATCH_QUEUE_OVERFLOW`.
+These option spellings follow the tested Node 24.15 runtime. Local
+macOS Release tests compare real filesystem events, closure, abort
+and overflow with that reference. [Node 24.15 reference](https://nodejs.org/download/release/v24.15.0/docs/api/fs.html#fspromiseswatchfilename-options)
 
 ```sh
 python3 tooling/tests/test_event_watcher.py --mite build/release-mite/bin/mite
