@@ -56,15 +56,23 @@ FILESYSTEM_ROOT = "94435afa788351f80d66a60cec865104bbcf447c6b97d0fcdcbe94dd8115a
 HTML_ELEMENT_ROOT = "b93993cbf87498960e494b692e972f995e842576114bd8353eccd9eab94cc088"
 HTML_FORM_ROOT = "0af80b51b7b7dffe670d17fc3aef6e1300a93e2af57615abcb9fe8a7ae5ac18e"
 HTML_LABEL_ROOT = "91d53bc4c902be64990d138094df110ccd31c199b0c955f1a3991c7dfd4d38b3"
+MATH_ML_ROOT = "50e111325de4bd0841440144b8f4887015697ef33e04fc76bddc8347b70ea011"
+HTML_SELECTION_ROOT = "950b685f4f1fbac5056655f9ec31cf8f6bb38228e59b185c1409fe29930178d1"
 PINS = {
-    "lib.rs": (PREVIOUS_ROOT, FILESYSTEM_ROOT),
+    "lib.rs": (PREVIOUS_ROOT, FILESYSTEM_ROOT, MATH_ML_ROOT),
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
     **{f"web_audio/{name}": digest for name, digest in AUDIO_PINS.items()},
     # Both upstream source-start paths must continue to call AudioContext's gate.
     "web_audio/audio_scheduled_source_node.rs": "3467495ebdbb9dae2b18d86924eff3cfc37e6885df41b695dad345c2daf876e1",
     "web_audio/audio_buffer_source_node.rs": "9cb7c08523364347bf19db2283a201875b9ed7492f67bd659ad6761b7e26df42",
     **_ports.PINS,
-    "html/mod.rs": (_ports.PINS["html/mod.rs"], HTML_ELEMENT_ROOT, HTML_FORM_ROOT, HTML_LABEL_ROOT),
+    "html/mod.rs": (
+        _ports.PINS["html/mod.rs"],
+        HTML_ELEMENT_ROOT,
+        HTML_FORM_ROOT,
+        HTML_LABEL_ROOT,
+        HTML_SELECTION_ROOT,
+    ),
     **_permissions.PINS,
     **_events.PINS,
     "dom/mod.rs": _events.DOM_PIN,
@@ -133,11 +141,29 @@ HTML_FORM_MODULES = frozenset(
     }
 )
 
+HTML_SELECTION_MODULES = frozenset(
+    {
+        "html_anchor_element",
+        "html_area_element",
+        "html_label_element",
+        "html_meter_element",
+        "html_option_element",
+        "html_options_collection",
+        "html_progress_element",
+        "hyperlink_element_utils",
+        "popover_target_attributes",
+    }
+)
+
 
 def routed_modules(name, source_digest):
     """Route declarations from the reviewed crate layouts."""
     if name == "lib.rs":
+        if source_digest == MATH_ML_ROOT:
+            return ROOT_MODULES | {"file_system", "math_ml"}
         return ROOT_MODULES | ({"file_system"} if source_digest == FILESYSTEM_ROOT else set())
+    if source_digest == HTML_SELECTION_ROOT:
+        return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | HTML_SELECTION_MODULES
     if source_digest == HTML_LABEL_ROOT:
         return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | {"html_label_element"}
     if source_digest == HTML_FORM_ROOT:

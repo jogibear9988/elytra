@@ -156,6 +156,7 @@ def main():
                 "94635dea8ef920d9ce13839b87185bb88291e73599ad7844c93d05cf6c2e921b",
                 # 2ac1a9e62 adds the Accept header for the text destination.
                 "85f9f9444d5241f40fcb681a65ade1951ccff97caa7932f1f9e1ca78200d2099",
+                "25d91e3b19f4c3f6eb4321dddeaa239ce95b23087b53d3a8ca8456f300bd11dd",
             ),
             AGENT_PREFIX,
             ((BIND, BIND_HOOK + BIND),),

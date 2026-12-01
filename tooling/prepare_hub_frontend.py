@@ -22,6 +22,7 @@ PINS = {
     "WebContentView.cpp": (
         "cbf48071242d92f94bec768f5ac7a84afc0cd6bcc6f2ff957d84f8818196702f",
         "980fff7fab218a140be0fcb2caa05e0ead8caab1ec26ba3f57cfc681a49715f7",
+        "2f517acb3ffb0f67f7c3333c8d7974df19d7e54f462de21805aee6ccbd1df0c3",
     ),
     "ContextMenus.cpp": ("1597a3e68f6ff66585b1a473ac304ca6acd7e41b8eec8261839972ee054b3bcf",),
 }

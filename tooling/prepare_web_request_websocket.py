@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "23ec720b2c4f641b9666171a8aa27dd56e02e36b29c9b191a1514095cc8e3d95"
+EXPECTED = "e9a676c86053fc0fd7a59cd1844d300b2cc18e77d73dd1e7490ef07c118418eb"
 PREFIX = '#include "loading/web-request/Gate.h"\n'
 ESTABLISH = "ErrorOr<void> WebSocket::establish_web_socket_connection(URL::URL const& url_record, Vector<Utf16String> const& protocols, HTML::EnvironmentSettingsObject& client)\n{\n"
 CONNECT = "ErrorOr<void> WebSocket::connect(NonnullRefPtr<Fetch::Infrastructure::Request> const& request, Vector<Utf16String> const& protocols, HTML::EnvironmentSettingsObject& client, NonnullRefPtr<LoaderConfigSnapshot const> const& loader_config)\n{\n"

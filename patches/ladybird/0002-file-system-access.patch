@@ -249,7 +249,7 @@ index 7c35e1c5b9cb44980de77eea2aa111b17db4e2c8..28223a2fb20251b5b554e46943c9f9c3
              last_modified,
          }
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
-index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a2d82ea96 100644
+index 393e0b591c57ee2e419cc971b6343877db50055a..74733b57f928a2acade9c138041d958d6eb81b58 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs
 @@ -60,7 +60,9 @@ impl FileSystemLocator {
@@ -376,20 +376,7 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
      }
  
      /// Transfers the binary data to the storage device.
-@@ -459,7 +493,11 @@ impl LockedFile {
- 
-     /// https://fs.spec.whatwg.org/#file-entry-lock-release, which is known to have happened when this returns. A swap
-     /// file takes the place of its file first if `commit` is set, and is discarded if not.
--    pub(crate) fn close(self, environment: &CppEnvironmentSettingsObject, commit: bool) -> Result<(), FileSystemError> {
-+    pub(crate) fn close(
-+        self,
-+        environment: &CppEnvironmentSettingsObject,
-+        commit: bool,
-+    ) -> Result<(), FileSystemError> {
-         let arguments = Arguments {
-             flag: commit,
-             handle: self.handle,
-@@ -486,7 +524,9 @@ pub(crate) fn read_a_file_entry(
+@@ -495,7 +529,9 @@ pub(crate) fn read_a_file_entry(
          .and_then(|metadata| metadata.modified())
          .ok()
          .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
@@ -400,7 +387,7 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
      let mut binary_data = Vec::new();
      io::Read::read_to_end(&mut file, &mut binary_data).map_err(|_| FileSystemError::Failed)?;
      Ok(FileSnapshot {
-@@ -507,7 +547,12 @@ pub(crate) fn open_for_sync_access(
+@@ -516,7 +552,12 @@ pub(crate) fn open_for_sync_access(
          lock_mode,
          ..Arguments::default()
      };
@@ -414,7 +401,7 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
  }
  
  /// https://fs.spec.whatwg.org/#locating-an-entry of a file entry and https://fs.spec.whatwg.org/#file-entry-lock-take
-@@ -581,7 +626,13 @@ pub(crate) fn remove_entry(
+@@ -590,7 +631,13 @@ pub(crate) fn remove_entry(
          flag: recursive,
          ..Arguments::default()
      };
@@ -429,7 +416,7 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
  }
  
  /// The steps of move() on the entry that the locator locates, which becomes the child of the directory entry that
-@@ -661,7 +712,13 @@ pub(crate) fn remove_child_entry(
+@@ -670,7 +717,13 @@ pub(crate) fn remove_child_entry(
          flag: recursive,
          ..Arguments::default()
      };
@@ -444,7 +431,7 @@ index 5768cd334616afc6cec46b486c867b2915d53507..64e40f4cb8e7a83803ca39204ae2460a
  }
  
  /// A child of the directory entry that the locator locates whose name is not in the past results of an iterator,
-@@ -676,5 +733,6 @@ pub(crate) fn next_child_entry(
+@@ -685,5 +738,6 @@ pub(crate) fn next_child_entry(
          after: last_result,
          ..Arguments::default()
      };
@@ -1669,7 +1656,7 @@ index 304339a02c676776bd41aef0933e2232593a583f..d9a703a58558e28937fa13de9214273a
 +    );
 +}
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_sync_access_handle.rs b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_sync_access_handle.rs
-index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef528635251 100644
+index 34be851ebe77749bf9ee396da1baf55d1e772bf1..2e9bdf7e0950b83ae98e4203d434e8f1f9238008 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_sync_access_handle.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_sync_access_handle.rs
 @@ -7,11 +7,13 @@
@@ -1778,7 +1765,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
          let file = self.open_file()?;
  
-@@ -202,6 +260,10 @@ impl FileSystemSyncAccessHandle {
+@@ -203,6 +261,10 @@ impl FileSystemSyncAccessHandle {
          buffer: AllowSharedBufferSource,
          options: FileSystemReadWriteOptions,
      ) -> WebIdlResult<u64> {
@@ -1789,7 +1776,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
          let file = self.open_file()?;
          self.ensure_writable()?;
-@@ -266,6 +328,16 @@ impl FileSystemSyncAccessHandle {
+@@ -267,6 +329,16 @@ impl FileSystemSyncAccessHandle {
  
      // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-truncate
      pub(crate) fn truncate(&self, cx: &mut CallContext, new_size: u64) -> WebIdlResult<()> {
@@ -1806,7 +1793,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
          let file = self.open_file()?;
          self.ensure_writable()?;
-@@ -301,6 +373,16 @@ impl FileSystemSyncAccessHandle {
+@@ -302,6 +374,16 @@ impl FileSystemSyncAccessHandle {
  
      // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-getsize
      pub(crate) fn get_size(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
@@ -1823,7 +1810,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
          let file = self.open_file()?;
  
-@@ -310,6 +392,14 @@ impl FileSystemSyncAccessHandle {
+@@ -311,6 +393,14 @@ impl FileSystemSyncAccessHandle {
  
      // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-flush
      pub(crate) fn flush(&self, cx: &mut CallContext) -> WebIdlResult<()> {
@@ -1838,7 +1825,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
          let file = self.open_file()?;
          self.ensure_writable()?;
-@@ -321,6 +411,12 @@ impl FileSystemSyncAccessHandle {
+@@ -322,6 +412,12 @@ impl FileSystemSyncAccessHandle {
  
      // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-close
      pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
@@ -1851,7 +1838,7 @@ index 8a9b3de8a058cfdbd7efd0871bb4750559134dc2..db561001a4011f7ab746f0e2cf307ef5
          // 1. If this's [[state]] is "closed", return.
          // 2. Set this's [[state]] to "closed".
          // 3. Set lockReleased to false.
-@@ -340,3 +436,30 @@ impl FileSystemSyncAccessHandle {
+@@ -341,3 +437,30 @@ impl FileSystemSyncAccessHandle {
          Ok(())
      }
  }
@@ -3063,7 +3050,7 @@ index 4bcb89a6b19f1a51cea170684a94fb8d6feed978..4e6f0fc105e829862ad09e3ac982a648
 +    ) -> *mut c_void;
 +}
 diff --git a/Libraries/LibWeb/CMakeLists.txt b/Libraries/LibWeb/CMakeLists.txt
-index 1de8b6320d53f41b69058a51019066362fe4306f..15ad8dc8ce2b6de99724f7cb3edd93a62ac83546 100644
+index 7dcc7dab12ebcea5cbf5999f3e619cdf392f32d3..729e87df6a867616b1f849c4d50749c6b79e08a1 100644
 --- a/Libraries/LibWeb/CMakeLists.txt
 +++ b/Libraries/LibWeb/CMakeLists.txt
 @@ -264,6 +264,12 @@ set(SOURCES
@@ -5992,10 +5979,10 @@ index 9d622e51d9048c4fc6f766ea2ca61fa67136ce08..58ca1810aae9ea99f10ad66bbdf0f862
      void reset();
  
 diff --git a/Libraries/LibWeb/Page/EventHandler.cpp b/Libraries/LibWeb/Page/EventHandler.cpp
-index 1b270dc2e237515640a46949b625d8c98c77cb1d..8fe7f10b0fc89586690d9f1c2f51caf23ed8ac6d 100644
+index 6909c9945e2d44a6dd3dfc5b2cadd1709fb2f64f..8a9c0f156c0a4085f90b2eb001c541c9600e5a63 100644
 --- a/Libraries/LibWeb/Page/EventHandler.cpp
 +++ b/Libraries/LibWeb/Page/EventHandler.cpp
-@@ -2626,7 +2626,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
+@@ -2641,7 +2641,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
      case DragEvent::Type::DragEnd:
          return m_drag_and_drop_event_handler->handle_drag_leave(HTML::relevant_global_object(document), screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
      case DragEvent::Type::Drop:

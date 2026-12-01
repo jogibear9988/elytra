@@ -19905,6 +19905,30 @@ restoration and move, grant limits, sibling publication, conflicts
 with synchronous access and snapshot ownership. The focused result
 does not exercise the Windows implementation or a complete release.
 
+## Refresh Ladybird to d9e818f87
+
+The pristine vendor pin now points to upstream `d9e818f874`. The
+GeometryUtils patch applies unchanged. The File System Access patch
+retains upstream's swap-file synchronization and bounded shared-buffer
+reads, alongside Elytra's native file picker and storage hooks. The
+Rust toolchain, Cargo lock and vcpkg baseline are unchanged.
+
+The Rust routing admits the reviewed MathML and HTML module inventories.
+The C++ adapters preserve upstream's filename-based file-input MIME
+type, Fetch header helpers, pending-navigation reporting, compositor
+reconnect handling and Qt menu mnemonics. The indexed pin, ordered
+patch stack, aggregate Rust lock, macOS Release configurations and
+generated source reversals passed locally. Full compile, runtime and
+hosted platform acceptance of this new pin are pending.
+
+The preceding `6ac468845` candidate passed all 172 standalone Mite
+tests in a macOS ARM64 Release build using full ICU data. A local
+Designer package built from that pin and the current file provider
+objects passed strict code-signature verification. The stripped
+298 MiB bundle passed the packaged launcher smoke, including Designer
+document editing and round-trip, Monaco isolation and HTML window
+controls. That package is evidence for the preceding pin.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

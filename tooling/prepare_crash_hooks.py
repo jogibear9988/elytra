@@ -43,6 +43,7 @@ APPLICATION_SOURCE = "Libraries/LibWebView/Application.cpp"
 APPLICATION_DIGESTS = (
     "3442b3eb64aaa71549200a4b0a682f3e467fe9c91929a5f93cf04a64f8b59902",
     "d15b469ec1e9ddc9751ee5e6b94359501dedeabf6d645aee55be9a388129c1a6",
+    "540ae47ab61ee62dbc893ab630c4113001cb5cdcb3a9960e586a8f577731a4a6",
 )
 SESSION_FACTORY = """    if (auto session = the().m_private_session.strong_ref())
         return *session;
