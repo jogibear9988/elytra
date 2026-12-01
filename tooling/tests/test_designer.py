@@ -100,6 +100,14 @@ def main():
         ]:
             code, _, _ = request(url + path)
             assert code == status, (path, code, status)
+        if metadata.get("webAssets") == "bundled":
+            for asset in [
+                "node_modules/date-fns/endOfWeek/index.js.flow",
+                "node_modules/date-fns/locale/en-US/snapshot.md",
+                "node_modules/date-fns/esm/locale/en-US/snapshot.md",
+            ]:
+                code, _, _ = request(url + asset)
+                assert code == 404, (asset, code)
         code, _, _ = request(url, "POST")
         assert code == 405, code
         print(

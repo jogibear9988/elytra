@@ -186,11 +186,16 @@ async function compact(directory) {
     const worker =
       file.startsWith(editor + path.sep) &&
       (entry.name.endsWith('.worker.js') || entry.name.endsWith('.worker.js.LEGAL.txt'));
+    // date-fns ships locale test snapshots in both CommonJS and ESM layouts.
+    const dateFnsSnapshot = /^date-fns\/(?:esm\/)?locale\/[^/]+\/snapshot\.md$/.test(
+      relative.split(path.sep).join('/')
+    );
     const remove =
       !worker &&
       !classic.has(file) &&
-      (/\.(?:[cm]?js|map|ts|node|exe|dll|dylib|so|a)$/i.test(entry.name) ||
+      (/\.(?:[cm]?js|map|[cm]?ts|flow|node|exe|dll|dylib|so|a)$/i.test(entry.name) ||
         binary ||
+        dateFnsSnapshot ||
         (notice && entry.name !== 'package.json'));
     if (remove) {
       removedBytes += bytes.length;

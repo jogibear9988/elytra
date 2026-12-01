@@ -61,8 +61,9 @@ Node/filesystem globals. See [custom chrome limits](../../docs/api/browser-windo
 Default: --dependencies production --bundle. Packages marked exclusively dev in the
 pinned npm lock are omitted; shared/optional runtime packages remain eligible. npm
 installation still includes build tools before compilation. Bundling removes the
-source module/build payload, retains required browser chunks/workers/assets, and
-moves npm notices/package metadata to licenses/npm. The DXF browser entry is resolved
+source modules, type declarations and date-fns locale test snapshots. It retains
+the browser chunks, workers and assets, and preserves npm notices and package
+metadata in `licenses/npm`. The DXF browser entry is resolved
 from the pinned package's actual module field because upstream's HTML names an
 absent index.esm.js file.
 

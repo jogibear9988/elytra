@@ -21092,3 +21092,20 @@ The Linux job also checks both actual SDK codec imports and calls their
 version functions directly after configure, with no inherited loader search
 path. Local package-payload tests, Python compilation, source style and
 upstream integrity passed. Native fixture and SDK acceptance remain pending.
+
+## Trim build-only Designer dependency files from the production bundle
+
+The Designer bundler omits shipped TypeScript and Flow declarations and pinned
+date-fns locale test snapshots from both its CommonJS and ESM layouts. The
+classic scripts, Monaco workers, runtime assets and npm notices retain their
+existing handling. The normal packaged Designer test now checks the removed
+paths return 404.
+
+A fresh production bundle of the pinned demo omitted 846,809 declaration
+bytes and 3,925,642 snapshot bytes, a total of 4.55 MiB. The production Mite
+server served the compiled application, Monaco worker and demo data and
+rejected all three removed fixture URLs. The date-fns license bytes matched
+the prior accepted package. Local syntax and focused style checks passed.
+The temporary payload was removed after testing. No new native .app size is
+claimed for the follow-up, and the hosted release candidate stays isolated
+from the local package cleanup until its checks finish.
