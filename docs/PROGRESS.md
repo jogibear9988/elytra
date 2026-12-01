@@ -20290,6 +20290,24 @@ and routes the new HTML element implementation upstream. These checks
 used Git blobs and temporary generated files. The next pin still needs
 its adapter fingerprints integrated and a native build.
 
+## Refresh the next candidate to f6c21ce0a
+
+The pristine Ladybird gitlink and manifest point to the official
+`f6c21ce0a989bdeffc19a5b20d733c6d42819663` revision. Both patches
+apply unchanged in order (tree `e7fc6fd7b8b0af7dbfa15c4ff8812591b50a7415`).
+The canvas adapter accepts the reviewed Document source that moved
+popover ownership and fullscreen cleanup to Rust. Its canvas blend
+seam and exact byte reversal still pass. The Rust bindings router
+retains the owned audio and port edits and resolves the new HTML
+element implementation from upstream.
+
+The pristine-source guard and the 136-package Mite Rust lock check
+passed. The macOS ARM64 Mite and Firefly Release configurations
+completed, including the generated canvas and WebAudio adapter checks.
+Native compilation and hosted acceptance for this candidate remain
+open. The preceding `d0555f431` candidate retains its native OPFS
+acceptance and separate package verification.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
