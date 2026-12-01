@@ -270,7 +270,7 @@ planned.set(
             }
           : undefined,
         adaptations,
-        rendererAssets: assets,
+        rendererAssets: physicalRendererOutput ? { ...assets, aliases: [] } : assets,
         physicalRendererOutput: physicalRendererOutput || undefined,
         refreshedFromSha256: refresh?.manifestSha256,
         rootFiles: [

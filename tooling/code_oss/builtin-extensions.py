@@ -581,7 +581,7 @@ console.log(JSON.stringify({ core: core.manifestSha256, resources: core.builtinE
         [args.node, "--input-type=module", "-e", script, str(args.stage)],
         cwd=ROOT,
         check=True,
-        capture_output=True,
+        stdout=subprocess.PIPE,
         text=True,
     )
     return json.loads(result.stdout)

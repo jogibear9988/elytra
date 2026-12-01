@@ -20403,6 +20403,21 @@ A macOS ARM64 `d0555f431` diagnostic helper passed the same first-
 script assertions with both a local file and the in-memory document.
 The real Windows startup outcome is pending.
 
+## Verify physical Code-OSS renderer output before static staging
+
+Windows run `46627128717` verified the pinned Designer, installed the
+locked Code-OSS dependencies and compiled 12,348 Code-OSS source files.
+The static extension verifier then rejected the physical `out`
+directory because the compiler manifest still listed it as an alias.
+
+The compiler now records an empty alias list for physical output.
+The staging verifier checks the copied renderer files against the
+compiler hashes and prints its diagnostic output on failure. The
+final Windows package seal still checks the entire copied tree.
+The compiler fixture verifies a fresh physical build and rejects an
+edited copy. The Code-OSS sample-seal suite also passed locally.
+Hosted Windows package and launcher verification remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

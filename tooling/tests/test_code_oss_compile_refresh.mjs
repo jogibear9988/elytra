@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { verifiedRefresh } from '../code_oss/compile-refresh.mjs';
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'code-oss-refresh-')));
 const compiler = fileURLToPath(new URL('../code_oss/compile.mjs', import.meta.url));
 const source = path.join(root, 'source');
@@ -115,7 +116,11 @@ try {
   }
   const physical = JSON.parse(fs.readFileSync(path.join(output, 'ELYTRA-COMPILE.json')));
   assert.equal(physical.physicalRendererOutput, true);
-  console.log('PASS fresh renderer compilation creates a physical out tree');
+  assert.deepEqual(physical.rendererAssets.aliases, []);
+  assert.equal(verifiedRefresh(output).previous.physicalRendererOutput, true);
+  fs.writeFileSync(path.join(output, 'out/main.js'), '// edited renderer copy\n');
+  assert.throws(() => verifiedRefresh(output), /Edited physical renderer output: out\/main.js/);
+  console.log('PASS verifier accepts a fresh physical out tree and refuses edited copies');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

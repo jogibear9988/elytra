@@ -54,6 +54,7 @@ jobs:
           python3 tooling/check_runtime_js.py
           python3 tooling/check_firefly_js.py
           python3 tooling/tests/test_code_oss_sample.py
+          node tooling/tests/test_code_oss_compile_refresh.mjs
           python3 tooling/tests/test_code_oss_startup_diagnostics.py
           python3 tooling/tests/test_release_artifacts.py
           python3 tooling/tests/test_prefetch_native_assets.py

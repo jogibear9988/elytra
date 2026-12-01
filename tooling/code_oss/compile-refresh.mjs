@@ -40,6 +40,18 @@ export function verifiedRefresh(output) {
   ) {
     throw Error('Refresh requires the owned pinned compiler manifest');
   }
+  const aliases = previous.rendererAssets?.aliases ?? [];
+  if (previous.physicalRendererOutput) {
+    const renderer = path.join(output, 'out');
+    if (
+      !previous.rendererAssets ||
+      aliases.length ||
+      !fs.lstatSync(renderer).isDirectory() ||
+      fs.realpathSync(renderer) !== renderer
+    ) {
+      throw Error('Compiled physical renderer layout drift');
+    }
+  }
   const owned = new Set();
   for (const record of [
     ...previous.inputs,
@@ -54,6 +66,12 @@ export function verifiedRefresh(output) {
     if (digest(fs.readFileSync(file(output, record.output))) !== record.outputSha256) {
       throw Error(`Refuse edited/stale compiled output: ${record.output}`);
     }
+    if (previous.physicalRendererOutput && record.output.startsWith('src/')) {
+      const rendererCopy = 'out/' + record.output.slice('src/'.length);
+      if (digest(fs.readFileSync(file(output, rendererCopy))) !== record.outputSha256) {
+        throw Error(`Edited physical renderer output: ${rendererCopy}`);
+      }
+    }
   }
   for (const record of previous.packageAdaptations ?? []) {
     // A prepared package may contain internal symlinks; its final target must
@@ -66,7 +84,7 @@ export function verifiedRefresh(output) {
       throw Error(`Edited or escaped package adaptation: ${record.path}`);
     }
   }
-  for (const alias of previous.rendererAssets?.aliases ?? []) {
+  for (const alias of aliases) {
     const target = path.join(output, alias.path);
     if (
       alias.path !== 'out' ||
