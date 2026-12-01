@@ -57,6 +57,7 @@ def main():
             "true [1,true,null] 1,2,255\ntrue 2 [3]\ntrue 1 true\ntrue true\nDecodeError\n",
         ),
         ("dependencies.cjs", "true function\n1.4.0 1.0.2\ntrue true\n"),
+        ("websocket.mjs", "ws binary echo and close handshake\n"),
     ]
 
     def compare(name, expected, *fixture_args):

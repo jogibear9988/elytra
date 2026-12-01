@@ -20620,6 +20620,22 @@ switch. The full 172-case suite passed in 58.65 seconds. HTTPS server
 support and initiating CONNECT from the HTTP client remain open.
 Native Linux and Windows acceptance of this slice is pending.
 
+## Accept the pinned ws package over Mite HTTP upgrades
+
+The npm fixture uses the published ESM entry points from `ws` 8.21.0
+on loopback. It checks the HTTP server handshake, binary echo, a
+WebSocket close code and reason, and disposal of both the WebSocket
+and native HTTP servers. Its install scripts remain disabled and
+the existing runner verifies its pinned version and license.
+
+All 12 npm cases passed on macOS ARM64 with the Release Mite and
+Node 24.15. The copy of `ws` from the sealed Code-OSS package also
+passed a standalone binary echo. The hosted Linux run `46634265339`
+passed native Mite at the earlier `3ef73f24` source revision.
+Windows run `46637899689` passed the LLVM setup and verified vcpkg
+bootstrap and has reached native Mite configuration. Both platforms
+still need acceptance of the HTTP upgrade and WebSocket fixture.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

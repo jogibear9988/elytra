@@ -11,6 +11,7 @@
     "eventemitter3": "5.0.1",
     "minimist": "1.2.8",
     "once": "1.4.0",
-    "time-span": "5.1.0"
+    "time-span": "5.1.0",
+    "ws": "8.21.0"
   }
 }

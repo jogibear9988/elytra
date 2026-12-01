@@ -21,6 +21,7 @@ Mite's executable uses LibJS and does not invoke Node/npm.
 | wrappy | 1.0.2 | ISC | Transitive once dependency and direct test coverage |
 | escape-string-regexp | 5.0.0 | MIT | ESM package fixture |
 | eventemitter3 | 5.0.1 | MIT | Conditional import/require exports and event behavior |
+| ws | 8.21.0 | MIT | Real WebSocket client and HTTP server binary echo and close handshake |
 
 The runner requires each installed upstream license file to remain present.
 See `docs/compatibility/npm-packages-0.1.md` for the measured scope and limitations.

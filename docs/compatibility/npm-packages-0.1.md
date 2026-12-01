@@ -2,11 +2,11 @@
 
 Verified on macOS ARM64 with the native Release Mite executable and Node v24.15.0.
 Native [Linux x64](../development/linux-build.md) and [Windows x64](../development/windows-build.md)
-Release gates at 02ed03f pass all 63 suites, including these eleven package workflows.
-Later profiles need their own gate.
+Release gates at 02ed03f passed all 63 suites, including the original eleven package workflows.
+The `ws` workflow has separate macOS Release coverage.
 Dependencies come from `tooling/npm-fixtures/package-lock.json`; npm ci verifies
 its locked integrity values, and package installation scripts are disabled.
-The eleven focused application fixtures pass with identical stdout, stderr and exit
+The twelve focused application fixtures pass locally with identical stdout, stderr and exit
 status in Mite and Node. They execute the published package source through the
 normal CJS/ESM loader and node_modules layout. Full upstream package test suites
 remain unverified; native platform evidence is limited to the baseline above.
@@ -21,6 +21,7 @@ remain unverified; native platform evidence is limited to the baseline above.
 | eventemitter3 | 5.0.1 | partial | CJS and conditional ESM entry identity, named/default ESM exports, symbol events, once/context/listener counts and timer-driven Promise completion | MIT |
 | time-span | 5.1.0 | partial | Published ESM entry samples native process.hrtime.bigint; timer-spanning millisecond/rounded/second/nanosecond methods, units and five original-clock delegations pass locally against Node | MIT |
 | convert-hrtime | 5.0.0 | partial | Unmodified ESM dependency converts actual native BigInt elapsed values; units and BigInt nanoseconds exercised through time-span | MIT |
+| ws | 8.21.0 | partial | Published ESM exports and real HTTP server upgrade, bidirectional binary echo, close code/reason and native socket cleanup on macOS ARM64 | MIT |
 
 The time-span workflow passes locally on macOS and in the scoped Linux/Windows
 02ed03f native Release gates. Its counting wrapper delegates every call to the original
