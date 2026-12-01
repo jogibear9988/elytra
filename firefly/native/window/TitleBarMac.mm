@@ -11,6 +11,36 @@
 #include <QWindow>
 #include <array>
 
+// Qt shares its window delegate. Wrap it only for the BrowserWindow that requested
+// an offset and let Qt handle the remaining delegate selectors as before.
+@interface FireflySheetDelegate : NSObject <NSWindowDelegate>
+@property (nonatomic, weak) id<NSWindowDelegate> original;
+@property (nonatomic) NSPoint offset;
+@end
+
+@implementation FireflySheetDelegate
+
+- (BOOL)respondsToSelector:(SEL)selector
+{
+    return [super respondsToSelector:selector] || [self.original respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector
+{
+    id<NSWindowDelegate> original = self.original;
+    return [original respondsToSelector:selector] ? original
+                                                  : [super forwardingTargetForSelector:selector];
+}
+
+- (NSRect)window:(NSWindow*)window willPositionSheet:(NSWindow*)sheet usingRect:(NSRect)rect
+{
+    Q_UNUSED(sheet);
+    rect.origin = NSMakePoint(self.offset.x, NSHeight(window.contentView.frame) - self.offset.y);
+    return rect;
+}
+
+@end
+
 namespace Firefly {
 namespace {
     class Controller final : public QObject {
@@ -41,6 +71,7 @@ namespace {
                 m_position.reset();
             }
 
+            m_manage_caption = true;
             m_hidden = hidden;
             m_surface_stopping = false;
             return bind();
@@ -57,6 +88,16 @@ namespace {
             }
 
             m_position = position;
+            return true;
+        }
+
+        bool set_sheet_offset(QPointF offset)
+        {
+            if (!bind())
+                return false;
+
+            m_sheet_offset = offset;
+            apply_sheet_offset();
             return true;
         }
 
@@ -194,12 +235,30 @@ namespace {
             return true;
         }
 
+        void apply_sheet_offset()
+        {
+            auto* native = m_native;
+            if (!native || !m_sheet_offset.has_value())
+                return;
+            if (!m_sheet_delegate || native.delegate != m_sheet_delegate) {
+                m_sheet_delegate = [[FireflySheetDelegate alloc] init];
+                m_sheet_delegate.original = native.delegate;
+            }
+
+            m_sheet_delegate.offset = NSMakePoint(m_sheet_offset->x(), m_sheet_offset->y());
+            if (native.delegate != m_sheet_delegate)
+                native.delegate = m_sheet_delegate;
+        }
+
         void restore()
         {
             restore_buttons();
             auto* native = m_native;
             m_native = nil;
-            if (native
+            if (m_sheet_delegate && native.delegate == m_sheet_delegate)
+                native.delegate = m_sheet_delegate.original;
+            m_sheet_delegate = nil;
+            if (native && m_manage_caption
                 && native.titleVisibility
                     == (m_hidden ? NSWindowTitleHidden : NSWindowTitleVisible))
                 native.titleVisibility = m_original;
@@ -220,13 +279,9 @@ namespace {
                 if (!view || ![view isKindOfClass:[NSView class]] || !view.window)
                     return false;
                 auto* native = view.window;
-                if (!(native.styleMask & NSWindowStyleMaskTitled)) {
-                    // Existing frame:false windows legitimately have no title
-                    // caption to configure. Preserve their ordinary native path.
-                    return !m_hidden;
-                }
-
-                if (m_hidden && !(native.styleMask & NSWindowStyleMaskFullSizeContentView))
+                auto titled = native.styleMask & NSWindowStyleMaskTitled;
+                if (m_hidden
+                    && (!titled || !(native.styleMask & NSWindowStyleMaskFullSizeContentView)))
                     return false;
                 if (native != m_native) {
                     restore();
@@ -234,7 +289,10 @@ namespace {
                     m_native = native;
                 }
 
-                native.titleVisibility = m_hidden ? NSWindowTitleHidden : NSWindowTitleVisible;
+                if (m_manage_caption && titled)
+                    native.titleVisibility = m_hidden ? NSWindowTitleHidden : NSWindowTitleVisible;
+                apply_sheet_offset();
+
                 auto* window = m_widget->windowHandle();
                 if (window != m_window) {
                     if (m_window)
@@ -247,9 +305,9 @@ namespace {
                 if (m_position.has_value() && !place_buttons(*m_position))
                     restore_buttons();
                 m_reported_failure = false;
-                return native.titleVisibility
-                    == (m_hidden ? NSWindowTitleHidden : NSWindowTitleVisible)
-                    && (!m_hidden || native.titlebarAppearsTransparent);
+                return !m_hidden
+                    || (native.titleVisibility == NSWindowTitleHidden
+                        && native.titlebarAppearsTransparent);
             }
         }
 
@@ -270,11 +328,14 @@ namespace {
         }
 
         std::optional<QPoint> m_position;
+        std::optional<QPointF> m_sheet_offset;
+        FireflySheetDelegate* m_sheet_delegate { nil };
         std::array<ButtonPlacement, 3> m_buttons;
         QPointer<QWidget> m_widget;
         QPointer<QWindow> m_window;
         __weak NSWindow* m_native { nil };
         NSWindowTitleVisibility m_original { NSWindowTitleVisible };
+        bool m_manage_caption { false };
         bool m_hidden { false };
         bool m_stopped { false };
         bool m_scheduled { false };
@@ -323,6 +384,20 @@ std::optional<QPoint> title_bar_button_position(QWidget& window)
     }
 
     return {};
+}
+
+bool set_window_sheet_offset(QWidget& window, QPointF offset)
+{
+    if (!title_bar_available() || window.thread() != QThread::currentThread() || !window.isWindow())
+        return false;
+    for (auto* child : window.children())
+        if (auto* controller = dynamic_cast<Controller*>(child))
+            return controller->set_sheet_offset(offset);
+    auto* controller = new Controller(window);
+    if (controller->set_sheet_offset(offset))
+        return true;
+    delete controller;
+    return false;
 }
 
 QRect title_bar_control_bounds(QWidget const& window)

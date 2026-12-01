@@ -122,6 +122,12 @@ placement follows native surface recreation.
 The actual native control bounds stay reserved for window buttons even when
 an author draggable region covers the whole toolbar.
 
+On Cocoa, `window.setSheetOffset(offsetY[, offsetX])` attaches native sheets
+below an HTML toolbar. Pass finite numbers in AppKit points. The vertical offset
+counts down from the top of the content view and the horizontal offset defaults
+to zero. The setting is per window and follows native surface recreation.
+Offscreen and non-Cocoa backends report `ERR_FIREFLY_UNSUPPORTED_API`.
+
 Both omitted style and 'default' preserve existing platform chrome. Nonstring
 styles throw ERR_INVALID_ARG_TYPE. Unknown styles, including hiddenInset and
 customButtonsOnHover, throw ERR_FIREFLY_UNSUPPORTED_API. Hidden also throws

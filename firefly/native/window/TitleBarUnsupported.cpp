@@ -22,6 +22,11 @@ std::optional<QPoint> title_bar_button_position(QWidget&)
     return {};
 }
 
+bool set_window_sheet_offset(QWidget&, QPointF)
+{
+    return false;
+}
+
 QRect title_bar_control_bounds(QWidget const&)
 {
     return {};

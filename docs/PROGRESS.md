@@ -20194,6 +20194,23 @@ no corresponding kernel event. The macOS Release package and the
 Linux and Windows renderer runs are in flight. The local Firefly
 Release build includes the browser File System Access probe.
 
+## Support Cocoa BrowserWindow sheet offsets
+
+`BrowserWindow.setSheetOffset(offsetY[, offsetX])` now applies real
+AppKit sheet attachment coordinates to the owning window. The adapter
+forwards other callbacks to Qt's original shared delegate, restores the
+delegate when its native surface retires, and reapplies the offset on the
+replacement. The main API checks finite numbers and reports unsupported
+backends through the trusted native bridge.
+
+The hidden Cocoa probe passed fractional and zero offsets, ordinary and
+hidden window styles, independent windows, forwarding of Qt's zoom callback,
+and restoration and rebinding across genuine native surface recreation.
+A scoped Firefly relink against `d9e818f874` passed the hidden JavaScript
+API and existing Cocoa overlay checks. Generated adapters reproduce and
+the changed sources pass the repository formatting check. The separate
+full Code-OSS workflow with its default title bar is still being verified.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

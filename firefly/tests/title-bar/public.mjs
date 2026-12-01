@@ -28,6 +28,25 @@ app.whenReady().then(async () => {
     console.log(
       'PASS public title bar omitted and explicit default preserve native outer content geometry'
     );
+    if (process.platform === 'darwin' && (!mite || cocoa)) {
+      assert.equal(standard.setSheetOffset(28), undefined);
+      assert.equal(standard.setSheetOffset(28.5, 6.25), undefined);
+    }
+    if (mite) {
+      for (const [offsetY, offsetX] of [
+        [undefined, 0],
+        [NaN, 0],
+        [28, Infinity],
+        ['28', 0]
+      ]) {
+        assert.throws(() => standard.setSheetOffset(offsetY, offsetX), {
+          code: 'ERR_INVALID_ARG_TYPE'
+        });
+      }
+      if (!cocoa) {
+        assert.throws(() => standard.setSheetOffset(28), { code: 'ERR_FIREFLY_UNSUPPORTED_API' });
+      }
+    }
     if (!mite || cocoa) {
       const hidden = create({ titleBarStyle: 'hidden' });
       if (process.platform === 'darwin') {

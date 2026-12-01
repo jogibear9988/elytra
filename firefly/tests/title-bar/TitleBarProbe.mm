@@ -64,6 +64,19 @@ bool same_dimension(CGFloat first, CGFloat second)
     return std::abs(first - second) < 1;
 }
 
+void check_sheet_offset(NSWindow* window, QPointF offset)
+{
+    auto* delegate = window.delegate;
+    require([delegate respondsToSelector:@selector(window:willPositionSheet:usingRect:)],
+        "AppKit delegate exposes the sheet attachment callback");
+    auto attachment = NSMakeRect(0, NSHeight(window.contentView.frame), NSWidth(window.frame), 0);
+    auto positioned = [delegate window:window willPositionSheet:window usingRect:attachment];
+    require(positioned.origin.x == offset.x()
+            && positioned.origin.y == NSHeight(window.contentView.frame) - offset.y()
+            && NSEqualSizes(positioned.size, attachment.size),
+        "Native sheet callback uses fractional content coordinates and preserves animation size");
+}
+
 unsigned check_native_hit_targets(NSWindow* window)
 {
     auto* frame_view = window.contentView.superview;
@@ -144,6 +157,31 @@ int main(int argc, char** argv)
                 && standard_native.titlebarAppearsTransparent == original_transparency,
             "Default adapter preserves original actual Qt native style");
         require(!standard.is_custom_chrome(), "Default window keeps native chrome policy");
+
+        Firefly::ChromeWindow sheet_only(true, false);
+        sheet_only.resize(320, 220);
+        NSWindow* sheet_window = materialize(sheet_only);
+        id<NSWindowDelegate> qt_delegate = sheet_window.delegate;
+        require(qt_delegate == standard_native.delegate, "Independent windows share Qt delegate");
+        require(![qt_delegate respondsToSelector:@selector(window:willPositionSheet:usingRect:)],
+            "Unconfigured Qt window uses AppKit's default sheet attachment");
+        auto caption = sheet_window.titleVisibility;
+        require(Firefly::set_window_sheet_offset(sheet_only, { 8.5, 28.25 }),
+            "Sheet policy can be installed independently of caption policy");
+        require(sheet_window.titleVisibility == caption && standard_native.delegate == qt_delegate,
+            "Sheet policy keeps the ordinary caption and the untouched peer's delegate");
+        check_sheet_offset(sheet_window, { 8.5, 28.25 });
+        id<NSWindowDelegate> sheet_delegate = sheet_window.delegate;
+        auto requested_frame = sheet_window.frame;
+        require([qt_delegate respondsToSelector:@selector(windowShouldZoom:toFrame:)] &&
+                [sheet_delegate windowShouldZoom:sheet_window toFrame:requested_frame] ==
+                    [qt_delegate windowShouldZoom:sheet_window toFrame:requested_frame],
+            "Real Qt delegate still answers unrelated native window callbacks");
+        require(Firefly::set_window_sheet_offset(sheet_only, { 0, 0 }),
+            "Existing native sheet offset can be updated");
+        check_sheet_offset(sheet_window, { 0, 0 });
+        std::puts(
+            "PASS native Cocoa sheet attachment, Qt delegate forwarding and window isolation");
 
         Firefly::ChromeWindow hidden(true, true);
         require(hidden.windowFlags().testFlag(Qt::ExpandedClientAreaHint)
@@ -274,6 +312,10 @@ int main(int argc, char** argv)
             "Configure caption policy before actual NSWindow recreation");
         require(Firefly::set_title_bar_button_position(recreated, QPoint(18, 7)),
             "Set custom Cocoa button position before recreation");
+        id<NSWindowDelegate> previous_delegate = old_native.delegate;
+        require(Firefly::set_window_sheet_offset(recreated, { -3.25, 30.5 }),
+            "Configure sheets on hidden native title bar");
+        check_sheet_offset(old_native, { -3.25, 30.5 });
         recreated.recreate_native_surface();
         NSWindow* new_native = materialize(recreated);
         require(old_native != new_native, "Adapter follows a distinct actual recreated NSWindow");
@@ -282,10 +324,15 @@ int main(int argc, char** argv)
         new_native.titleVisibility = NSWindowTitleVisible;
         require(wait_for_rebind([&] {
             return new_native.titleVisibility == NSWindowTitleHidden
-                && old_native.titleVisibility == retired_caption;
+                && old_native.titleVisibility == retired_caption &&
+                [new_native.delegate respondsToSelector:@selector(window:
+                                                            willPositionSheet:usingRect:)];
         }),
             "Native caption policy automatically rebinds after destroy/create without reinstall");
         check_hidden_native(new_native);
+        check_sheet_offset(new_native, { -3.25, 30.5 });
+        require(old_native.delegate == previous_delegate,
+            "Original delegate is restored on the retired native surface");
         require(close_button_position(new_native) == QPoint(18, 7),
             "The custom position follows the live native surface");
         require(!control.isVisible() && !recreated.isVisible(),

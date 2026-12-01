@@ -9370,6 +9370,13 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
         geometry.coordinate(position.y, "y")
       );
     }
+    setSheetOffset(offsetY, offsetX = 0) {
+      alive(this);
+      if (!Number.isFinite(offsetY) || !Number.isFinite(offsetX)) {
+        throw error("ERR_INVALID_ARG_TYPE", "Sheet offsets must be finite numbers");
+      }
+      native.setWindowSheetOffset(this.id, offsetX, offsetY);
+    }
     isDocumentEdited() {
       alive(this);
       return native.windowDocumentEdited(this.id);

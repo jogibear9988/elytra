@@ -58,6 +58,7 @@ def main():
             assert all(
                 marker in stdout
                 for marker in [
+                    "PASS native Cocoa sheet attachment, Qt delegate forwarding and window isolation",
                     "PASS native title bar hidden titled full-size transparent window preserves native controls",
                     "PASS native title bar real Cocoa controls reposition and reset",
                     "PASS native title bar drag exclusion follows the current AppKit control bounds",

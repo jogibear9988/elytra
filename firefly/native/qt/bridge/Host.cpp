@@ -29,6 +29,7 @@
 #include <QJsonObject>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/WebContentView.h>
+#include <cmath>
 #include <filesystem>
 
 namespace Firefly {
@@ -64,6 +65,8 @@ GC::Ref<JS::Object> Bridge::Impl::install()
         native_binding<&Impl::native_host_window_button_position>(), 1, JS::default_attributes);
     host->define_native_function(realm, "setWindowButtonPosition"_utf16,
         native_binding<&Impl::native_host_set_window_button_position>(), 3, JS::default_attributes);
+    host->define_native_function(realm, "setWindowSheetOffset"_utf16,
+        native_binding<&Impl::native_host_set_window_sheet_offset>(), 3, JS::default_attributes);
     install_desktop_services(
         realm, *host, *context, [this](char const* event) { enqueue(0, event); });
     desktop_capture
@@ -285,6 +288,22 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_set_window_button_pos
             "Window button position must fit inside a hidden-style title bar"sv);
     if (state->title_bar_overlay)
         broadcast_page_configuration();
+    return JS::js_undefined();
+}
+
+JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_set_window_sheet_offset(JS::VM& vm)
+{
+    auto* state = TRY(window_state(vm));
+    if (!title_bar_available())
+        return preload_error(vm, "ERR_FIREFLY_UNSUPPORTED_API", "Window sheets require Cocoa"sv);
+    auto x = vm.argument(1);
+    auto y = vm.argument(2);
+    if (!x.is_number() || !y.is_number() || !std::isfinite(x.as_double())
+        || !std::isfinite(y.as_double()))
+        return preload_error(vm, "ERR_INVALID_ARG_TYPE", "Sheet offsets must be finite numbers"sv);
+    if (!set_window_sheet_offset(*state->window, QPointF(x.as_double(), y.as_double())))
+        return preload_error(
+            vm, "ERR_FIREFLY_UNSUPPORTED_API", "Window sheet positioning is unavailable"sv);
     return JS::js_undefined();
 }
 
