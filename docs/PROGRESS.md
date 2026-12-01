@@ -21107,3 +21107,18 @@ Release preload target passed. Windows requires a fresh hosted build on
 this commit.
 The macOS isolation probe and its two-process wire and byte-channel
 prerequisites also passed without opening a desktop window.
+
+## Accept documented desktop notifications in the macOS tracing gate
+
+The size-optimized hosted run `46747363828` built the binaries and
+reached the native release tests. It failed before packaging because
+the tracing probe required every main duration to be an event-loop
+turn. The runner also recorded two screen changes. Native bridge
+callbacks are part of the documented main category.
+
+The test now requires at least one event-loop duration, allows only
+the known passive desktop callback names in this windowless fixture,
+and checks the exact duration fields. Category filtering, process
+identity, private file permissions and payload exclusion are still
+checked. The native macOS tracing fixture and source style passed.
+The hosted size profile still needs a successful package run.
