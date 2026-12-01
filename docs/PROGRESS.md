@@ -20450,8 +20450,12 @@ already occupied by the synthetic Code-OSS fixture.
 
 The compiled samples now use their own staging and relocation root.
 Both keep the Unicode rename, copied-payload verification and actual
-launcher execution. The hosted Code-OSS relocation evidence is
-pending. The PE fixture only certifies the packaging component.
+launcher execution. Hosted run `46630477241` compiled 12,348
+Code-OSS files and passed both real sample relocation and launcher
+checks. The sealed physical Code-OSS ZIP and extracted launcher
+fixture passed in the same run. The PE fixture only certifies the
+packaging component. The production renderer and sample execution
+on native Windows remain separate gates.
 
 ## Validate the refresh with native macOS builds
 
