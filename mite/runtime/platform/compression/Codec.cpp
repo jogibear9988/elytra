@@ -1,6 +1,7 @@
 /** Bounded native zlib work shared by Node-compatible Transform wrappers. */
 #include "platform/compression/Codec.h"
 #include "core/GCCaptures.h"
+#include "core/NativeByteSource.h"
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/TypedArray.h>
@@ -63,6 +64,61 @@ namespace {
             || value.as_double() != static_cast<int>(value.as_double()))
             return failure(vm, "ERR_OUT_OF_RANGE", "Invalid native zlib integer");
         return static_cast<int>(value.as_double());
+    }
+
+    JS::ThrowCompletionOr<JS::Value> checksum(JS::VM& vm)
+    {
+        auto invalid_data = [&] {
+            return byte_source_error(vm, "ERR_INVALID_ARG_TYPE",
+                u"The data argument must be a string, Buffer, TypedArray, or DataView"sv);
+        };
+
+        auto data = vm.argument(0);
+        if (!data.is_object())
+            return invalid_data();
+
+        auto& object = data.as_object();
+        JS::ArrayBuffer* buffer = nullptr;
+        size_t offset = 0;
+        size_t length = 0;
+        if (JS::TypedArrayBase::is_engine_class_of(object)) {
+            auto& view = static_cast<JS::TypedArrayBase&>(object);
+            auto witness = JS::make_typed_array_with_buffer_witness_record(
+                view, JS::ArrayBuffer::Order::SeqCst);
+            buffer = view.viewed_array_buffer();
+            offset = view.byte_offset();
+            if (!JS::is_typed_array_out_of_bounds(witness))
+                length = JS::typed_array_byte_length(witness);
+        } else if (JS::DataView::is_engine_class_of(object)) {
+            auto& view = static_cast<JS::DataView&>(object);
+            auto witness = JS::make_data_view_with_buffer_witness_record(
+                view, JS::ArrayBuffer::Order::SeqCst);
+            buffer = view.viewed_array_buffer();
+            offset = view.byte_offset();
+            if (!JS::is_view_out_of_bounds(witness))
+                length = JS::get_view_byte_length(witness);
+        } else {
+            return invalid_data();
+        }
+
+        auto seed = vm.argument(1);
+        if (!seed.is_undefined() && !seed.is_number())
+            return byte_source_error(vm, "ERR_INVALID_ARG_TYPE", u"The value must be a number"sv);
+        auto number = seed.is_undefined() ? 0.0 : seed.as_double();
+        if (!(number >= 0 && number <= 4294967295.0) || std::trunc(number) != number)
+            return byte_source_error<JS::RangeError>(
+                vm, "ERR_OUT_OF_RANGE", u"The value must be an unsigned 32-bit integer"sv);
+
+        auto sum = static_cast<uLong>(number);
+        // Keep shared-storage snapshots bounded. Ordinary views are read directly.
+        for (size_t processed = 0; processed < length;) {
+            auto count = std::min(limit, length - processed);
+            sum = buffer->with_readonly_bytes(offset + processed, count,
+                [&](ReadonlyBytes bytes) { return crc32_z(sum, bytes.data(), bytes.size()); });
+            processed += count;
+        }
+
+        return JS::Value(static_cast<double>(sum));
     }
 
     JS::ThrowCompletionOr<JS::Value> step(JS::VM& vm, Codec& state)
@@ -178,6 +234,7 @@ GC::Ref<JS::Object> create_zlib_host(JS::Realm& realm)
             return JS::Value(object.ptr());
         },
         6, JS::default_attributes);
+    host->define_native_function(realm, "crc32"_utf16, checksum, 1, JS::default_attributes);
     return *host;
 }
 }

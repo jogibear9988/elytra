@@ -56,10 +56,31 @@ complete Node option coercion and stream-option parity are not claimed.
 The frozen constants object contains the implemented flush/status/error/strategy/
 level constants, plus identifiers for unavailable flush kinds. Z_PARTIAL_FLUSH,
 Z_BLOCK and Z_TREES reject explicitly. Dictionary/info options, params and reset,
-Unzip autodetection, Brotli, Zstd and crc32 remain unavailable and throw
+Unzip autodetection, Brotli and Zstd remain unavailable and throw
 ERR_MITE_UNSUPPORTED_API at the declared entry points. Other missing Node exports
 are not advertised. Class calls without new and full Node constants/errno/provider/
 threadpool behavior are not implemented.
+
+## crc32(data, value = 0)
+
+Return the unsigned IEEE CRC-32 checksum of a UTF-8 string or the visible bytes of
+a Buffer, TypedArray or DataView. Supply a previous checksum as value to continue
+an incremental calculation. An empty view returns value. The seed must be an
+unsigned 32-bit integer. A raw ArrayBuffer must be wrapped in a view first.
+
+```js
+import { crc32 } from 'node:zlib';
+
+const prefix = crc32('1234');
+console.log(crc32('56789', prefix).toString(16)); // cbf43926
+```
+
+The native zlib call reads ordinary byte views without copying them. Shared
+views are read in bounded snapshots, so callers should synchronize concurrent
+writers when they need a checksum of stable bytes. A detached or out-of-bounds
+view is treated as empty. Local differential tests cover byte offsets, strings,
+seed validation and rolling checksums, and verify a multi-megabyte payload
+against Python zlib.
 
 ## Bounds, errors and acceptance
 

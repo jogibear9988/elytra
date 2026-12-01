@@ -21446,3 +21446,19 @@ range, logical end and physical block count on the local sparse-capable
 filesystem. It also checked that a source replacement discards an
 incomplete stage. Formatting and the unchanged Ladybird pin passed.
 Linux validation remains open. Windows retains the existing copy path.
+
+## Add native IEEE CRC-32 to node:zlib
+
+Mite's crc32 now uses the existing native zlib library. It accepts
+UTF-8 strings and exact typed-array/DataView byte ranges and carries an
+unsigned seed between calls. Genuine view slots are used even if an
+application shadows their properties. Unshared views are read directly;
+shared views use bounded snapshots. Empty, detached and currently
+out-of-bounds views preserve the seed.
+
+The macOS ARM64 Release build, Node 24.15 differential cases, independent
+Python zlib comparison of a multi-megabyte payload and all 172 standalone
+suites passed, including the checkout integrity rerun after staging the
+regenerated files. Pinned bundle reproduction, source formatting, the
+pristine Ladybird pin and 28,434 documentation links and resources
+passed. Native Linux and Windows verification for this addition is open.

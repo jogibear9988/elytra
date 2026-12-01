@@ -42,7 +42,12 @@ def main():
             }.items():
                 (root / name).write_bytes(value)
             run(
-                [binary, "mite/tests/compression/zlib-peer.mjs", directory],
+                [
+                    binary,
+                    "mite/tests/compression/zlib-peer.mjs",
+                    directory,
+                    zlib.crc32(data, 0x12345678),
+                ],
                 "PASS independent byte peers",
             )
             for name, bits in [("raw", -15), ("zlib", 15), ("gzip", 31)]:

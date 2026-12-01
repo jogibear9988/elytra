@@ -10,6 +10,54 @@ const check = (condition, message) => {
 };
 
 check(require('zlib').createDeflateRaw === zlib.createDeflateRaw, 'CJS/ESM identity');
+const { crc32 } = zlib;
+const digits = Uint8Array.from(Buffer.from('x123456789y'));
+check(require('zlib').crc32 === crc32, 'CRC-32 CJS/ESM identity');
+check(crc32('123456789') === 0xcbf43926, 'CRC-32 standard check value');
+check(crc32('é') === 235179326 && crc32('\ud800') === 2339517385, 'UTF-8 conversion');
+const slice = digits.subarray(1, 10);
+for (const name of ['buffer', 'byteOffset', 'byteLength']) {
+  Object.defineProperty(slice, name, {
+    get() {
+      throw Error('CRC-32 must use native view slots');
+    }
+  });
+}
+check(crc32(slice) === 0xcbf43926, 'sliced view with shadowed properties');
+check(crc32(new DataView(digits.buffer, 1, 9)) === 0xcbf43926, 'DataView range');
+check(crc32(new Uint16Array(digits.buffer, 2, 4)) === crc32('23456789'), 'raw element bytes');
+check(crc32('56789', crc32('1234')) === 0xcbf43926, 'rolling CRC-32');
+check(crc32('', 0xffffffff) === 0xffffffff, 'empty input keeps the seed');
+const detached = new Uint8Array([0]);
+structuredClone(detached.buffer, { transfer: [detached.buffer] });
+check(crc32(detached, 13) === 13, 'detached view is empty');
+const resizable = new ArrayBuffer(12, { maxByteLength: 16 });
+new Uint8Array(resizable).set(digits);
+const bounded = new DataView(resizable, 1, 9);
+check(crc32(bounded) === 0xcbf43926, 'resizable view reads its live range');
+resizable.resize(1);
+check(crc32(bounded, 13) === 13, 'out-of-bounds view is empty');
+if (typeof SharedArrayBuffer === 'function') {
+  const view = new Uint8Array(new SharedArrayBuffer(1048580));
+  view.set(digits, view.length - digits.length);
+  check(crc32(view) === crc32(Uint8Array.from(view)), 'shared range across native chunks');
+}
+for (const [data, seed, Type, code] of [
+  [digits.buffer, 0, TypeError, 'ERR_INVALID_ARG_TYPE'],
+  [new Proxy(digits, {}), 0, TypeError, 'ERR_INVALID_ARG_TYPE'],
+  [digits, null, TypeError, 'ERR_INVALID_ARG_TYPE'],
+  [digits, 1n, TypeError, 'ERR_INVALID_ARG_TYPE'],
+  ...[-1, 2 ** 32, 0.5, NaN, Infinity].map((seed) => [digits, seed, RangeError, 'ERR_OUT_OF_RANGE'])
+]) {
+  let failure;
+  try {
+    crc32(data, seed);
+  } catch (error) {
+    failure = error;
+  }
+  check(failure instanceof Type && failure.code === code, 'CRC-32 input validation ' + code);
+}
+
 const payload = Buffer.from('héllo\0😀'.repeat(32000));
 
 const collect = (stream) =>

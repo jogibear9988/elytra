@@ -35,7 +35,7 @@ for (const options of [
 
 refuses(() => zlib.createGzip({ windowBits: 8 }), 'ERR_OUT_OF_RANGE');
 
-for (const name of ['createUnzip', 'createBrotliCompress', 'createZstdCompress', 'crc32']) {
+for (const name of ['createUnzip', 'createBrotliCompress', 'createZstdCompress']) {
   refuses(() => zlib[name](), 'ERR_MITE_UNSUPPORTED_API');
 }
 const codec = zlib.createDeflateRaw();

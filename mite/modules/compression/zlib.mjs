@@ -178,7 +178,15 @@ export default function createZlibModule(host) {
     throw error('ERR_INVALID_ARG_TYPE', 'input must be a string or byte buffer', TypeError);
   }
 
-  const api = { constants };
+  const from = Buffer.from;
+  const api = {
+    constants,
+
+    crc32(data, value = 0) {
+      // Reuse Buffer's UTF-8 conversion, including replacement of lone surrogates.
+      return host.native.crc32(typeof data === 'string' ? from(data) : data, value);
+    }
+  };
   for (const [mode, name] of [
     'DeflateRaw',
     'InflateRaw',
@@ -287,8 +295,7 @@ export default function createZlibModule(host) {
     'zstdCompress',
     'zstdCompressSync',
     'zstdDecompress',
-    'zstdDecompressSync',
-    'crc32'
+    'zstdDecompressSync'
   ]) {
     api[name] = () => unsupported(name);
   }
