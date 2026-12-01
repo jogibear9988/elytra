@@ -257,6 +257,7 @@ def main():
                 "check-firefly-file-picker",
                 "check-firefly-file-access-sessions",
                 "check-firefly-file-access",
+                "check-firefly-opfs-wpt",
             ]
         )
     run("cmake", "--build", "build/renderer", "--target", *native_services, "--parallel", args.jobs)

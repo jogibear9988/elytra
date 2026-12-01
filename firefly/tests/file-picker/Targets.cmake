@@ -14,4 +14,12 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "${FIREFLY_SOURCE_DIR}/vendor/ladybird/Tests/LibWeb/Text"
         DEPENDS firefly-file-access-probe
         VERBATIM)
+    add_custom_target(
+        check-firefly-opfs-wpt
+        COMMAND
+            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_opfs_wpt.py" --firefly
+            "$<TARGET_FILE:firefly>" --wpt-root
+            "${FIREFLY_SOURCE_DIR}/vendor/ladybird/Tests/LibWeb/Text"
+        DEPENDS firefly
+        VERBATIM)
 endif()

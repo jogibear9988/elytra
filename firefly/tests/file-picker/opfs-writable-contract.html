@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>OPFS writable contract</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+  async function createFile(directory, name, contents) {
+    const file = await directory.getFileHandle(name, { create: true });
+    const stream = await file.createWritable();
+    await stream.write(contents);
+    await stream.close();
+    return file;
+  }
+
+  promise_test(async (test) => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('aliases', { create: true });
+    test.add_cleanup(() => root.removeEntry('aliases', { recursive: true }));
+
+    const first = await createFile(directory, 'shared.txt', 'original');
+    const second = await directory.getFileHandle('shared.txt');
+    assert_true(await first.isSameEntry(second));
+
+    const firstWriter = await first.createWritable();
+    const secondWriter = await second.createWritable();
+    await firstWriter.write('first');
+    await secondWriter.write('second');
+    assert_equals(await (await second.getFile()).text(), 'original');
+
+    await firstWriter.close();
+    assert_equals(await (await second.getFile()).text(), 'first');
+    await secondWriter.close();
+    assert_equals(await (await first.getFile()).text(), 'second');
+  }, 'Separate handles stage writes to the same entry and publish in close order');
+
+  promise_test(async (test) => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('snapshots', { create: true });
+    test.add_cleanup(() => root.removeEntry('snapshots', { recursive: true }));
+
+    const source = await createFile(directory, 'source.txt', 'snapshot contents');
+    const snapshot = await source.getFile();
+    await directory.removeEntry(source.name);
+    await promise_rejects_dom(test, 'NotFoundError', source.getFile());
+
+    const target = await directory.getFileHandle('target.txt', { create: true });
+    const writer = await target.createWritable();
+    await writer.write(snapshot);
+    await writer.close();
+    assert_equals(await (await target.getFile()).text(), 'snapshot contents');
+  }, 'A captured File remains usable as a writable chunk after removing the source');
+
+  for (const command of ['write', 'seek', 'truncate']) {
+    promise_test(async (test) => {
+      const root = await navigator.storage.getDirectory();
+      const file = await createFile(root, command + '.txt', 'original');
+      test.add_cleanup(() => root.removeEntry(file.name));
+
+      const writer = await file.createWritable({ mode: 'exclusive' });
+      await writer.write('staged');
+      await promise_rejects_js(test, TypeError, writer.write({ type: command }));
+      await promise_rejects_js(test, TypeError, writer.close());
+      assert_equals(await (await file.getFile()).text(), 'original');
+
+      const reopened = await file.createWritable({ mode: 'exclusive' });
+      await reopened.abort();
+    }, `An incomplete ${command} command rejects with TypeError and discards the stage`);
+  }
+</script>

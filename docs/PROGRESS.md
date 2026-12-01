@@ -20229,6 +20229,23 @@ Reconfiguration refreshed the generated input manifest. The same
 LibWeb Rust bindings crate then built successfully, and the renderer
 build and File System Access probe are still in flight.
 
+## Gate expanded OPFS conformance in the native renderer
+
+The macOS Release and native Linux renderer workflows now run the
+`check-firefly-opfs-wpt` target. It serves the pinned test pages from
+loopback and gives each hidden window a separate temporary session.
+It checks suite coverage, assertion counts, harness errors, and the
+name and reason of every known difference.
+
+A macOS ARM64 scoped build of `e3eace57` at Ladybird `d9e818f874`
+passed 319 assertions across 26 suites, with seven recorded differences.
+The five owned assertions cover independent handles with siloed writers,
+using a captured File after the original is removed, and rejection of all
+three incomplete write commands without publishing the staged content
+or retaining the exclusive lock. The corresponding upstream fixtures
+remain intact. Service Workers still account for two of the differences.
+The `d0555f431` full renderer build and hosted verification are pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

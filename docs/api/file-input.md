@@ -123,7 +123,7 @@ saveButton.addEventListener('click', async () => {
 });
 ```
 
-| API | Current scope |
+| API | Released baseline |
 | --- | --- |
 | `showOpenFilePicker()` | One or several files. Filters accept grouped extensions and native MIME mappings. |
 | `showSaveFilePicker()` | One destination with optional suggested filename and filters. |
@@ -356,13 +356,16 @@ gates.
 ### Ladybird refresh candidate
 
 The refresh adds staged `siloed` and `exclusive` writable streams and
-the `FileSystemHandle.move()` overloads. The native macOS provider tests
-cover close order, locking, and moves. The linked macOS renderer at
-Ladybird `f5ebd838d` passed the picker, write, move, remove and worker
-checks. An earlier file-backed snapshot build at `676a261e5` passed
-the macOS browser fixture on repeat runs after a transient read failure.
-The latest adapters and snapshot changes are under review on the
-`6ac468845` pin.
+the `FileSystemHandle.move()` overloads. A scoped macOS ARM64 build at
+Ladybird `d9e818f874` passed the production picker, write, move, remove and
+worker fixtures. The `d0555f431` renderer build is under review.
+
+The default `siloed` mode allows multiple writers to the same entry.
+Each writer starts with a separate stage and publishes it on close.
+`exclusive` permits one writer and rejects conflicting opens with
+`NoModificationAllowedError`. A malformed structured write command
+with a missing `data`, `position`, or `size` rejects with `TypeError`
+and discards the stage. [File System Standard write algorithm](https://fs.spec.whatwg.org/#write-a-chunk)
 
 With `keepExistingData: true`, the candidate prepares the staged copy in
 one-MiB steps and resolves `createWritable()` after the copy completes.
@@ -381,8 +384,8 @@ constructor's metadata. Passing the `File` to
 `FileSystemWritableFileStream.write()` also sends at most 256 KiB at a
 time. The candidate's `arrayBuffer()` and `bytes()` allocate one
 independent writable buffer for a file-backed snapshot. `text()`
-decodes the mapped bytes directly. Native provider and binding
-checks have passed. Full browser acceptance is pending.
+decodes the mapped bytes directly. The `d9e818f874` browser and native
+provider probes covered these snapshot paths on macOS ARM64.
 
 `await handle.move(newName)` renames an entry. Use
 `await handle.move(directory)` to keep its name, or
