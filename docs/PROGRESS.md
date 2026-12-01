@@ -20308,6 +20308,13 @@ Native compilation and hosted acceptance for this candidate remain
 open. The preceding `d0555f431` candidate retains its native OPFS
 acceptance and separate package verification.
 
+## Validate standalone Mite on f6c21ce0a
+
+The macOS ARM64 Release build at `31b0dcbf` passed all 172 CTest
+cases in 87.44 seconds with the pinned full ICU data archive.
+The executable reports the full `f6c21ce0a` revision and decodes Big5.
+The native renderer and browser gates are still running.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
