@@ -22,6 +22,7 @@ def main():
         "PASS parent Worker termination revokes nested pending fetch",
         "PASS dedicated Worker termination revokes pending fetch",
         "PASS dedicated Worker owner navigation revokes pending fetch",
+        "PASS dedicated Worker owner navigation cancels admitted protocol response once",
     ]
     with tempfile.TemporaryDirectory(prefix="elytra-worker-fetch-") as temporary:
         root = Path(temporary)

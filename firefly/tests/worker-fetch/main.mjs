@@ -29,6 +29,7 @@ let nonce = 0;
 let stage = 'startup';
 let window;
 let server;
+let heldProtocol;
 
 const check = (value, label) => {
   if (!value) {
@@ -125,6 +126,12 @@ try {
     if (url.pathname === '/page.html' || url.pathname === '/page.mjs') {
       return new Response(fs.readFileSync(path.join(directory, url.pathname.slice(1))), {
         headers: { 'Content-Type': url.pathname.endsWith('.mjs') ? 'text/javascript' : 'text/html' }
+      });
+    }
+    if (url.pathname === '/held-resource') {
+      return new Promise((resolve) => {
+        check(!heldProtocol, 'held protocol request duplicated');
+        heldProtocol = resolve;
       });
     }
     if (url.pathname !== '/module.mjs' && url.pathname !== '/denied.mjs') {
@@ -310,6 +317,9 @@ try {
   );
   console.log('PASS dedicated Worker termination revokes pending fetch');
 
+  issue('original', 'hold', { target: 'workerfixture://bundle/held-resource' });
+  await until(() => !!heldProtocol, 'worker protocol reached a pending handler');
+  await barrier('original', origin + '/worker-after-protocol-dispatch');
   issue('original', 'hold', { target: origin + '/worker-navigation' });
   await until(() => holds.has('/worker-navigation'), 'held worker request before navigation');
   command = null;
@@ -321,6 +331,8 @@ try {
     'replacement document ready'
   );
   release('/worker-navigation');
+  heldProtocol(new Response('late protocol response'));
+  heldProtocol = null;
   await start('replacement');
   await barrier('replacement', origin + '/worker-after-navigation');
   check(
@@ -330,6 +342,7 @@ try {
     'old document worker survived navigation'
   );
   console.log('PASS dedicated Worker owner navigation revokes pending fetch');
+  console.log('PASS dedicated Worker owner navigation cancels admitted protocol response once');
   policy.onBeforeRequest(null);
   policy.onHeadersReceived(null);
   protocol.unhandle('workerfixture');
@@ -345,6 +358,7 @@ try {
     } catch {}
   }
   holds.clear();
+  heldProtocol?.(new Response('cancelled'));
   if (window && !window.isDestroyed()) {
     window.destroy();
   }

@@ -114,8 +114,12 @@ namespace {
         job.params->stop_body_transport();
         if (job.response)
             job.response->release_request_transfer_lease();
-        if (job.protocol)
+        if (job.protocol) {
+            // Its deferred when_loaded callback owns publication of the outer response.
             job.protocol->stop();
+            return;
+        }
+
         auto error = Response::network_error("Worker fetch scope was denied or retired"_string);
         if (job.pending && !job.pending->is_resolved())
             job.pending->resolve(error);

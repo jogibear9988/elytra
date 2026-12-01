@@ -20880,3 +20880,21 @@ The local dependency cache retains the deployment-version warnings from
 the previous build. This validates the current ARM64 host. Hosted style run
 `46657138902` passed. Hosted native platform and desktop package acceptance
 remain tracked separately from these local component results.
+
+## Settle cancelled worker protocol requests once
+
+The signed Cocoa Code-OSS package on `677f1ade2` started its extension host
+with IPv4-first DNS. Switching the window to another folder revoked an
+admitted worker protocol fetch while its response was pending. Firefly
+resolved the outer response both directly and through the deferred protocol
+callback. Ladybird correctly rejected the second completion and the renderer
+crashed. Worker rejection now lets the installed protocol response own the
+completion; direct policy rejections retain their existing path.
+
+The expanded offscreen worker test holds a real custom-protocol response,
+observes another request from the same worker, navigates the owner, and then
+releases the stale response. The previous binary reproduced the exact
+`PendingResponse` assertion. The rebuilt macOS ARM64 runtime passed all seven
+worker fetch results, including the late protocol response and fresh worker
+request after navigation. The signed Cocoa package is being rebuilt for a
+new Workbench check. Native Windows/Linux renderer acceptance remains open.
