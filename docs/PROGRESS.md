@@ -20453,6 +20453,24 @@ Both keep the Unicode rename, copied-payload verification and actual
 launcher execution. The hosted Code-OSS relocation evidence is
 pending. The PE fixture only certifies the packaging component.
 
+## Validate the refresh with native macOS builds
+
+At `80cb7af8`, standalone Mite on `5773c58ab` built in Release
+mode with the full ICU data archive and passed all 172 CTest cases
+in 75.11 seconds. The executable reports the full Ladybird revision
+and decoded a Big5 test sequence. The Firefly Release configuration
+and generated adapter guards passed on this same pin. Renderer
+compilation and browser acceptance are in progress.
+
+The preceding `f6c21ce0a` Firefly Release build completed on macOS
+ARM64. Its real WebIDL/native IPC pickers, permission changes,
+named browser partitions and 90 imported OPFS worker tests passed.
+The expanded OPFS run passed 319 of 326 assertions across 26 suites,
+with the same seven named differences. Two upstream CSSOM View WPT
+files from `90640131c41a2e0b5675d3f04a39488919f59930` passed all
+seven patched `getBoxQuads` assertions in a hidden window. These
+browser results are evidence for `f6c21ce0a`.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
