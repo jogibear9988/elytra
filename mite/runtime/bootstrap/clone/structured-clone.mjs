@@ -1,5 +1,6 @@
-/** Bounded, destination-owned structured copies; no serialization or transfer emulation. */
+/** Bounded graph copies and ArrayBuffer detachment within the owner realm. */
 import createCollectionSnapshots from './collections.mjs';
+import createTransfers from './transfers.mjs';
 import createViewSnapshots from './views.mjs';
 
 export default function createStructuredClone(host) {
@@ -11,7 +12,6 @@ export default function createStructuredClone(host) {
   const prototype = Object.getPrototypeOf;
   const define = Object.defineProperty;
   const array = Array.isArray;
-  const iteratorSymbol = Symbol.iterator;
   const regexpPrototype = RegExp.prototype;
   const ArrayCtor = Array;
   const ObjectCtor = Object;
@@ -22,8 +22,9 @@ export default function createStructuredClone(host) {
   const BufferCtor = ArrayBuffer;
   const BytesCtor = Uint8Array;
   const TypeErrorCtor = TypeError;
-  const ErrorCtor = Error;
   const Exception = host.DOMException;
+  const transfers = createTransfers(host.types, Exception);
+  const setHas = Set.prototype.has;
   const uncloneable = new WeakSet();
   const weakAdd = WeakSet.prototype.add;
   const weakHas = WeakSet.prototype.has;
@@ -147,33 +148,12 @@ export default function createStructuredClone(host) {
     if (options != null && typeof options !== 'object' && typeof options !== 'function') {
       invalid('ERR_INVALID_ARG_TYPE', 'options must be an object');
     }
-    const transfer = options == null ? undefined : options.transfer;
-    if (transfer !== undefined) {
-      const iteratorMethod = transfer == null ? undefined : transfer[iteratorSymbol];
-      if (
-        transfer === null ||
-        (typeof transfer !== 'object' && typeof transfer !== 'function') ||
-        typeof iteratorMethod !== 'function'
-      ) {
-        invalid('ERR_INVALID_ARG_TYPE', 'transfer must be an iterable object');
-      }
-      const iterator = apply(iteratorMethod, transfer, []);
-      const next = iterator.next;
-      const first = apply(next, iterator, []);
-      if (first === null || typeof first !== 'object') {
-        invalid('ERR_INVALID_ARG_TYPE', 'Invalid transfer iterator result');
-      }
-      if (!first.done) {
-        const error = new ErrorCtor('structuredClone transfer is not implemented');
-        define(error, 'code', {
-          value: 'ERR_MITE_UNSUPPORTED_API',
-          configurable: true,
-          writable: true,
-          enumerable: true
-        });
-        throw error;
-      }
+    const transfer = options?.transfer;
+    if (transfer === null) {
+      invalid('ERR_INVALID_ARG_TYPE', 'transfer must be an iterable object');
     }
+    const buffers = transfers.prepare(transfer);
+    const pending = [];
     const seen = new MapCtor();
     let nodes = 0;
     let properties = 0;
@@ -241,9 +221,15 @@ export default function createStructuredClone(host) {
           if (binary > 1024 * 1024) {
             fail('Structured clone binary budget exceeded');
           }
-          const bytes = new BytesCtor(source, 0, length);
           result = new BufferCtor(length);
-          apply(bytesSet, new BytesCtor(result), [bytes]);
+          if (buffers && apply(setHas, buffers, [source])) {
+            // Reserve the destination for any view in the graph. The source
+            // remains available to input getters until graph traversal ends.
+            pending[pending.length] = [source, result, length];
+          } else {
+            const bytes = new BytesCtor(source, 0, length);
+            apply(bytesSet, new BytesCtor(result), [bytes]);
+          }
         } catch {
           fail('ArrayBuffer cannot be cloned');
         }
@@ -353,8 +339,16 @@ export default function createStructuredClone(host) {
       return result;
     }
 
-    return visit(value, 0);
+    const result = visit(value, 0);
+    transfers.validate(buffers);
+    for (let i = 0; i < pending.length; i++) {
+      const pair = pending[i];
+      const bytes = new BytesCtor(pair[0], 0, pair[2]);
+      apply(bytesSet, new BytesCtor(pair[1]), [bytes]);
+    }
+    transfers.finish(buffers);
+    return result;
   }
 
-  return { structuredClone, markAsUncloneable, isMarkedUncloneable };
+  return { structuredClone, markAsUncloneable, isMarkedUncloneable, transfers };
 }

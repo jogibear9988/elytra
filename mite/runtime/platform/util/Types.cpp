@@ -9,6 +9,23 @@
 #include <LibJS/Runtime/ValueInlines.h>
 
 namespace Mite {
+namespace {
+    JS::ArrayBuffer* transferable_buffer(JS::Value value)
+    {
+        if (!value.is_object() || !JS::ArrayBuffer::is_engine_class_of(value.as_object())
+            || JS::host_class_of(value.as_object()))
+            return nullptr;
+
+        auto& buffer = static_cast<JS::ArrayBuffer&>(value.as_object());
+        if (buffer.is_shared_array_buffer() || buffer.is_detached() || !buffer.is_fixed_length()
+            || !buffer.detach_key().is_undefined())
+            return nullptr;
+
+        return &buffer;
+    }
+
+}
+
 GC::Ref<JS::Object> create_util_types_host(JS::Realm& realm)
 {
     GC::Root result { JS::Object::create(realm, nullptr) };
@@ -119,6 +136,22 @@ GC::Ref<JS::Object> create_structured_clone_types_host(JS::Realm& realm)
             default:
                 return JS::Value(0);
             }
+        },
+        1, JS::default_attributes);
+    result->define_native_function(
+        realm, "canTransferBuffer"_utf16,
+        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+            return JS::Value(transferable_buffer(vm.argument(0)) != nullptr);
+        },
+        1, JS::default_attributes);
+    result->define_native_function(
+        realm, "detachTransferBuffer"_utf16,
+        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+            auto* buffer = transferable_buffer(vm.argument(0));
+            if (!buffer)
+                return vm.throw_completion<JS::TypeError>("Invalid worker transfer buffer"_utf16);
+            TRY(JS::detach_array_buffer(vm, *buffer));
+            return JS::js_undefined();
         },
         1, JS::default_attributes);
     return *result;

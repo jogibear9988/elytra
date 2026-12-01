@@ -1,5 +1,5 @@
-/** Validate transfers before admission and detach only after the send succeeds. */
-export default function createTransfers(native, isProxy) {
+/** Own per-realm marks and check every ArrayBuffer before detaching any of them. */
+export default function createTransfers(native, CloneError) {
   const marked = new WeakSet();
   const weakAdd = WeakSet.prototype.add.bind(marked);
   const weakHas = WeakSet.prototype.has.bind(marked);
@@ -9,7 +9,7 @@ export default function createTransfers(native, isProxy) {
   const add = Set.prototype.add;
   const each = Set.prototype.forEach;
   const iterator = Symbol.iterator;
-  const CloneError = DOMException;
+  const { isProxy } = native;
 
   function markAsUntransferable(value) {
     if (isProxy(value)) {

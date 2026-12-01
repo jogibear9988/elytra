@@ -25,14 +25,21 @@ offsets/lengths. Buffer becomes Uint8Array. RegExp lastIndex resets to zero.
 Ordinary/custom-class instances copy enumerable own string-keyed properties and
 normalize their prototype to Object.prototype. Array holes are retained. Getters
 run once when their property is copied; thrown exceptions propagate unchanged.
-Inherited/non-enumerable/symbol properties are not copied. Input state is never
-frozen or detached. Intrinsic binary/collection access ignores spoofed instance
-getters, and private native brand checks are independent of mutable util.types.
+Inherited, non-enumerable and symbol properties are skipped. Intrinsic
+binary and collection access ignores spoofed instance getters, and private
+native brand checks are independent of mutable util.types.
 
 Calling without a value throws TypeError/ERR_MISSING_ARGS. Options may be omitted
-or null. Invalid options/transfer iterables throw TypeError/ERR_INVALID_ARG_TYPE.
-An empty transfer iterable is accepted. Any nonempty transfer iterable throws
-ERR_MITE_UNSUPPORTED_API before traversing the input or detaching storage.
+or null. An invalid options argument or non-iterable transfer argument throws
+TypeError/ERR_INVALID_ARG_TYPE.
+
+`options.transfer` accepts an iterable of distinct, attached fixed ArrayBuffers.
+On success the original buffers detach, even if they did not occur in the input.
+Views in the copy retain their offsets and share the new backing buffer. The
+copied bytes reflect writes made by input getters before detachment. An invalid,
+duplicate or marked buffer throws DataCloneError. Clone failure leaves the
+listed buffers attached. The transfer list respects marks set by
+`node:worker_threads.markAsUntransferable()`.
 
 ## Unsupported values and bounds
 
@@ -51,15 +58,15 @@ Map keys and values each consume one property unit. BigInt decimal text is
 charged to the string budget. Limit failures throw DataCloneError. Node's global
 API does not impose these same quotas.
 
-This API copies within one Mite realm. It does not provide cross-process file,
-port, shared-memory or zero-copy transfer. The separate worker and Firefly IPC
-contracts retain their own ownership and limits.
+This API copies bytes within one Mite realm. Port and shared-memory transfers
+are unsupported. The worker and Firefly IPC contracts define their own
+cross-thread and cross-process ownership and limits.
 
 ## Validation
 
 Seven Node/Mite groups cover graph identity, sparse arrays, scalar preservation,
 getter/prototype behavior, collections, binary backing aliases, capability
-refusal and transfer differences. Mite-specific cases verify private brands after
+refusal and successful and rejected ArrayBuffer transfers. Mite-specific cases verify private brands after
 public predicate poisoning and prototype replacement. The optional --stage
 fixture verifies the original xterm package/entry SHA-256, creates its real
 Terminal, writes ANSI text asynchronously, inspects the buffer, resets and

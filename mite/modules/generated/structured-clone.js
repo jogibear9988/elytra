@@ -29,6 +29,71 @@ function createCollectionSnapshots() {
   return { mapEntries, setValues };
 }
 
+// mite/runtime/bootstrap/clone/transfers.mjs
+function createTransfers(native, CloneError) {
+  const marked = /* @__PURE__ */ new WeakSet();
+  const weakAdd = WeakSet.prototype.add.bind(marked);
+  const weakHas = WeakSet.prototype.has.bind(marked);
+  const apply = Reflect.apply;
+  const SetCtor = Set;
+  const has = Set.prototype.has;
+  const add = Set.prototype.add;
+  const each = Set.prototype.forEach;
+  const iterator = Symbol.iterator;
+  const { isProxy } = native;
+  function markAsUntransferable(value) {
+    if (isProxy(value)) {
+      throw new TypeError("Proxy cannot be marked as untransferable");
+    }
+    if (typeof value === "object" && value !== null || typeof value === "function") {
+      weakAdd(value);
+    }
+  }
+  function isMarkedAsUntransferable(value) {
+    return weakHas(value);
+  }
+  function checkBuffer(value) {
+    if (weakHas(value) || !native.canTransferBuffer(value)) {
+      throw new CloneError(
+        "Transfer requires an unmarked, attached fixed ArrayBuffer",
+        "DataCloneError"
+      );
+    }
+  }
+  function prepare(value) {
+    if (value == null) {
+      return void 0;
+    }
+    const method = value[iterator];
+    if (typeof value !== "object" && typeof value !== "function" || typeof method !== "function") {
+      throw Object.assign(new TypeError("transferList must be iterable"), {
+        code: "ERR_INVALID_ARG_TYPE"
+      });
+    }
+    const buffers = new SetCtor();
+    let count = 0;
+    for (const buffer of { [iterator]: () => apply(method, value, []) }) {
+      if (++count > 65536 || apply(has, buffers, [buffer])) {
+        throw new CloneError("Duplicate entry or too many transfer entries", "DataCloneError");
+      }
+      checkBuffer(buffer);
+      apply(add, buffers, [buffer]);
+    }
+    return count ? buffers : void 0;
+  }
+  function validate(buffers) {
+    if (buffers) {
+      apply(each, buffers, [checkBuffer]);
+    }
+  }
+  function finish(buffers) {
+    if (buffers) {
+      apply(each, buffers, [native.detachTransferBuffer]);
+    }
+  }
+  return { prepare, validate, finish, markAsUntransferable, isMarkedAsUntransferable };
+}
+
 // mite/runtime/bootstrap/clone/views.mjs
 function createViewSnapshots(isDataView) {
   const descriptor = Object.getOwnPropertyDescriptor;
@@ -93,7 +158,6 @@ function createStructuredClone(host) {
   const prototype = Object.getPrototypeOf;
   const define = Object.defineProperty;
   const array = Array.isArray;
-  const iteratorSymbol = Symbol.iterator;
   const regexpPrototype = RegExp.prototype;
   const ArrayCtor = Array;
   const ObjectCtor = Object;
@@ -104,8 +168,9 @@ function createStructuredClone(host) {
   const BufferCtor = ArrayBuffer;
   const BytesCtor = Uint8Array;
   const TypeErrorCtor = TypeError;
-  const ErrorCtor = Error;
   const Exception = host.DOMException;
+  const transfers = createTransfers(host.types, Exception);
+  const setHas = Set.prototype.has;
   const uncloneable = /* @__PURE__ */ new WeakSet();
   const weakAdd = WeakSet.prototype.add;
   const weakHas = WeakSet.prototype.has;
@@ -221,29 +286,12 @@ function createStructuredClone(host) {
     if (options != null && typeof options !== "object" && typeof options !== "function") {
       invalid("ERR_INVALID_ARG_TYPE", "options must be an object");
     }
-    const transfer = options == null ? void 0 : options.transfer;
-    if (transfer !== void 0) {
-      const iteratorMethod = transfer == null ? void 0 : transfer[iteratorSymbol];
-      if (transfer === null || typeof transfer !== "object" && typeof transfer !== "function" || typeof iteratorMethod !== "function") {
-        invalid("ERR_INVALID_ARG_TYPE", "transfer must be an iterable object");
-      }
-      const iterator = apply(iteratorMethod, transfer, []);
-      const next = iterator.next;
-      const first = apply(next, iterator, []);
-      if (first === null || typeof first !== "object") {
-        invalid("ERR_INVALID_ARG_TYPE", "Invalid transfer iterator result");
-      }
-      if (!first.done) {
-        const error = new ErrorCtor("structuredClone transfer is not implemented");
-        define(error, "code", {
-          value: "ERR_MITE_UNSUPPORTED_API",
-          configurable: true,
-          writable: true,
-          enumerable: true
-        });
-        throw error;
-      }
+    const transfer = options?.transfer;
+    if (transfer === null) {
+      invalid("ERR_INVALID_ARG_TYPE", "transfer must be an iterable object");
     }
+    const buffers = transfers.prepare(transfer);
+    const pending = [];
     const seen = new MapCtor();
     let nodes = 0;
     let properties = 0;
@@ -292,7 +340,7 @@ function createStructuredClone(host) {
         fail("Structured clone node budget exceeded");
       }
       if (isArrayBuffer(source)) {
-        let result2;
+        let result3;
         try {
           if (resizable && apply(resizable, source, [])) {
             fail("Resizable buffers are not implemented");
@@ -302,13 +350,17 @@ function createStructuredClone(host) {
           if (binary > 1024 * 1024) {
             fail("Structured clone binary budget exceeded");
           }
-          const bytes = new BytesCtor(source, 0, length2);
-          result2 = new BufferCtor(length2);
-          apply(bytesSet, new BytesCtor(result2), [bytes]);
+          result3 = new BufferCtor(length2);
+          if (buffers && apply(setHas, buffers, [source])) {
+            pending[pending.length] = [source, result3, length2];
+          } else {
+            const bytes = new BytesCtor(source, 0, length2);
+            apply(bytesSet, new BytesCtor(result3), [bytes]);
+          }
         } catch {
           fail("ArrayBuffer cannot be cloned");
         }
-        return remember(source, result2);
+        return remember(source, result3);
       }
       if (isTypedArray(source) || isDataView(source)) {
         let view;
@@ -318,11 +370,11 @@ function createStructuredClone(host) {
           fail("Detached view cannot be cloned");
         }
         const [name, backing, offset, length2] = view;
-        const result2 = restoreView(name, visit(backing, depth + 1), offset, length2);
-        if (!result2) {
+        const result3 = restoreView(name, visit(backing, depth + 1), offset, length2);
+        if (!result3) {
           fail("Typed array kind is unsupported");
         }
-        return remember(source, result2);
+        return remember(source, result3);
       }
       const date = brand(dateTime, source);
       if (date) {
@@ -340,21 +392,21 @@ function createStructuredClone(host) {
       }
       const collection = collectionKind(source);
       if (collection === 1) {
-        const result2 = remember(source, new MapCtor());
+        const result3 = remember(source, new MapCtor());
         const entries = mapEntries(source, property);
         for (let i = 0; i < entries.length; i++) {
           const entry = entries[i];
-          apply(mapSet, result2, [visit(entry[0], depth + 1), visit(entry[1], depth + 1)]);
+          apply(mapSet, result3, [visit(entry[0], depth + 1), visit(entry[1], depth + 1)]);
         }
-        return result2;
+        return result3;
       }
       if (collection === 2) {
-        const result2 = remember(source, new SetCtor());
+        const result3 = remember(source, new SetCtor());
         const values = setValues(source, property);
         for (let i = 0; i < values.length; i++) {
-          apply(setAdd, result2, [visit(values[i], depth + 1)]);
+          apply(setAdd, result3, [visit(values[i], depth + 1)]);
         }
-        return result2;
+        return result3;
       }
       const isArray = array(source);
       if (!isArray && !isOrdinaryObject(source)) {
@@ -391,7 +443,7 @@ function createStructuredClone(host) {
       if (length > 65536) {
         fail("Structured clone array budget exceeded");
       }
-      const result = remember(source, isArray ? new ArrayCtor(length) : new ObjectCtor());
+      const result2 = remember(source, isArray ? new ArrayCtor(length) : new ObjectCtor());
       const names = keys(source);
       if (properties + names.length > 131072) {
         fail("Structured clone property budget exceeded");
@@ -404,18 +456,26 @@ function createStructuredClone(host) {
         }
         property();
         string(name);
-        define(result, name, {
+        define(result2, name, {
           value: visit(source[name], depth + 1),
           enumerable: true,
           writable: true,
           configurable: true
         });
       }
-      return result;
+      return result2;
     }
-    return visit(value, 0);
+    const result = visit(value, 0);
+    transfers.validate(buffers);
+    for (let i = 0; i < pending.length; i++) {
+      const pair = pending[i];
+      const bytes = new BytesCtor(pair[0], 0, pair[2]);
+      apply(bytesSet, new BytesCtor(pair[1]), [bytes]);
+    }
+    transfers.finish(buffers);
+    return result;
   }
-  return { structuredClone, markAsUncloneable, isMarkedUncloneable };
+  return { structuredClone, markAsUncloneable, isMarkedUncloneable, transfers };
 }
 return createStructuredClone;
 })()

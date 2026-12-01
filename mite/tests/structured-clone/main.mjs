@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { types } from 'node:util';
+import { markAsUntransferable } from 'node:worker_threads';
 const mite = !!process.versions.mite;
 const clone = globalThis.structuredClone;
 assert.equal(typeof clone, 'function');
@@ -291,37 +292,93 @@ if (mite) {
 console.log('PASS uncloneable capabilities refused and Proxy hooks remain uncalled');
 
 const transferable = new ArrayBuffer(8);
-new Uint8Array(transferable)[0] = 37;
-if (mite) {
-  const unchanged = { value: transferable };
+const transferredView = new Uint8Array(transferable, 2, 3);
+const transferredData = new DataView(transferable, 1, 5);
+transferredView[0] = 37;
+const unused = new ArrayBuffer(3);
+const ordinary = new Uint8Array([9]);
+let transferGetterCalls = 0;
+const moved = clone(
+  {
+    backing: transferable,
+    view: transferredView,
+    alias: transferredView,
+    data: transferredData,
+    ordinary,
 
-  assert.throws(
-    () => clone(unchanged, { transfer: [transferable] }),
-    (error) => error.code === 'ERR_MITE_UNSUPPORTED_API'
-  );
+    get writeBeforeDetachment() {
+      transferGetterCalls++;
+      assert.equal(transferable.byteLength, 8);
+      transferredView[0] = 42;
+      ordinary[0] = 8;
+      return true;
+    }
+  },
+  { transfer: new Set([transferable, unused]) }
+);
+assert.equal(transferGetterCalls, 1);
+assert.equal(transferable.byteLength, 0);
+assert.equal(transferredView.byteLength, 0);
 
-  let inputReads = 0;
+assert.throws(() => transferredData.getUint8(0), TypeError);
 
-  assert.throws(
-    () =>
-      clone(
-        {
-          get value() {
-            inputReads++;
-            return transferable;
-          }
-        },
-        { transfer: [transferable] }
-      ),
-    (error) => error.code === 'ERR_MITE_UNSUPPORTED_API'
-  );
+assert.equal(unused.byteLength, 0);
+assert.equal(moved.backing.byteLength, 8);
+assert.equal(moved.view.buffer, moved.backing);
+assert.equal(moved.view, moved.alias);
+assert.equal(moved.data.buffer, moved.backing);
+assert.equal(moved.view.byteOffset, 2);
+assert.equal(moved.view.length, 3);
+assert.equal(moved.view[0], 42);
+assert.equal(moved.data.getUint8(1), 42);
+assert.equal(moved.ordinary[0], 9);
+assert.equal(ordinary[0], 8);
 
-  assert.equal(inputReads, 0);
-  assert.equal(transferable.byteLength, 8);
-  assert.equal(new Uint8Array(transferable)[0], 37);
-} else {
-  const moved = clone({ value: transferable }, { transfer: [transferable] });
-  assert.equal(transferable.byteLength, 0);
-  assert.equal(new Uint8Array(moved.value)[0], 37);
+const first = new ArrayBuffer(8);
+const marked = new ArrayBuffer(8);
+markAsUntransferable(marked);
+assert.equal(clone(marked).byteLength, 8);
+let inputReads = 0;
+const neverRead = {
+  get input() {
+    inputReads++;
+    return first;
+  }
+};
+for (const transfer of [
+  [first, first],
+  [first, marked],
+  [first, {}],
+  [first, transferable]
+]) {
+  assert.throws(() => clone(neverRead, { transfer }), { name: 'DataCloneError' });
 }
-console.log('PASS transfer behavior explicit and unsupported Mite transfer leaves bytes attached');
+assert.equal(inputReads, 0);
+
+assert.throws(
+  () =>
+    clone(
+      {
+        first,
+
+        get fail() {
+          throw thrown;
+        }
+      },
+      { transfer: [first] }
+    ),
+  (error) => error === thrown
+);
+
+assert.equal(first.byteLength, 8);
+assert.equal(marked.byteLength, 8);
+if (mite) {
+  const oversized = new ArrayBuffer(1024 * 1024 + 1);
+
+  assert.throws(() => clone(oversized, { transfer: [oversized] }), {
+    name: 'DataCloneError'
+  });
+
+  assert.equal(oversized.byteLength, 1024 * 1024 + 1);
+}
+console.log('PASS ArrayBuffer transfer, alias recovery, atomic failure and shared worker marking');

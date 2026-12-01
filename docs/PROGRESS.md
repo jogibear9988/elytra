@@ -21316,3 +21316,19 @@ entries, iterable lists, marking and serialization failure. The native
 runtimes also checked queue refusal without detachment. All 172 standalone
 Release tests and 28,424 documentation links and resources passed.
 Hosted platform acceptance remains open.
+
+## Enable fixed ArrayBuffer transfers in standalone structuredClone
+
+The global clone function and Worker messages use the same per-realm
+transfer admission and untransferable marks. A successful structured
+clone detaches the listed buffers after copying their bytes and preserves
+view offsets and backing aliases. Writes from getters during traversal
+are included for transferred buffers. Invalid lists, quota failures and
+getter exceptions leave the original buffers attached. Data is still
+copied, and port and shared-memory transfers remain unsupported.
+
+The Node 24.15, native macOS ARM64 Mite and Firefly-as-Node differential
+checks for structuredClone and Worker messages passed. The pinned real
+xterm terminal parser and reset fixture passed on Node and Mite. All 172
+standalone Release tests and 28,425 documentation links and resources
+passed. Hosted platform acceptance remains open.

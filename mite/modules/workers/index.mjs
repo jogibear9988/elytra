@@ -1,13 +1,12 @@
 /** Native threads own independent LibJS VMs; this facade owns realm-local events and snapshots. */
 import createClone from './clone.mjs';
 import createMessagePorts from './message-port.mjs';
-import createTransfers from './transfer.mjs';
 
 export default function createWorkers(host) {
   const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
-  const transfers = createTransfers(native, types.isProxy);
+  const { transfers } = clonePolicy;
   const clone = createClone(types, clonePolicy.isMarkedUncloneable);
   const startupFrame = native.isMainThread ? undefined : native.takeStartupData();
   const [initialWorkerData, inheritedEnvironment] =

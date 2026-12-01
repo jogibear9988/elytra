@@ -108,7 +108,7 @@ the buffers attached.
 remain cloneable and fail with `DataCloneError` when listed for transfer.
 Invalid entries, shared buffers, resizable buffers and transfer of the
 port objects themselves are unsupported. The global `structuredClone()`
-still does not accept a nonempty transfer list.
+also accepts fixed ArrayBuffer transfers and uses the same marks.
 
 ## Local message channels
 

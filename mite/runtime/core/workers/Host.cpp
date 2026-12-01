@@ -7,7 +7,6 @@
 #include "core/Runtime.h"
 #include "platform/process/ProcessHost.h"
 #include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/TypedArray.h>
 #include <LibJS/Runtime/ValueInlines.h>
@@ -137,20 +136,6 @@ namespace {
         if (bytes.length() > limit || bytes.contains('\0'))
             return vm.throw_completion<JS::TypeError>("Invalid worker string"_utf16);
         return std::string(bytes.characters(), bytes.length());
-    }
-
-    JS::ArrayBuffer* transferable_buffer(JS::Value value)
-    {
-        if (!value.is_object() || !JS::ArrayBuffer::is_engine_class_of(value.as_object())
-            || JS::host_class_of(value.as_object()))
-            return nullptr;
-
-        auto& buffer = static_cast<JS::ArrayBuffer&>(value.as_object());
-        if (buffer.is_shared_array_buffer() || buffer.is_detached() || !buffer.is_fixed_length()
-            || !buffer.detach_key().is_undefined())
-            return nullptr;
-
-        return &buffer;
     }
 
     JS::ThrowCompletionOr<Bytes> payload(JS::VM& vm, JS::Realm& realm, JS::Value value)
@@ -525,22 +510,6 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
         text(vm, service->child ? service->child->channel->name : std::string {}),
         JS::default_attributes);
     host->define_direct_property("queueFull"_utf16, JS::Value(UV_ENOBUFS), JS::default_attributes);
-    host->define_native_function(
-        realm, "canTransferBuffer"_utf16,
-        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-            return JS::Value(transferable_buffer(vm.argument(0)) != nullptr);
-        },
-        1, JS::default_attributes);
-    host->define_native_function(
-        realm, "detachTransferBuffer"_utf16,
-        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-            auto* buffer = transferable_buffer(vm.argument(0));
-            if (!buffer)
-                return vm.throw_completion<JS::TypeError>("Invalid worker transfer buffer"_utf16);
-            TRY(JS::detach_array_buffer(vm, *buffer));
-            return JS::js_undefined();
-        },
-        1, JS::default_attributes);
     host->define_native_function(realm, "create"_utf16,
         GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
             [](auto& captured, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
