@@ -24,8 +24,11 @@ permissions, partition isolation and 90 imported OPFS worker tests.
 The matching Linux and Windows development jobs passed for
 `8ee287da`. The signed local macOS previews at this pin pass the
 Designer edit and window-control workflow and the Code-OSS folder
-switch, extension activation, save and terminal workflow. Hosted
-renderer and release jobs and archive relocation checks remain pending.
+switch, extension activation, save and terminal workflow. Both local previews
+also passed signature and LibJS revision checks after ZIP extraction to a
+separate directory. The latest Windows package component workflow passed its
+relocated Launcher and PE fixtures. Hosted renderer and full release jobs
+remain pending. [Windows package component run](https://github.com/jogibear9988/elytra/actions/runs/46612950403)
 
 ## Current four-product pipeline
 

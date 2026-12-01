@@ -20130,6 +20130,26 @@ fields. Firefly retains the current specification's `TypeError`.
 The Windows descendant preflight uses the corresponding native lock
 scanner. Its full renderer and desktop coverage remains pending.
 
+## Verify preview relocation and preflight the next upstream revision
+
+The two local macOS previews at Ladybird `d9e818f874` survived ZIP
+creation and extraction to a new directory. Strict bundle signature
+checks and embedded LibJS revision checks passed for both extracted
+apps. The app-only ZIPs measured 125,289,477 bytes for Designer and
+378,621,652 bytes for Code-OSS. Hosted release archives also include
+the build metadata, notices and checksum inventory.
+
+At `e3eace57`, the Windows package component run `46612950403`
+passed its relocated Win32 Launcher and PE fixture. The full Windows
+renderer and desktop release gates are still open.
+
+Both Elytra patches apply cleanly to the next upstream candidate
+`d7d9e292628b55f97cafeb232b1e2cc438347781`. Its Hub settings-portal
+font notification changes the embedded Hub source fingerprint.
+The pin remains at `d9e818f874` while the package and platform
+checks finish. The next candidate still has upstream's service-worker
+creation FIXME.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
