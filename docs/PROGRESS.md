@@ -20290,6 +20290,20 @@ and routes the new HTML element implementation upstream. These checks
 used Git blobs and temporary generated files. The next pin still needs
 its adapter fingerprints integrated and a native build.
 
+## Validate the GeometryUtils patch and native CLI workflows
+
+The full macOS ARM64 `d0555f431` renderer passed both of the
+GeometryUtils patch's imported CSSOM View pages in a hidden
+window. The seven assertions cover block and flex border and
+margin boxes and SVG text bounds.
+
+For candidate commit `a47f1313`, hosted native Mite development
+passed on Linux (run `46615177200`) and Windows x64 (run
+`46615176621`). The Windows gate built Mite and the native test
+hosts, ran the enabled suites and verified the extracted standalone
+Mite ZIP before uploading it. This is separate from the pending
+Windows desktop renderer and AppContainer confinement checks.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
