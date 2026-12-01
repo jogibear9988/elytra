@@ -21176,3 +21176,21 @@ Release tests and 28,413 documentation link/resource checks passed. No
 visible desktop test was run for this change. MessageChannel, port transfer,
 Web-style port events, hosted platform tests and the packaged Workbench
 validation remain open.
+
+## Pass Worker startup data through the native byte boundary
+
+Mite snapshots `Worker` startup data using the existing bounded message
+codec before native thread creation. The native startup frame is consumed
+once by the child before its entry script runs. No heap object or GC handle
+crosses the thread boundary. An omitted value is `undefined` in the child
+and `workerData` remains `null` in the main thread. Nonempty transfer lists
+remain unsupported.
+
+The Node 24.15, native macOS ARM64 Mite and Firefly-as-Node comparisons
+passed for cyclic startup data, shared references, a typed-array offset,
+the inherited options getter, parent mutation after construction and
+synchronous rejection of two uncloneable graphs. The CommonJS worker
+confirmed the default value. All 172 standalone Release tests, pinned
+runtime artifacts and 28,414 documentation link/resource checks passed.
+No visible windows or additional packaged artifacts were needed.
+Hosted platform validation and worker transfer semantics remain open.

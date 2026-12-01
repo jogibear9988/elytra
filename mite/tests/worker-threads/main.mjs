@@ -49,9 +49,33 @@ function result(worker) {
 try {
   globalThis.parentSecret = true;
   delete process.env.MITE_WORKER_OWNED_ENV;
-  const worker = new Worker(new URL('./child.mjs', import.meta.url), {
-    name: 'Owned clone worker'
+  const child = new URL('./child.mjs', import.meta.url);
+  const starting = { name: 'initial', bytes: new Uint8Array([5, 6, 7]).subarray(1) };
+  starting.alias = starting.bytes;
+  starting.self = starting;
+  let optionsReads = 0;
+  const options = Object.create({
+    get workerData() {
+      optionsReads++;
+      return starting;
+    }
   });
+  options.name = 'Owned clone worker';
+  options.transferList = [];
+  const worker = new Worker(child, options);
+  assert.equal(optionsReads, 1);
+  starting.name = 'changed after construction';
+  starting.bytes[0] = 255;
+
+  const uncloneable = {};
+  markAsUncloneable(uncloneable);
+
+  assert.throws(() => new Worker(child, { workerData: { uncloneable } }), {
+    name: 'DataCloneError'
+  });
+
+  assert.throws(() => new Worker(child, { workerData: () => {} }), { name: 'DataCloneError' });
+
   const finished = result(worker);
   const backing = new ArrayBuffer(8);
   const bytes = new Uint8Array(backing, 2, 3);
@@ -87,6 +111,12 @@ try {
   assert.equal(reply.threadId, expectedThread);
   assert.equal(reply.portBrand, true);
   assert.equal(reply.portCloneError, 'DataCloneError');
+  assert.equal(reply.startup.name, 'initial');
+  assert.equal(reply.startup.self, reply.startup);
+  assert.equal(reply.startup.bytes, reply.startup.alias);
+  assert.equal(reply.startup.bytes.byteOffset, 1);
+  assert.deepEqual(Array.from(reply.startup.bytes), [6, 7]);
+
   assert.equal(reply.absent, true);
   assert.equal(reply.chdirCode, 'ERR_WORKER_UNSUPPORTED_OPERATION');
   assert.equal(reply.value.text, 'native-heap');
@@ -154,6 +184,7 @@ try {
   assert.equal(one.code, 0);
   assert.equal(one.messages[0].pid, process.pid);
   assert.equal(one.messages[0].done, true);
+  assert.equal(one.messages[0].workerData, undefined);
   console.log('PASS CommonJS parentPort one-shot message precedes exit');
 
   const loop = new Worker(new URL('./child.mjs', import.meta.url));

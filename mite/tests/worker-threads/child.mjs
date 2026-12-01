@@ -4,7 +4,8 @@ import {
   parentPort,
   threadId,
   isMainThread,
-  markAsUncloneable
+  markAsUncloneable,
+  workerData
 } from 'node:worker_threads';
 import process from 'node:process';
 if (isMainThread || !parentPort || threadId <= 0) {
@@ -71,6 +72,7 @@ parentPort.on('message', (message) => {
       chdirCode,
       portBrand: globalThis.MessagePort === MessagePort && parentPort instanceof MessagePort,
       portCloneError,
+      startup: workerData,
       value: message.value
     });
     parentPort.close();

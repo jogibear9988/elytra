@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Mite {
@@ -63,6 +64,8 @@ namespace {
         bool stopping {}, closed {}, port_closed {}, finished {};
         uint32_t thread_id {};
         std::string name;
+        // Set before thread creation and consumed once by the child's bootstrap.
+        Bytes startup_data;
 
         void interrupt()
         {
@@ -488,6 +491,9 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                     return vm.throw_completion<JS::TypeError>("Invalid worker admission"_utf16);
                 if (service.stopping)
                     return vm.throw_completion<JS::Error>("Worker host is closed"_utf16);
+                Bytes startup_data;
+                if (!vm.argument(3).is_undefined())
+                    startup_data = TRY(payload(vm, service.realm, vm.argument(3)));
                 if (active_workers.fetch_add(1) >= worker_limit) {
                     --active_workers;
                     return vm.throw_completion<JS::RangeError>("Native worker limit reached"_utf16);
@@ -502,6 +508,7 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                 }
 
                 channel->name = std::move(name);
+                channel->startup_data = std::move(startup_data);
                 OwnerSession session;
                 session.worker = true;
                 session.entry_path = std::filesystem::path(
@@ -574,7 +581,18 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                 worker->started = true;
                 return JS::Value(worker->id);
             }),
-        3, JS::default_attributes);
+        4, JS::default_attributes);
+    host->define_native_function(realm, "takeStartupData"_utf16,
+        GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                if (!service->child)
+                    return JS::js_undefined();
+                auto bytes = std::exchange(service->child->channel->startup_data, {});
+                if (bytes.empty())
+                    return JS::js_undefined();
+                return TRY(materialize(service->realm, bytes)).ptr();
+            }),
+        0, JS::default_attributes);
     host->define_native_function(realm, "post"_utf16,
         GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

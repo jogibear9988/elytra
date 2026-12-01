@@ -8,14 +8,16 @@ Linux/Windows acceptance remains open.
 There is no Node/V8 runtime or subprocess standing in for a thread.
 
 ```js
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 if (isMainThread) {
-  const worker = new Worker(new URL(import.meta.url), { name: 'Example' });
+  const worker = new Worker(new URL(import.meta.url), {
+    name: 'Example',
+    workerData: { text: 'hello' }
+  });
   worker.once('message', (reply) => console.log(reply));
-  worker.postMessage({ text: 'hello' });
 } else {
-  parentPort.once('message', (value) => parentPort.postMessage(value));
+  parentPort.postMessage(workerData);
 }
 ```
 
@@ -23,9 +25,10 @@ if (isMainThread) {
 
 `new Worker(filename[, options])` accepts an absolute path, an explicitly relative
 `./` or `../` path, or a file URL. CJS and ESM entries use the same actual module
-loader as the CLI. `name` and an empty `execArgv` are the supported options; other
-options, including eval/workerData/custom environment/stdio/resource limits and
-transfer lists, explicitly reject. Each VM thread receives an 8 MiB native stack.
+loader as the CLI. Options include `name`, `workerData`, an empty `execArgv`
+and an empty `transferList`. Eval, custom environments, custom stdio,
+resource limits and nonempty transfer lists explicitly reject. Each VM
+thread receives an 8 MiB native stack.
 At most 32 workers, including workers awaiting join, may exist process-wide.
 
 The EventEmitter interface supports `online`, `message`, `error` and `exit` events.
@@ -44,7 +47,11 @@ borrowed process descriptors; custom worker stream routing is unsupported.
 
 `isMainThread`, `threadId`, `threadName`, `parentPort` and `workerData` describe the
 actual VM role. `isInternalThread` is false because these are user-created workers.
-No workerData option is supported yet. A worker's threadId becomes -1 after exit.
+A worker's `threadId` becomes -1 after exit. `workerData` is `null` in the
+main thread and `undefined` in a worker created without startup data.
+Supplied startup data is snapshotted during construction using the message
+types and limits below. The worker decodes its own copy before running the
+entry point. Invalid snapshots throw synchronously in the constructor.
 
 ## Messages and limits
 

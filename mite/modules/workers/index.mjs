@@ -215,6 +215,9 @@ export default function createWorkers(host) {
       }
       let name = '';
       for (const key of Object.keys(options)) {
+        if (key === 'workerData' || key === 'transferList') {
+          continue;
+        }
         const value = options[key];
         if (key === 'name') {
           if (typeof value !== 'string') {
@@ -236,6 +239,9 @@ export default function createWorkers(host) {
           { code: 'ERR_WORKER_PATH' }
         );
       }
+      transfer(options.transferList);
+      const data = options.workerData;
+      const startup = data === undefined ? undefined : clone.encode(data);
       const state = {
         id: 0,
         exited: false,
@@ -245,7 +251,8 @@ export default function createWorkers(host) {
         name
       };
       workers.set(this, state);
-      state.id = native.create(path.resolve(filename), name, (kind, value) => {
+
+      const handleEvent = (kind, value) => {
         if (state.exited) {
           return;
         }
@@ -273,7 +280,9 @@ export default function createWorkers(host) {
           }
           this.emit('exit', value);
         }
-      });
+      };
+
+      state.id = native.create(path.resolve(filename), name, handleEvent, startup);
     }
 
     postMessage(value, transferList) {
@@ -337,6 +346,11 @@ export default function createWorkers(host) {
     });
   }
   const parentPort = native.isMainThread ? null : new MessagePort(secret);
+  let workerData = null;
+  if (!native.isMainThread) {
+    const startup = native.takeStartupData();
+    workerData = startup === undefined ? undefined : clone.decode(startup);
+  }
   return {
     Worker,
     MessagePort,
@@ -344,7 +358,7 @@ export default function createWorkers(host) {
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,
-    workerData: native.isMainThread ? null : undefined,
+    workerData,
     threadId: native.threadId,
     threadName: native.isMainThread ? 'main' : native.name
   };
