@@ -21194,3 +21194,19 @@ confirmed the default value. All 172 standalone Release tests, pinned
 runtime artifacts and 28,414 documentation link/resource checks passed.
 No visible windows or additional packaged artifacts were needed.
 Hosted platform validation and worker transfer semantics remain open.
+
+## Carry Worker environment data in the native startup snapshot
+
+Mite implements `getEnvironmentData()` and `setEnvironmentData()` with a
+realm-local map. The existing bounded native startup frame now carries one
+graph containing workerData and the environment entries. This preserves
+identity between an environment key or value and a reference in workerData.
+The worker owns its copy and can pass its updated data to another worker.
+The operating-system environment uses its existing independent path.
+
+Node 24.15, native macOS ARM64 Mite and Firefly-as-Node passed controls for
+object keys, shared identity, deletion, parent changes after construction,
+uncloneable keys and nested worker inheritance. All 172 standalone Release
+tests and the generated runtime checks passed. The documentation site
+verified 28,416 links, fragments and resources. Hosted platform acceptance
+remains open.

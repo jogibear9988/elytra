@@ -226,9 +226,22 @@ function createWorkers(host) {
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
   const clone = createClone(types, clonePolicy.isMarkedUncloneable);
+  const startupFrame = native.isMainThread ? void 0 : native.takeStartupData();
+  const [initialWorkerData, inheritedEnvironment] = startupFrame === void 0 ? [] : clone.decode(startupFrame);
+  const environmentData = new Map(inheritedEnvironment);
   const workers = /* @__PURE__ */ new WeakMap();
   const ports = /* @__PURE__ */ new WeakMap();
   const secret = {};
+  function getEnvironmentData(key) {
+    return environmentData.get(key);
+  }
+  function setEnvironmentData(key, value) {
+    if (value === void 0) {
+      environmentData.delete(key);
+    } else {
+      environmentData.set(key, value);
+    }
+  }
   function unsupported(name) {
     throw Object.assign(new Error(`${name} is not implemented`), {
       code: "ERR_MITE_UNSUPPORTED_API"
@@ -433,7 +446,7 @@ function createWorkers(host) {
       }
       transfer(options.transferList);
       const data = options.workerData;
-      const startup = data === void 0 ? void 0 : clone.encode(data);
+      const startup = data === void 0 && environmentData.size === 0 ? void 0 : clone.encode([data, [...environmentData]]);
       const state = {
         id: 0,
         exited: false,
@@ -528,11 +541,6 @@ function createWorkers(host) {
     });
   }
   const parentPort = native.isMainThread ? null : new MessagePort(secret);
-  let workerData = null;
-  if (!native.isMainThread) {
-    const startup = native.takeStartupData();
-    workerData = startup === void 0 ? void 0 : clone.decode(startup);
-  }
   return {
     Worker,
     MessagePort,
@@ -540,7 +548,9 @@ function createWorkers(host) {
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,
-    workerData,
+    workerData: native.isMainThread ? null : initialWorkerData,
+    getEnvironmentData,
+    setEnvironmentData,
     threadId: native.threadId,
     threadName: native.isMainThread ? "main" : native.name
   };

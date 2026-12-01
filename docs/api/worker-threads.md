@@ -53,6 +53,18 @@ Supplied startup data is snapshotted during construction using the message
 types and limits below. The worker decodes its own copy before running the
 entry point. Invalid snapshots throw synchronously in the constructor.
 
+## Worker environment data
+
+Use `setEnvironmentData(key, value)` to store data in the current thread and
+`getEnvironmentData(key)` to retrieve it. Passing `undefined` as the value
+deletes the entry. This store is separate from the operating-system
+environment exposed through `process.env`.
+
+New workers receive a copy of the entries present at construction. The
+snapshot uses the same types and limits as `workerData`, including preserving
+shared references between environment entries and startup data. Changes in a
+child stay local to it and are visible to workers that child creates later.
+
 ## Messages and limits
 
 Messages are independent snapshots of plain objects, arrays, strings, numbers,

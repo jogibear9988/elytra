@@ -20,6 +20,12 @@ CASES = {
             "PASS worker uncaught error and nonzero exit preserve parent lifetime",
         ],
     ),
+    "environment.mjs": (
+        15,
+        [
+            "PASS Worker environment snapshots, cross-field identity, deletion and nested inheritance"
+        ],
+    ),
     "terminate-unref.mjs": (
         10,
         ["PASS terminate re-references an unref worker until joined exit settles"],
