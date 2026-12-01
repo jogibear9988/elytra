@@ -21056,3 +21056,10 @@ The local port-composition, Python format/lint, 17 package-related tests and
 pristine Ladybird pin checks passed. The Linux workflow includes a native
 load, symbol visibility and relocation fixture. Hosted renderer compilation
 and package acceptance on the refreshed pin remain open.
+
+## Match the maintained CMake formatting gate
+
+The first hosted source-style pass flagged the new Linux codec CMake file's
+formatting. The pinned project formatter rewrote comments and wrapped commands,
+with no functional change. The local style gate passed for all changed source
+and workflow files. Hosted release checks still require the revised commit.
