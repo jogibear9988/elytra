@@ -18,7 +18,6 @@ import { planPolicyWatcher, applyPolicyWatcher } from './policy-watcher.mjs';
 import { planNodePty, applyNodePty } from './node-pty.mjs';
 import { planNativeKeymap, applyNativeKeymap } from './native-keymap.mjs';
 import { planSQLite, applySQLite } from './sqlite.mjs';
-import { planDeviceId, applyDeviceId } from './deviceid.mjs';
 import { planUndici, applyUndici } from './undici.mjs';
 import { planFsCopyfile, applyFsCopyfile } from './fs-copyfile.mjs';
 import { verifyPackageAdditions } from './package-adaptations.mjs';
@@ -37,7 +36,6 @@ const { values } = parseArgs({
     'mite-pty': { type: 'boolean', default: false },
     'mite-native-keymap': { type: 'boolean', default: false },
     'mite-sqlite': { type: 'boolean', default: false },
-    'mite-deviceid': { type: 'boolean', default: false },
     'mite-undici': { type: 'boolean', default: false },
     'mite-fs-copyfile': { type: 'boolean', default: false }
   }
@@ -205,7 +203,6 @@ const packageSelectors = [
   ['mite-pty', planNodePty, applyNodePty],
   ['mite-native-keymap', planNativeKeymap, applyNativeKeymap],
   ['mite-sqlite', planSQLite, applySQLite],
-  ['mite-deviceid', planDeviceId, applyDeviceId],
   ['mite-undici', planUndici, applyUndici],
   ['mite-fs-copyfile', planFsCopyfile, applyFsCopyfile]
 ];

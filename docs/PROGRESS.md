@@ -21530,3 +21530,21 @@ unchanged in Node and Mite, with isolated cross-process persistence
 and BOM cleanup. Source composition and 28,512 site links and resources
 passed. The shared Firefly build is still running. Its package adapter
 retirement and native Linux/Windows acceptance remain open.
+
+## Package Code-OSS with its original device ID implementation
+
+The macOS Firefly Release build completed with the shared LibJS module
+graph adapter. Its no-window native host passed the synchronous ESM
+differential fixtures and ran the unmodified deviceid and UUID 14
+packages, including persistent storage, UTF-8 BOM cleanup and an
+ENOTDIR write failure. The Cargo dependency audit confirmed that the
+shared library build used the owned module-graph source.
+
+Fresh Code-OSS stages now keep both original deviceid source files.
+The UUID transform and its compiler flag were removed. Node and
+standalone Mite passed the same original-file fixture. The sample,
+dependency and additive-refresh tests passed, including refusal of
+edited or unowned output, and 28,513 documentation links and resources
+passed. Existing stages with the old adaptation record require a
+fresh stage. A full desktop rebuild with the retired adapter and
+native Windows registry validation remain open.

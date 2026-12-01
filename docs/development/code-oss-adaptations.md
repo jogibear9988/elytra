@@ -1,7 +1,7 @@
 # Code-OSS adaptation and removal tracker
 
 This is the inventory of the current pinned Code-OSS development overlay and its
-seven optional package adapters. Temporary application changes are permitted while
+six optional package adapters. Temporary application changes are permitted while
 the genuine Mite/Firefly capability is developed, provided the reason, replacement
 and removal check remain recorded here. An adapted application reaching a later
 startup phase does not establish compatibility with unchanged Code-OSS.
@@ -73,7 +73,7 @@ requires a new audit, not a generic “ignore unknown switches” rule.
 
 ## Package source adapters
 
-All seven are opt-in compiler flags. They retain ordinary Node/Electron package paths
+All six are opt-in compiler flags. They retain ordinary Node/Electron package paths
 and require the exact package/input hashes before selecting genuine Mite services.
 These are application dependency ports, not a Node/NAPI compatibility layer. Their
 existence still means this is an adapted application.
@@ -83,7 +83,7 @@ existence still means this is an adapted application.
 | CA-19 — Port | `@vscode/policy-watcher` 1.7.0; `tooling/code_oss/policy-watcher.mjs`; `--mite-policy-watcher` | Select `mite:policy-watcher` instead of the Node addon loader. It reads actual managed preferences and owns notifications; no fabricated empty policy snapshot. Replace with an upstream alternate-runtime loader or genuine compatible addon boundary. Restore the loader and run unchanged NativePolicyService/NativeManagedSettingsService, including actual reads, updates, removals and disposal. |
 | CA-20 — Port | `native-keymap` 3.3.9; `native-keymap.mjs`; `--mite-native-keymap` | Select genuine Carbon keyboard layout/key mapping and change observation. Replace the addon dependency with upstream capability-based loading or a real compatible native boundary. Restore the package loader and validate actual layout/map/change events, platform failures and teardown. |
 | CA-21 — Port | `@vscode/sqlite3` 5.1.12-vscode; `sqlite.mjs`; `--mite-sqlite` | Select `mite:sqlite`, backed by actual SQLite persistence, rather than NAPI. Replace through upstream alternate-runtime loading or a genuine compatible addon boundary. Restore the loader; run unchanged storage consumers against real database creation, transactions, readback and close/error paths. |
-| CA-22 — Port | `@vscode/deviceid` 0.1.5; `deviceid.mjs`; `--mite-deviceid` | `devdeviceid.js` uses real asynchronous uuid ESM import at the existing asynchronous generation point. The original `storage.js` now uses the unchanged fs-extra/graceful-fs path through Mite's native constants. Restore synchronous ESM loading or upstream an async/runtime-neutral import. Verify persistence across processes and actual storage errors. Native Windows registry loading remains open. |
+| CA-22 — Removed on the original file-backed path | `@vscode/deviceid` 0.1.5 | Native synchronous ESM loading handles the original UUID 14 require. The original storage.js uses fs-extra and graceful-fs through Mite's native constants. macOS acceptance covers cross-process persistence, BOM cleanup and filesystem errors. Windows registry addon support remains open. |
 | CA-23 — Port | `undici` 7.29.1, `undici.mjs`, `--mite-undici` | `lib/core/util.js` leaves unavailable Node version metadata undefined. The pinned `lib/util/runtime-features.js` resolves Mite's worker clone marker, and the original `lib/web/webidl/index.js` accepts Mite's genuine Worker parent port. Restore the remaining metadata adaptation when upstream version detection accepts alternate runtimes. |
 | CA-24 — Port | `@vscode/fs-copyfile` 2.0.0; `fs-copyfile.mjs`; `--mite-fs-copyfile` | `native.js` selects real libuv file-copy/clone operations and native macOS volume clone capability; `cp.js` selects the actual bounded filesystem copier. No whole-directory native clone claim. Replace with upstream alternate-runtime loading or an actually compatible addon contract. Restore both files and verify file clone force/failure, directory copy, symlinks, errors and actual volume/platform capability. Other native platforms remain explicit until verified. |
 | CA-30 — Port | `node-pty` 1.2.0-beta.18; `node-pty.mjs`; `--mite-pty` | Select real `mite:pty` only under Mite at the exact package entry; preserve original Node/Electron bytes, types and MIT license. The original addon/Node `tty.ReadStream`/fd-stream path is unavailable in Mite, so a genuine alternate backend is required. Restore the entry when an upstream alternate-runtime backend or a genuine compatible native-addon/TTY stream boundary exists. Verify unchanged spawn/ctty/session, byte flow, resize/signals, exit/reaping and actual Code-OSS terminal use. Native standalone/Firefly controls pass locally on macOS; after CA-31 a controlled diagnostic-flagged Code-OSS terminal workflow passes. Shared-credit reliability remains open. |
@@ -145,7 +145,8 @@ Build/diagnostic items may instead be retained explicitly after review.
 - [ ] CA-20: remove native-keymap package loader modification.
 - [ ] CA-21: remove sqlite package loader modification.
 - [x] CA-22-storage: restore the original storage module and verify its fs-extra dependency, persistence across separate processes and BOM cleanup locally.
-- [ ] CA-22: restore the original deviceid UUID loader and validate Windows registry storage.
+- [x] CA-22-UUID: keep the original synchronous UUID 14 import in prepared Code-OSS packages.
+- [ ] CA-22-Windows: validate original registry storage through a supported native backend.
 - [x] CA-23 worker probe: use Undici's original feature detector with Mite's worker marker.
 - [x] CA-23 port trait: use Undici's original WebIDL assertion with a real Worker parent port.
 - [ ] CA-23: restore the Undici version metadata path.

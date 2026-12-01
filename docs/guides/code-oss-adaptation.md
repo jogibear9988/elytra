@@ -562,7 +562,7 @@ acceptance follows from omitting the preference.
 The diagnostic compiler can include upstream HTML, CSS, images, fonts and WASM:
 
 ```sh
-node tooling/code_oss/compile.mjs --source build/code-oss-source --overlay build/code-oss-start-overlay --dependencies build/code-oss-runtime-dependencies-v2 --output build/code-oss-window-cache-final --nls --mite-policy-watcher --mite-native-keymap --mite-sqlite --mite-deviceid --mite-undici --renderer-assets --refresh
+node tooling/code_oss/compile.mjs --source build/code-oss-source --overlay build/code-oss-start-overlay --dependencies build/code-oss-runtime-dependencies-v2 --output build/code-oss-window-cache-final --nls --mite-policy-watcher --mite-native-keymap --mite-sqlite --mite-undici --renderer-assets --refresh
 ```
 
 Use --refresh only for an existing output from this compiler; omit it for a fresh
@@ -673,24 +673,17 @@ the original preference. Native handles, first-click behavior and actual desktop
 presentation still require a later Cocoa acceptance run. Linux production keeps
 its existing Xvfb/X11 requirement.
 
-## Device identity with genuine asynchronous UUID and native storage
+## Device identity with original UUID loading and storage
 
-The actual desktop entry imports @vscode/deviceid0.1.5, whose CommonJS loader
-requires the ESM-only uuid14 package. Use `--mite-deviceid` alongside all existing
-package flags when creating or refreshing the stage. This exact pinned package
-adaptation defers genuine uuid import into its already asynchronous missing-ID
-branch only under Mite. The original storage module now loads fs-extra and
-graceful-fs through Mite's native legacy constants. Node/Electron retain the
-original synchronous UUID loader.
+The desktop entry uses the original @vscode/deviceid 0.1.5 files. Mite's
+synchronous require loads the real UUID 14 ESM graph. The original storage.js
+uses fs-extra and graceful-fs through the native legacy constants module.
 
-The package, original storage and license are pinned under vendor/deviceid.
-Compilation records the changed UUID loader and audits storage.js byte-for-byte.
-For an older stage with the storage rewrite recorded, create a fresh stage from
-the prepared original dependency tree. An additive refresh rejects the changed
-adapter record. Node and Mite tests generate an ID, read it back in a fresh
-process and exercise the original UTF-8 BOM cleanup in isolated HOME directories
-on macOS. General synchronous require(ESM), the Windows registry addon and the
-rest of fs-extra remain outside this acceptance.
+An older stage with a deviceid adaptation record requires a fresh build from
+the prepared original dependency tree. An additive refresh rejects removal
+of the old record. Local macOS tests use isolated HOME directories and verify
+stable UUIDs across processes, original UTF-8 BOM cleanup and errors when a
+parent path is blocked. Windows registry addon support remains open.
 
 ## Agent-host development inspector
 

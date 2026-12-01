@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact deviceid adapter and real UUID/storage roundtrip in isolated HOME directories."""
+"""Run the original deviceid package with real UUID and storage in isolated homes."""
 
 import _support
 import argparse
@@ -32,42 +32,18 @@ def main():
         dependencies = package / "node_modules"
         dependencies.mkdir()
         original = args.dependencies.resolve() / "node_modules/@vscode/deviceid"
-        (dependencies / "uuid").symlink_to(
-            (original / "node_modules/uuid").resolve(), target_is_directory=True
+        uuid = (original / "node_modules/uuid").resolve()
+        metadata = json.loads((uuid / "package.json").read_text())
+        assert (metadata["name"], metadata["version"], metadata["type"]) == (
+            "uuid",
+            "14.0.0",
+            "module",
         )
+
+        (dependencies / "uuid").symlink_to(uuid, target_is_directory=True)
         (dependencies / "fs-extra").symlink_to(
             (args.dependencies.resolve() / "node_modules/fs-extra").resolve(),
             target_is_directory=True,
-        )
-        plan_script = """
-import fs from 'node:fs';import path from 'node:path';
-import{transformDeviceId,planDeviceId,applyDeviceId}from './tooling/code_oss/deviceid.mjs';
-import{verifyPackageAdditions}from './tooling/code_oss/package-adaptations.mjs';
-const root=process.argv[1],file=path.join(root,'node_modules/@vscode/deviceid/dist/devdeviceid.js');
-const original=fs.readFileSync(file),adapted=transformDeviceId(original);
-const restored=adapted.toString().replace(`const uuid_1 = typeof process.versions.mite === 'string' && process.versions.node === undefined && process.versions.electron === undefined ? undefined : require("uuid");`,'const uuid_1 = require("uuid");').replace('const newDeviceId = (0, (uuid_1 ?? await import("uuid")).v4)().toLowerCase();','const newDeviceId = (0, uuid_1.v4)().toLowerCase();');
-if(!Buffer.from(restored).equals(original))throw Error('Not exactly reversible');
-for(const changed of [Buffer.concat([original,Buffer.from('\\n')]),adapted]){let refused=false;try{transformDeviceId(changed)}catch{refused=true}if(!refused)throw Error('Accepted drift');}
-const storageFile=path.join(root,'node_modules/@vscode/deviceid/dist/storage.js');
-const storage=fs.readFileSync(storageFile);
-const plan=planDeviceId(root),plans=[{plan,apply:applyDeviceId}];
-if(verifyPackageAdditions(root,[],plans).length!==1)throw Error('Missing new package adapter');
-fs.appendFileSync(storageFile,'\\n');
-for(const check of [()=>planDeviceId(root),()=>applyDeviceId(root,plan)]) {
-  let drift=false;try{check()}catch{drift=true}if(!drift)throw Error('Accepted edited original storage');
-}
-if(!fs.readFileSync(file).equals(original))throw Error('Applied loader despite storage drift');
-fs.writeFileSync(storageFile,storage);
-applyDeviceId(root,plan);
-if(verifyPackageAdditions(root,[plan.record],plans).length!==0||plan.record.auditFiles.length!==1)throw Error('Refresh omitted storage audit');
-fs.appendFileSync(storageFile,'\\n');let drift=false;
-try{verifyPackageAdditions(root,[plan.record],plans)}catch{drift=true}
-if(!drift)throw Error('Refresh accepted edited original storage');
-fs.writeFileSync(storageFile,storage);
-if(!fs.readFileSync(file).equals(adapted)||plan.record.name!=='@vscode/deviceid'||plan.record.adaptation!=='async-genuine-uuid-import')throw Error('Wrong plan');
-"""
-        subprocess.run(
-            [node, "--input-type=module", "-e", plan_script, str(work)], cwd=ROOT, check=True
         )
         (work / "main.mjs").write_text("""
 import {getDeviceId} from '@vscode/deviceid';
@@ -134,9 +110,9 @@ throw Error('Storage reported a saved ID despite a blocked parent');
                 "PASS original storage reports ENOTDIR"
             ), result
             assert parent.read_bytes() == b"fixture"
-    print(
-        "PASS pinned deviceid reversal/drift and real Node/Mite UUID plus temporary-HOME persistence"
-    )
+        for name, record in manifest["files"].items():
+            assert hashlib.sha256((package / name).read_bytes()).hexdigest() == record["sha256"]
+    print("PASS original deviceid and UUID 14 with persistent storage, BOM cleanup and failures")
 
 
 if __name__ == "__main__":
