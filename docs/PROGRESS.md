@@ -19918,8 +19918,18 @@ The C++ adapters preserve upstream's filename-based file-input MIME
 type, Fetch header helpers, pending-navigation reporting, compositor
 reconnect handling and Qt menu mnemonics. The indexed pin, ordered
 patch stack, aggregate Rust lock, macOS Release configurations and
-generated source reversals passed locally. Full compile, runtime and
-hosted platform acceptance of this new pin are pending.
+generated source reversals passed locally. The macOS ARM64 standalone
+Release executable reports the exact new LibJS revision and passed
+all 172 CTest cases with full ICU data. Its dynamic dependencies are
+macOS system libraries and frameworks. The Rust routing driver passed
+on the patched checkout, including argument transport and drift refusal.
+
+At `8ee287da`, hosted source style passed in run `46603419511`.
+Windows AppContainer run `46603419379` passed the physical staging and
+source checks. Its native job did not observe a WFP capability-drop
+event for the connection timeout, so that acceptance remains open and
+the failed job was retried. The local Firefly build and other hosted
+platform gates are still running.
 
 The preceding `6ac468845` candidate passed all 172 standalone Mite
 tests in a macOS ARM64 Release build using full ICU data. A local
