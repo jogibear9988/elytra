@@ -20863,3 +20863,20 @@ new DNS fixture. Reformatting leaves its assertions unchanged and the
 focused native DNS test passes. The AppContainer run `46656490387`
 still lacks its required Windows Filtering Platform event. That component
 build is separate from the port to upstream's Rust IPC transport.
+
+## Validate Firefly on Ladybird 677f1ade2
+
+The macOS ARM64 Release Firefly binary and owned helper built and report
+`677f1ade28fa4e7f4a33b90c8299344720f20e80`. The unchanged File System Access
+patch passed the real helper's picker, writable stream, permission, and
+partition checks. The independent native file input, private-session storage,
+remembered picker locations, and renderer replacement tests all passed.
+The worker OPFS gate passed 90 cases. The expanded OPFS run passed 319 of
+326 cases across 26 suites, leaving seven tracked differences. Both CSSOM
+View `getBoxQuads` suites passed all seven assertions. The native utility
+process suite also passed on this pin.
+
+The local dependency cache retains the deployment-version warnings from
+the previous build. This validates the current ARM64 host. Hosted style run
+`46657138902` passed. Hosted native platform and desktop package acceptance
+remain tracked separately from these local component results.
