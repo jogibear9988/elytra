@@ -12,11 +12,13 @@ from prefetch_native_assets import ReleaseAsset, install_release_asset, prefetch
 ROOT = Path(__file__).resolve().parents[1]
 VCPKG_REVISION = "944dee83774536dd280cf459f41989584b9ef86a"
 VCPKG_TOOL_TAG = "2026-10-29"
+VCPKG_TOOL_RELEASE = f"https://github.com/microsoft/vcpkg-tool/releases/download/{VCPKG_TOOL_TAG}"
 VCPKG_LINUX_X64 = ReleaseAsset(
     "vcpkg-glibc",
     "https://api.github.com/repos/microsoft/vcpkg-tool/releases/assets/690264152",
     8639624,
     "f51de3c3191c451c57eb4234322cc10515365c6dbe3e4968793e35cc64c6f101fe02bf52f3d2061e208c2a81dc629cf8b2beffb86b6eb3cae967c813787d611f",
+    direct=f"{VCPKG_TOOL_RELEASE}/vcpkg-glibc",
 )
 
 VCPKG_WINDOWS_X64 = ReleaseAsset(
@@ -24,6 +26,7 @@ VCPKG_WINDOWS_X64 = ReleaseAsset(
     "https://api.github.com/repos/microsoft/vcpkg-tool/releases/assets/690264732",
     6836024,
     "18a3ac319fc494fd5ecd795c74d3a1f327e5b7c335fb7d697b5e9e236990a4e6a5433a70fe48a88e8f267349b6d07946426e130c60a1a801dfaf089b3084d6c0",
+    direct=f"{VCPKG_TOOL_RELEASE}/vcpkg.exe",
 )
 
 

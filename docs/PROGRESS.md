@@ -20671,3 +20671,15 @@ Eight downloader controls passed, including HTTP fallback and
 redaction. Both real endpoints independently supplied identical
 2,880,625-byte archives matching the pinned SHA-512. The hosted
 Release workflow must verify the retry.
+
+## Fall back to the official vcpkg tool downloads
+
+The native Linux job for the refreshed Ladybird pin, run `46641370353`,
+failed while downloading its pinned vcpkg tool from the asset API.
+Give the Linux x64 and Windows x64 pins the same official release URL
+fallback as the PCRE2 archive. The expected sizes and SHA-512 digests
+still govern cache installation and executable selection.
+
+Both direct endpoints delivered binaries matching their pinned size and
+SHA-512 locally. All eight downloader and bootstrap controls passed.
+The next hosted jobs verify native execution and compilation.
