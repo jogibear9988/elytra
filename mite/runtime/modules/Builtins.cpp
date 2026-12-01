@@ -366,6 +366,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
     }
 
     if (name == "child_process") {
+        host->define_direct_property("abort"_utf16, m_abort_hooks.ptr(), JS::default_attributes);
         host->define_direct_property(
             "childIpc"_utf16, JS::Value(m_fork_child), JS::default_attributes);
         host->define_direct_property("native"_utf16,

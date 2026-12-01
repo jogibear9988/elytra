@@ -20531,6 +20531,23 @@ guards passed. The native Firefly Release configuration also passed,
 including the generated adapter guards. Native compilation and
 browser acceptance remain open on this revision.
 
+## Cancel native Mite child processes with AbortSignal
+
+Mite's `spawn`, `fork`, `execFile` and `exec` accept branded runtime
+AbortSignals. The private subscription follows the native process
+lifetime. Successful termination requests emit AbortError with the
+original reason as its cause. Pre-aborted signals defer the error so
+callers can attach listeners after startup. The Node 24.15
+differential uses real children to verify event order, custom spawn
+and fork signals, exec callbacks, cancellation cause and abort
+after exit.
+
+The native macOS ARM64 Release executable at Ladybird `931c0447d`
+reported its exact pin and decoded a Big5 sequence. All 172 CTest
+cases passed in 58.15 seconds, including the expanded child-process
+suite and the Windows-style checkout integrity check. Hosted Linux
+and Windows acceptance of this change remains open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

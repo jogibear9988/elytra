@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare buffered native executions with independent Python children and Node."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 import json
 from pathlib import Path
@@ -154,7 +152,7 @@ def main():
             observations.append(json.loads(result.stdout))
         assert observations[0] == observations[1], list(zip(cases, *observations))
         fixture.write_text(
-            "const {execFile}=require('child_process');for(const options of [{shell:true},{signal:{}},{uid:0},{gid:0}]){let caught=false;try{execFile('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported execFile mode accepted')}console.log('POLICY_OK');",
+            "const {execFile}=require('child_process');for(const options of [{shell:true},{uid:0},{gid:0}]){let caught=false;try{execFile('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported execFile mode accepted')}console.log('POLICY_OK');",
             encoding="utf-8",
         )
         result = subprocess.run(

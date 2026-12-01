@@ -30,11 +30,12 @@ are converted to strings. Prefer explicit string arguments in application code.
 | stdio | pipe (default), ignore, inherit, or up to three entries using those modes / nonnegative inherited file descriptors |
 | detached | Native libuv detached flag; does not itself unreference the process |
 | timeout | Nonnegative integer through 0x7fffffff milliseconds; zero disables it |
-| killSignal | Signal used by timeout; default SIGTERM |
+| killSignal | Signal used by timeout and abort; defaults to SIGTERM |
+| signal | Runtime AbortSignal for cancellation |
 | windowsHide / windowsVerbatimArguments | Native libuv flags; their Windows behavior still requires native acceptance |
 
 The shell option on spawn/execFile, IPC/additional stdio channels on spawn, stream-object
-stdio adoption, AbortSignal, uid/gid and serialization options fail with
+stdio adoption, uid/gid and serialization options fail with
 ERR_MITE_UNSUPPORTED_API. The separate exec API below now runs a genuine shell;
 Synchronous process APIs remain absent; fork has the separate JSON IPC contract below. Direct construction
 with new ChildProcess is also explicitly unsupported; use spawn.
@@ -80,6 +81,14 @@ killing the independent child, matching the tested detached/unreferenced workflo
 Process groups, orphan reaping in arbitrary embedding hosts and descendants are not
 a certified process-supervision facility.
 
+A `signal` cancellation requests termination and emits an `AbortError` with
+code `ABORT_ERR` and the signal's reason as `cause` when the request succeeds.
+A pre-aborted signal delivers the error asynchronously after a successful
+`spawn` event. A launch failure reports its native error. The process releases
+its abort subscription before emitting `exit`. Mite accepts its own
+`AbortSignal` instances and observes cancellation through the private
+abort hooks.
+
 The Windows CLI establishes a non-inheritable policy for its inherited standard
 handles at startup. Explicit stdio:'inherit' still passes the requested streams.
 This is intended to stop an ignored-stdio descendant from accidentally keeping
@@ -114,10 +123,12 @@ guarantee that an uncooperative process or its descendants have exited.
 Explicit maxBuffer:undefined also disables comparison, while null behaves as zero,
 matching the tested reference; omit the property to retain the default limit.
 
-cwd, env, timeout, killSignal, windowsHide and windowsVerbatimArguments use the
-native spawn machinery. Timeout zero disables the timer; values above 0x7fffffff
-fail explicitly. The shell option on execFile, AbortSignal and privilege switching
-remain unsupported. Use exec below for shell commands. Synchronous
+cwd, env, signal, windowsHide and windowsVerbatimArguments use the native spawn
+machinery. Aborting `execFile` or `exec` uses SIGTERM and reports the AbortError
+to the callback. Their killSignal option controls timeout and output-limit
+termination. Timeout zero disables the timer; values above 0x7fffffff fail
+explicitly. The shell option on execFile and privilege switching remain
+unsupported. Use exec below for shell commands. Synchronous
 variants remain unavailable; execFile/exec custom promisify integration is supported. Extra stdio/detached/argv0 behavior from spawn is not part of the
 execFile contract; this API always creates the three capture/input pipes.
 
@@ -149,7 +160,7 @@ console.log(stdout, stderr, pending.child.pid);
 The command must be a nonempty string without NUL. Invalid/empty commands fail
 synchronously, matching the measured Node 24 baseline. exec(command, callback) and
 exec(command, options, callback) return the actual ChildProcess immediately.
-Callback/output/error/close semantics, encoding, maxBuffer, timeout, killSignal,
+Callback/output/error/close semantics, encoding, maxBuffer, signal, timeout, killSignal,
 cwd/env and capture limits follow execFile above. The error cmd is the original
 shell command. Omitting a callback still executes and enforces collection limits.
 
@@ -161,8 +172,8 @@ the exec default shell. Mite requires an object options argument and an object
 environment; Node's broader primitive/array coercions are not supplied.
 The Windows code path is implemented but native Windows shell acceptance is not
 established. Environment replacement and working-directory behavior remain actual
-native process behavior. No privilege switching, AbortSignal, synchronous APIs,
-PTY, process-tree supervision or remote shell is supplied by this slice.
+native process behavior. Privilege switching, synchronous APIs,
+PTY, process-tree supervision and remote shell remain unsupported.
 
 Local macOS differential tests and owned policy checks pass. The actual embedded
 LibJS collector also runs during real delayed shell output and timeout; capture
@@ -247,7 +258,7 @@ The worker installs `process.on('message', callback)` and responds through
 | execPath | Omitted or exactly current process.execPath. Foreign runtime executables are unsupported. |
 | execArgv | Omitted or empty array. Parent eval metadata is not inherited. Engine/inspector flags are unsupported. |
 | serialization | Omitted or json. Advanced serialization and handle/socket transfer are unsupported. |
-| detached / windowsHide / windowsVerbatimArguments / timeout / killSignal | Existing spawn subset; platform acceptance remains separately scoped. |
+| detached / windowsHide / windowsVerbatimArguments / timeout / killSignal / signal | Existing spawn subset; platform acceptance remains separately scoped. |
 
 The fourth descriptor is private to fork; ordinary spawn still rejects IPC and
 additional descriptors. IPC uses JSON snapshots and UTF-8 newline framing, not

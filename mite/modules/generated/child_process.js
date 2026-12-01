@@ -327,6 +327,7 @@ function createIpcChannel(config) {
 // mite/modules/process/child-process.mjs
 function createChildProcessModule(host) {
   const native = host.native;
+  const abort = host.abort;
   const Buffer = host.Buffer;
   const tick = host.process.nextTick;
   const { Readable, Writable } = host.stream;
@@ -576,7 +577,7 @@ function createChildProcessModule(host) {
       fail(TypeError, "ERR_INVALID_ARG_TYPE", "options must be an object");
     }
     opts = { ...opts };
-    for (const key of ["signal", "uid", "gid", "serialization"]) {
+    for (const key of ["uid", "gid", "serialization"]) {
       if (opts[key] !== void 0) {
         unsupported(`spawn option ${key}`);
       }
@@ -633,6 +634,9 @@ function createChildProcessModule(host) {
     if (timeout > 2147483647) {
       unsupported("Spawn timeouts above the timer limit");
     }
+    if (opts.signal !== void 0 && !abort.isSignal(opts.signal)) {
+      fail(TypeError, "ERR_INVALID_ARG_TYPE", "options.signal must be an AbortSignal");
+    }
     const killSignal = signal(opts.killSignal);
     return {
       file,
@@ -645,7 +649,8 @@ function createChildProcessModule(host) {
       windowsHide: !!opts.windowsHide,
       windowsVerbatimArguments: !!opts.windowsVerbatimArguments,
       timeout,
-      killSignal
+      killSignal,
+      abortSignal: opts.signal
     };
   }
   function spawn(file, args, opts) {
@@ -662,6 +667,7 @@ function createChildProcessModule(host) {
       closed: false,
       streams: [],
       timer: null,
+      unsubscribeAbort: null,
       ipc: null,
       ipcClosed: !ipc
     };
@@ -678,6 +684,8 @@ function createChildProcessModule(host) {
     const result = native.spawn(spec, (kind, index, value, termination) => {
       if (kind === "exit") {
         c.settled = true;
+        c.unsubscribeAbort?.();
+        c.unsubscribeAbort = null;
         if (c.timer) {
           clearTimeout(c.timer);
         }
@@ -791,6 +799,29 @@ function createChildProcessModule(host) {
       });
     } else {
       tick(() => child.emit("spawn"));
+      if (spec.abortSignal !== void 0) {
+        const cancel = () => {
+          c.unsubscribeAbort?.();
+          c.unsubscribeAbort = null;
+          if (!c.settled && child.kill(spec.killSignal)) {
+            const error = new Error("The operation was aborted", {
+              cause: abort.reason(spec.abortSignal)
+            });
+            error.name = "AbortError";
+            error.code = "ABORT_ERR";
+            child.emit("error", error);
+          }
+        };
+        let subscribed = false;
+        c.unsubscribeAbort = abort.subscribe(spec.abortSignal, () => {
+          if (subscribed) {
+            cancel();
+          } else {
+            tick(cancel);
+          }
+        });
+        subscribed = true;
+      }
       for (const stream of [child.stdout, child.stderr]) {
         if (stream) {
           stream.read(0);
@@ -839,7 +870,8 @@ function createChildProcessModule(host) {
       "windowsHide",
       "windowsVerbatimArguments",
       "timeout",
-      "killSignal"
+      "killSignal",
+      "signal"
     ]);
     for (const name of Reflect.ownKeys(opts)) {
       if (!supported.has(name)) {

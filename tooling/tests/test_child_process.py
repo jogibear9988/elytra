@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare native process/pipe workflows using an independent Python child."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 from contextlib import contextmanager
 import json
@@ -101,7 +99,7 @@ def main():
     if not args.node:
         parser.error("Node is required")
     fixtures = Path(__file__).resolve().parents[2] / "mite/tests/child-process"
-    for name in ["stdin-shutdown.mjs", "shutdown-policy.mjs"]:
+    for name in ["stdin-shutdown.mjs", "shutdown-policy.mjs", "process-abort.mjs"]:
         results = [
             subprocess.run(
                 [binary, str(fixtures / name), sys.executable],
@@ -181,7 +179,7 @@ def main():
             observations
         )
         fixture.write_text(
-            "const cp=require('child_process');for(const options of [{shell:true},{signal:{}},{uid:0},{gid:0},{stdio:'ipc'},{stdio:['pipe','pipe','pipe','pipe']}]){let caught=false;try{cp.spawn('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported process option accepted')}if(typeof cp.fork!=='function'||cp.spawnSync!==undefined)throw Error('Unexpected process exports');console.log('POLICY_OK');",
+            "const cp=require('child_process');for(const options of [{shell:true},{uid:0},{gid:0},{stdio:'ipc'},{stdio:['pipe','pipe','pipe','pipe']}]){let caught=false;try{cp.spawn('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported process option accepted')}if(typeof cp.fork!=='function'||cp.spawnSync!==undefined)throw Error('Unexpected process exports');console.log('POLICY_OK');",
             encoding="utf-8",
         )
         result = subprocess.run(
