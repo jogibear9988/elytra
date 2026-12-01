@@ -52,6 +52,7 @@ function installProcessTiming(host, process, invalid) {
     return host.processUptime();
   };
   process.cpuUsage = cpuUsage;
+  process.resourceUsage = host.resourceUsage;
 }
 
 // mite/modules/core/process.mjs

@@ -1,5 +1,5 @@
 /** Measure actual native clocks/CPU without depending on exact scheduling or wall-clock values. */
-import current, { hrtime, uptime, cpuUsage } from 'node:process';
+import current, { hrtime, uptime, cpuUsage, resourceUsage } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function check(value, message) {
@@ -12,7 +12,8 @@ check(
   current === process &&
     hrtime === process.hrtime &&
     uptime === process.uptime &&
-    cpuUsage === process.cpuUsage,
+    cpuUsage === process.cpuUsage &&
+    resourceUsage === process.resourceUsage,
   'builtin and global identities'
 );
 
@@ -88,14 +89,58 @@ check(
 );
 console.log('PASS native process CPU accounting microsecond deltas and snapshot ownership');
 
+const fields = [
+  'userCPUTime',
+  'systemCPUTime',
+  'maxRSS',
+  'sharedMemorySize',
+  'unsharedDataSize',
+  'unsharedStackSize',
+  'minorPageFault',
+  'majorPageFault',
+  'swappedOut',
+  'fsRead',
+  'fsWrite',
+  'ipcSent',
+  'ipcReceived',
+  'signalsCount',
+  'voluntaryContextSwitches',
+  'involuntaryContextSwitches'
+];
+const beforeUsage = cpuUsage();
+const resources = resourceUsage();
+const afterUsage = cpuUsage();
+check(
+  Object.keys(resources).join(',') === fields.join(',') &&
+    Object.getPrototypeOf(resources) === Object.prototype &&
+    fields.every((name) => Number.isInteger(resources[name]) && resources[name] >= 0),
+  'resourceUsage public shape and native unsigned counters'
+);
+check(
+  beforeUsage.user <= resources.userCPUTime &&
+    resources.userCPUTime <= afterUsage.user &&
+    beforeUsage.system <= resources.systemCPUTime &&
+    resources.systemCPUTime <= afterUsage.system &&
+    resources.maxRSS > 0,
+  'resourceUsage reports operating-system CPU and peak RSS'
+);
+const peak = resources.maxRSS;
+resources.maxRSS = -1;
+check(resourceUsage().maxRSS >= peak, 'resourceUsage returns a fresh snapshot');
+console.log('PASS process resource usage shape, CPU sampling and peak resident memory');
+
 const collect = typeof collectHostGarbage === 'function' ? collectHostGarbage : globalThis.gc;
 if (collect) {
   const tuple = hrtime();
   const big = hrtime.bigint();
   const cpu = cpuUsage();
+  const resources = resourceUsage();
   collect();
   check(
-    ns(hrtime(tuple)) >= 0n && hrtime.bigint() >= big && cpuUsage(cpu).user >= 0,
+    ns(hrtime(tuple)) >= 0n &&
+      hrtime.bigint() >= big &&
+      cpuUsage(cpu).user >= 0 &&
+      resourceUsage().userCPUTime >= resources.userCPUTime,
     'samples remain valid across actual collection'
   );
   console.log('PASS process timing samples survive actual GC');

@@ -1,5 +1,5 @@
 /** Measure native work without confusing elapsed time with process-wide CPU usage. */
-import { hrtime, uptime, cpuUsage } from 'node:process';
+import { hrtime, uptime, cpuUsage, resourceUsage } from 'node:process';
 import { createHash } from 'node:crypto';
 
 const start = hrtime.bigint();
@@ -10,6 +10,7 @@ console.log(
     digest,
     elapsedNanoseconds: (hrtime.bigint() - start).toString(),
     cpuMicroseconds: cpuUsage(before),
-    uptimeSeconds: uptime()
+    uptimeSeconds: uptime(),
+    peakResidentKiB: resourceUsage().maxRSS
   })
 );

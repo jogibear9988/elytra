@@ -34,6 +34,7 @@ console.log(hrtime.bigint() - start, cpuUsage(before));
 | `hrtime([previous])`, `hrtime.bigint()` | Monotonic native elapsed-time samples |
 | `uptime()` | Fractional seconds since runtime load/bootstrap |
 | `cpuUsage([previous])` | Process-wide user/system CPU microseconds |
+| `resourceUsage()` | Native process totals for CPU, peak RSS, page faults, I/O and context switches |
 | `kill(pid[, signal])` | Real native signal delivery/zero checks; local macOS CLI/embedded controls, fresh platforms pending |
 | `stdout`, `stderr` | Writable wrappers around borrowed descriptor 1/2; native descriptor-specific writes |
 | EventEmitter methods | Custom events, listener order/removal/once and explicit native signal subset below |
@@ -177,6 +178,27 @@ buffer. Full invalid-getter/proxy/reentrant and error-message behavior is not a
 general Node compatibility guarantee. Native OS failures throw with code, errno
 and syscall uv_getrusage; provider failure injection is not native-acceptance-tested.
 
+## process.resourceUsage()
+
+Returns a fresh object with all 16 fields from the native libuv resource-usage
+snapshot. userCPUTime and systemCPUTime are process-wide CPU totals in
+microseconds, from the same clock as cpuUsage(). maxRSS is peak resident memory
+in KiB. The remaining fields report shared and unshared memory, page faults,
+swapping, filesystem operations, IPC, signals and context switches. Some
+operating systems leave individual counters unavailable; those fields retain
+the value libuv reports, typically zero.
+
+```js
+import { resourceUsage } from 'node:process';
+
+const { maxRSS, minorPageFault } = resourceUsage();
+console.log({ peakResidentKiB: maxRSS, minorPageFault });
+```
+
+Local macOS ARM64 tests compare field order, types and native CPU snapshots
+against Node and check collection in the embedded host. Fresh Linux and Windows
+execution remains pending. [Node process.resourceUsage](https://nodejs.org/api/process.html#processresourceusage)
+
 ## process.kill(pid[, signal])
 
 Send a real operating-system signal through libuv; return true on success. Numeric
@@ -286,13 +308,13 @@ path, not the full Code-OSS main entry or desktop application.
 ## Limits, example and validation
 
 Process lifecycle/rejection events, stdin/full stdio semantics, broader signals, per-thread CPU usage,
-memory/resource reports and broader performance profiling remain unfinished.
+heap memory accounting, diagnostic reports and broader performance profiling remain unfinished.
 [node:perf_hooks](perf-hooks.md) now supplies native now/timeOrigin only. Absent members
 produce ordinary API/import errors; they do not return fabricated measurements.
 [Child processes](child-process.md) are a separate implemented subset.
 
 The [modern process-metrics example](../../examples/mite-process-metrics/main.mjs)
-hashes native bytes and reports independent elapsed/CPU/uptime measurements:
+hashes native bytes and reports elapsed time, CPU time, uptime and peak resident memory.
 
 ```sh
 build/release-mite/bin/mite examples/mite-process-metrics/main.mjs

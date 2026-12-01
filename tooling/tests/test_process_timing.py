@@ -53,6 +53,7 @@ def main():
         assert report["digest"] == hashlib.sha256(bytes(65536)).hexdigest(), report
         assert int(report["elapsedNanoseconds"]) > 0 and report["uptimeSeconds"] > 0, report
         assert all(value >= 0 for value in report["cpuMicroseconds"].values()), report
+        assert report["peakResidentKiB"] > 0, report
     print("PASS modern metrics example with independent SHA-256 result in actual Node/Mite")
 
 

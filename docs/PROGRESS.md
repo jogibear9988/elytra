@@ -21482,3 +21482,26 @@ passed UUID persistence across processes, original BOM cleanup and an
 ENOTDIR write failure. Exact storage hash checks, formatting and 28,437
 documentation links and resources passed. Full Code-OSS GUI validation
 for this revision and native Linux/Windows acceptance remain open.
+
+## Expose native process resource usage
+
+process.resourceUsage now returns the 16 Node-compatible fields from
+the same uv_getrusage provider as process.cpuUsage. Each call provides
+an independent process-wide snapshot with CPU microseconds, peak RSS in
+KiB, and the available OS counters. The process metrics example prints
+peak resident memory alongside elapsed time and CPU usage.
+
+All 172 local macOS ARM64 standalone suites passed. Node 24.15 and the
+non-GUI embedded host verified the public field order, CPU samples between
+two cpuUsage calls, snapshot mutation and GC. Bundle reproduction, the
+pristine Ladybird pin and 28,439 documentation links and resources passed.
+Fresh Linux/Windows validation and the full Code-OSS diagnostic path
+remain open.
+
+The original pinned UUID 14 CommonJS require succeeds in Node and still
+hits Mite's explicit synchronous-ESM refusal. A separate Node control
+rejects an indirect top-level await before executing any graph member.
+The pinned LibJS keeps top-level-await inspection and namespace access
+in the Rust runtime. Restoring the original Code-OSS UUID loader requires
+a native integration that checks the linked graph and returns the cached
+namespace without draining promise jobs or running an async graph.

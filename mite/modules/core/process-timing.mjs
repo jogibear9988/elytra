@@ -59,4 +59,5 @@ export default function installProcessTiming(host, process, invalid) {
   };
 
   process.cpuUsage = cpuUsage;
+  process.resourceUsage = host.resourceUsage;
 }
