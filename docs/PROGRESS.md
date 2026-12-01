@@ -20589,6 +20589,20 @@ selection tests passed. The official 455,545,840-byte LLVM installer
 also passed the live SHA-256 and PE checks and cache reuse. Only the
 hosted Windows run can verify installation and tool execution.
 
+## Validate the 5773c58ab Firefly browser and session gates
+
+The macOS ARM64 Firefly Release build at `5773c58ab` passed native
+WebIDL picker IPC, permission changes and named partition isolation.
+The native session probe passed private storage and usage reporting,
+picker history, isolated references and cleanup. The browser
+worker gate passed 90 imported OPFS cases. The expanded gate
+passed 319 of 326 assertions across 26 suites with seven tracked
+differences. The patched CSSOM View target ran both imported suites
+in the production renderer and passed all seven assertions.
+
+The native macOS Firefly Release build for `931c0447d` has started.
+Its browser checks and the hosted Linux and Windows gates remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

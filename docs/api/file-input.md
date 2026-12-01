@@ -357,13 +357,13 @@ gates.
 
 The candidate implements staged `siloed` and `exclusive` writable streams
 and the `FileSystemHandle.move()` overloads. The macOS ARM64 Release
-build at Ladybird `f6c21ce0a` passed the production picker, write,
-move, remove, and worker fixtures. The expanded browser gate passed
-319 of 326 assertions across 26 suites. Two outstanding assertions
-require Service Workers. The other five reflect expectations or helper
-calls in the pinned imported fixtures. Browser validation is in
-progress for Ladybird `5773c58ab`.
-[Validation details](../PROGRESS.md#validate-the-refresh-with-native-macos-builds)
+build at Ladybird `5773c58ab` passed the production picker, write,
+move, remove, worker, and native session fixtures. The expanded
+browser gate passed 319 of 326 assertions across 26 suites. Two
+outstanding assertions require Service Workers. The other five reflect
+expectations or helper calls in the pinned imported fixtures. The
+Firefly build is in progress for Ladybird `931c0447d`.
+[Validation details](../PROGRESS.md#validate-the-5773c58ab-firefly-browser-and-session-gates)
 
 The default `siloed` mode allows multiple writers to the same entry.
 Each writer starts with a separate stage and publishes it on close.
