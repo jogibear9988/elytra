@@ -20641,3 +20641,18 @@ still need acceptance of the HTTP upgrade and WebSocket fixture.
 1. Read this file, the specification, and `git status` / recent commits.
 2. Initialize dependencies with `git submodule update --init --recursive`.
 3. Follow the README build/test instructions, then take the next unchecked slice.
+
+## Hand off native HTTP client CONNECT replies
+
+Mite sends the proxy authority on the request line and hands the first
+reply to `connect(response, socket, head)`. The header parser stops
+at the exact boundary, including for a 407 reply. The handoff releases
+the Agent slot, retires request cancellation and closes an unobserved
+connection. An empty CONNECT request sends no implicit body framing.
+
+On macOS ARM64 Release at Ladybird `931c0447d`, the native TCP peer
+differential passed all ten groups against Node 24.15, including
+continued duplex traffic, a pre-flush method change, and unobserved
+tunnel closure. All 172 CTest cases passed in 81.58 seconds, followed
+by a focused rerun with an explicit CONNECT Agent-slot assertion.
+Hosted platform coverage remains open.

@@ -60,9 +60,9 @@ Run the existing [server](../../examples/mite-http/server.mjs), then the
 
 Invalid Agent values fail with ERR_INVALID_ARG_TYPE. socketPath, local binding,
 uniqueHeaders, custom IncomingMessage and insecure parser mode throw
-ERR_MITE_UNSUPPORTED_API. CONNECT remains unsupported. A non-close Connection
-header is accepted only for an explicit, token-validated Upgrade request;
-ordinary persistent HTTP connections remain unsupported.
+ERR_MITE_UNSUPPORTED_API. A non-close Connection header is accepted for an
+explicit Upgrade request or CONNECT. Both paths validate Connection tokens.
+Ordinary persistent HTTP connections remain unsupported.
 
 A request-local createConnection(options, callback) may return a real connecting
 or connected native socket, or supply one asynchronously with callback(error,
@@ -136,16 +136,32 @@ The request closes without closing the upgraded socket. Later destruction or
 signal cancellation of that request does not destroy the handed-off transport.
 Without an upgrade listener, the client closes the socket. A non-switching reply
 to an Upgrade request remains an ordinary HTTP response. The client
-hands off the raw TCP socket for the selected protocol. Client CONNECT
-tunnels and connection pooling remain open.
+hands off the raw TCP socket for the selected protocol.
 
 The focused runner `python3 tooling/tests/test_http_upgrade.py --mite <mite>`
-compares seven groups against Node: coalesced binary head and duplex socket
+compares upgrade and CONNECT behavior against Node. Upgrade checks cover
+coalesced binary head and duplex socket
 ownership, split switching headers, non-101 rejection, unobserved upgrade cleanup,
 connector return/callback and Agent precedence, late cancellation/error identity,
 and real defaultPort selection. These shared cases pass in the Node 24.15
 reference; platform acceptance for the new native client path must be recorded
 separately from the older Linux/Windows HTTP baseline above.
+
+### CONNECT replies
+
+Call `http.request({ host, port, method: 'CONNECT', path })` with the proxy
+address in `host` and `port` and the target authority in `path`, such as
+`'example.test:443'`. The first reply emits `connect(response, socket, head)`.
+Check `response.statusCode` before using the tunnel. A failure response such as
+407 exposes its status and headers through the same event, with already-read
+bytes in the binary `head` Buffer.
+
+The listener takes ownership of the socket and the Agent releases its slot.
+Without a connect listener, the client closes the socket. An empty CONNECT
+request sends no implicit Content-Length or Transfer-Encoding. The differential
+over native TCP checks the authority on the wire, successful duplex traffic,
+407 replies, a method change before the request headers are sent, and cleanup
+without a listener.
 
 ## ClientRequest and streams
 
@@ -226,8 +242,8 @@ See the [cancellation example](../../examples/mite-http/cancellation.mjs),
 ## Differences and remaining work
 
 Default connections close after each response, unlike Node's reusable default
-agent. Client connection pooling, automatic redirects and initiating CONNECT
-tunnels remain open. Global [Fetch](fetch.md) supplies its own redirect and body layer.
+agent. Client connection pooling and automatic redirects remain open.
+Global [Fetch](fetch.md) supplies its own redirect and body layer.
 [node:https](https.md) now provides the shared client over verified native TLS;
 node:http continues to reject https: inputs rather than changing transports. Error text, all event timing/option/header
 parity and every stream edge case are not certified. The client uses the existing
@@ -237,8 +253,8 @@ The mite-http-client suite uses an independent Python TCP peer, comparing Node
 and Mite for uploads, fragmented replies, duplicate headers/trailers, HEAD/204,
 EOF/information, 2 MiB paused data, parser/overflow/ambiguous framing, truncation,
 lookup failure, timeout, abort, lifecycle and argument validation. Separate cases
-exercise unsupported option/CONNECT rejection and fatal callbacks; the separate
-client-upgrade runner covers the switching handoff described above. Existing server
+exercise unsupported options and fatal callbacks. The separate client-upgrade
+runner covers both client socket handoffs. Existing server
 suites remain required. The HTTP cancellation suite additionally checks request/
 response event order, startup/lookup/finish/paused/deadline cancellation, signal
 validation, settled disposal and independent OS-peer closure during partial

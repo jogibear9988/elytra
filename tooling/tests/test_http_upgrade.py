@@ -17,16 +17,38 @@ SWITCH = (
 
 
 class Peer(socketserver.StreamRequestHandler):
+    def connect_reply(self, target, headers):
+        if any(header in headers for header in (b"content-length", b"transfer-encoding")):
+            raise AssertionError("Unexpected framing for an empty CONNECT request")
+        if target == b"denied.test:443":
+            self.request.sendall(
+                b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+                b'Proxy-Authenticate: Basic realm="owned"\r\nContent-Length: 6\r\n\r\n' + HEAD
+            )
+        elif target in (b"target.test:443", b"changed-method.test:443", b"unobserved.test:443"):
+            self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n" + HEAD)
+            if target != b"unobserved.test:443":
+                if self.rfile.read(4) != b"ping":
+                    raise AssertionError("CONNECT socket did not deliver the caller's bytes")
+                self.request.sendall(b"reply")
+        else:
+            raise AssertionError("Unexpected CONNECT authority")
+        if self.rfile.read(1):
+            raise AssertionError("Unexpected bytes before the CONNECT client closed")
+
     def handle(self):
         self.request.settimeout(10)
         try:
             line = self.rfile.readline(8192).split()
             if not line:
                 return
-            path = line[1]
-            while self.rfile.readline(32768) not in (b"\r\n", b""):
-                pass
-            if path == b"/normal":
+            method, path, _ = line
+            headers = set()
+            while (header := self.rfile.readline(32768)) not in (b"\r\n", b""):
+                headers.add(header.split(b":", 1)[0].lower())
+            if method == b"CONNECT":
+                self.connect_reply(path, headers)
+            elif path == b"/normal":
                 self.request.sendall(
                     b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\n\r\nok!"
                 )
@@ -84,11 +106,11 @@ def run(binary):
             server.shutdown()
             thread.join()
         markers = [line for line in result.stdout.splitlines() if line.startswith("PASS ")]
-        if result.returncode or len(markers) != 7 or server.errors:
+        if result.returncode or len(markers) != 10 or server.errors:
             raise RuntimeError(
                 f"{binary}: exit={result.returncode}, peer errors={server.errors}\n{result.stdout}\n{result.stderr}"
             )
-        print(f"{Path(binary).name}: HTTP upgrade: 7 groups PASS")
+        print(f"{Path(binary).name}: HTTP switching: 10 groups PASS")
 
 
 def main():
