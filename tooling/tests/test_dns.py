@@ -45,7 +45,9 @@ def main():
             text=True,
             timeout=10,
         )
-        assert result.returncode and not result.stdout and "ERR_INVALID_ARG_VALUE" in result.stderr, result
+        assert (
+            result.returncode and not result.stdout and "ERR_INVALID_ARG_VALUE" in result.stderr
+        ), result
 
     for name in ["lookup.mjs", "net.mjs", "custom.mjs", "cancel.mjs", "refused.mjs", "errors.mjs"]:
         try:

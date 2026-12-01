@@ -20856,3 +20856,10 @@ broker source checks passed. Native Windows acceptance is still required.
 macOS ARM64 Release Mite built and reported the exact new LibJS revision.
 Firefly Release configured with both patches. Native renderer, picker, OPFS,
 and hosted workflow results remain to be verified for this candidate.
+
+The full macOS ARM64 Release suite passed all 172 tests in 81.24 seconds
+on `677f1ade2`. Hosted style run `46656490968` flagged formatting in the
+new DNS fixture. Reformatting leaves its assertions unchanged and the
+focused native DNS test passes. The AppContainer run `46656490387`
+still lacks its required Windows Filtering Platform event. That component
+build is separate from the port to upstream's Rust IPC transport.
