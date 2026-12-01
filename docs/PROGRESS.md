@@ -19833,6 +19833,19 @@ cases and all 15 writable-stream mode cases. The separate 90-case
 cross-primitive suite did not finish in the diagnostic runner's
 window. Full `6ac468845` and cross-platform acceptance remain open.
 
+## Report the operation that failed in file-access acceptance
+
+The macOS browser fixture now reports the active test phase with
+its DOM exception. It identifies separate phases for requesting a
+snapshot from a retained origin-private alias and reading that
+snapshot. Native picker failures identify the operation index.
+The fixture retains its original production assertions.
+
+The embedded module parsed, and an injected rejection during
+`getFile()` reported the request phase and original error name.
+This improves the hosted failure report. The cause of the prior
+intermittent denial still needs native runtime evidence.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -690,6 +690,7 @@ async function checkSelectedDirectory(directoryHandle, privateRoot) {
 }
 
 let step = 0;
+let phase = 'opening origin-private storage';
 try {
   check(isSecureContext, 'secure fixture origin');
   const geolocation = await navigator.permissions.query({ name: 'geolocation' });
@@ -700,14 +701,19 @@ try {
   check(privateRoot instanceof FileSystemDirectoryHandle && privateRoot.name === '', 'origin-private root');
   const privateFile = await privateRoot.getFileHandle('private.txt', { create: true });
   const privateAlias = await privateRoot.getFileHandle('private.txt');
+  phase = 'committing an origin-private write';
   const privateStream = await privateFile.createWritable();
   await privateStream.write('private contents');
   await privateStream.close();
   check(await privateAlias.isSameEntry(privateFile), 'retained alias preserves entry identity after close');
   check((await privateRoot.resolve(privateAlias)).join('/') === 'private.txt', 'retained alias resolves by locator');
-  check(await (await privateAlias.getFile()).text() === 'private contents', 'retained alias reads committed contents');
+  phase = 'requesting a snapshot through an origin-private alias';
+  const aliasSnapshot = await privateAlias.getFile();
+  phase = 'reading the alias snapshot';
+  check(await aliasSnapshot.text() === 'private contents', 'retained alias reads committed contents');
   check((await navigator.storage.estimate()).usage >= initialUsage + 'private contents'.length,
     'Window estimate includes private file bytes');
+  phase = 'checking origin-private quota and reopen';
   let quota = false;
   const large = await privateFile.createWritable();
   try { await large.truncate(65 * 1024 * 1024); }
@@ -717,6 +723,7 @@ try {
   await recheck.close();
   check(await (await privateFile.getFile()).text() === 'private contents', 'quota failure retains file');
 
+  phase = 'checking sparse origin-private writes';
   const sparseFile = await privateRoot.getFileHandle('sparse.bin', { create: true });
   const sparseStream = await sparseFile.createWritable();
   await sparseStream.write('A');
@@ -733,6 +740,7 @@ try {
   check(sparseQuota, 'quota applies to an empty write beyond end of file');
   await privateRoot.removeEntry('sparse.bin');
 
+  phase = 'checking a large origin-private snapshot';
   const largeFile = await privateRoot.getFileHandle('large.bin', { create: true });
   const lastByte = 16 * 1024 * 1024;
   const initialLargeWriter = await largeFile.createWritable();
@@ -747,6 +755,7 @@ try {
     'private snapshots and staged copies can exceed the native file limit');
   await privateRoot.removeEntry('large.bin');
 
+  phase = 'cloning and moving origin-private handles';
   const cloned = structuredClone({ file: privateFile, repeat: privateFile, root: privateRoot });
   check(cloned.file === cloned.repeat, 'clone retains reference identity');
   check(cloned.file instanceof FileSystemFileHandle, 'clone retains file prototype');
@@ -845,6 +854,7 @@ try {
   await privateRoot.removeEntry('recreated');
   await persistHandle(cloned.file);
 
+  phase = 'passing a cloned handle to a worker';
   const clone = new Worker('/clone-worker.js', { type: 'module' });
   const clonedInWorker = await new Promise((resolve, reject) => {
     clone.onmessage = ({ data }) => resolve(data);
@@ -855,6 +865,7 @@ try {
   check(clonedInWorker.contents === 'private', clonedInWorker.error || 'worker reads cloned handle');
   check(await clonedInWorker.file.isSameEntry(privateFile), 'worker returns a same-origin file handle');
 
+  phase = 'checking the cross-origin handle boundary';
   const targetOrigin = new URL(location.href).searchParams.get('clone-origin');
   const frame = document.createElement('iframe');
   frame.hidden = true;
@@ -878,6 +889,7 @@ try {
 
 
   check(typeof FileSystemFileHandle.prototype.createSyncAccessHandle === 'undefined', 'sync API hidden in Window');
+  phase = 'checking synchronous file access in a dedicated worker';
   const worker = new Worker('/worker.js', { type: 'module' });
   const outcome = await new Promise((resolve, reject) => {
     worker.onmessage = (event) => resolve(event.data);
@@ -900,6 +912,7 @@ try {
   check(afterTermination, 'terminating the worker releases its retained sync lock');
   await afterTermination.abort();
 
+  phase = 'checking shared-worker storage';
   async function requestSharedStorage(worker, command) {
     try {
       const result = await new Promise((resolve, reject) => {
@@ -1005,8 +1018,10 @@ try {
   button.onclick = async () => {
     button.disabled = true;
     try {
+      phase = 'running native picker operation ' + step;
       await operations[step++]();
       if (step === operations.length) {
+        phase = 'checking the native selected directory';
         await checkSelectedDirectory(selectedDirectory, privateRoot);
         document.title = 'PASS_FILE_ACCESS_IPC';
       } else {
@@ -1014,12 +1029,12 @@ try {
       }
       button.disabled = false;
     } catch (error) {
-      document.title = 'FAIL: ' + error.name + ': ' + error.message;
+      document.title = 'FAIL: ' + phase + ': ' + error.name + ': ' + error.message;
     }
   };
   document.title = 'PICKER_READY_0';
 } catch (error) {
-  document.title = 'FAIL: ' + error.name + ': ' + error.message;
+  document.title = 'FAIL: ' + phase + ': ' + error.name + ': ' + error.message;
 }
 </script>`;
 
