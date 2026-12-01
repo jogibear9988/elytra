@@ -2,7 +2,6 @@
 """Stage relocatable experimental macOS apps, preserve notices, and sign ad hoc."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import plistlib
@@ -16,6 +15,7 @@ from native_package.icu_data import stage_runtime_icu_data
 from native_package.helper_inventory import helper_inventory
 from native_package.runtime_options import verify_libjs_revision
 from package_size import bundle_size
+from verify_release_artifacts import digest
 from build_code_oss import verify_sample as verify_code_oss_sample
 import sys
 
@@ -371,8 +371,9 @@ def main():
         json.dumps({name: bundle_size(stage / (name + ".app")) for name, _, _ in apps}, indent=2)
         + "\n"
     )
+    print("Writing checksums for the staged macOS packages", flush=True)
     hashes = {
-        str(file.relative_to(stage)): hashlib.sha256(file.read_bytes()).hexdigest()
+        str(file.relative_to(stage)): digest(file)
         for file in stage.rglob("*")
         if file.is_file() and not file.is_symlink()
     }

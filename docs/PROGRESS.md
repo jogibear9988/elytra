@@ -20330,6 +20330,16 @@ additional Path.stat calls from 1,506 to one. The in-flight
 `d0555f431` packaging process uses the previous verifier. Full
 package timing with this change remains unmeasured.
 
+## Bound checksum memory in the macOS packager
+
+The macOS package checksum pass now uses the release verifier's
+one-MiB streaming digest. It preserves the SHA-256 values and the
+existing package file selection, while avoiding a full-file allocation
+for each native library or sample asset. It announces the final
+checksum pass separately from copying and checking the Code-OSS seal.
+Checksum equivalence for empty, small and multi-chunk files passed
+alongside the Code-OSS sample-seal and release-artifact checks.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
