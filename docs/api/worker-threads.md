@@ -68,8 +68,10 @@ child stay local to it and are visible to workers that child creates later.
 ## Messages and limits
 
 Messages are independent snapshots of plain objects, arrays, strings, numbers,
-bigints, ArrayBuffers and Uint8Arrays/Buffers. Cycles and repeated references are
-preserved within the supported graph; Buffer values arrive as Uint8Arrays.
+bigints, ArrayBuffers, Uint8Arrays/Buffers, maps and sets. Cycles and repeated
+references are preserved within the supported graph. Buffer values arrive as
+Uint8Arrays. Maps and sets preserve entry order and identity relationships.
+They arrive as base `Map` and `Set` instances without custom properties.
 Shared memory, transfer/detachment, other typed-array classes, custom prototypes
 and unsupported object kinds reject rather than silently changing their semantics.
 
@@ -77,12 +79,13 @@ and unsupported object kinds reject rather than silently changing their semantic
 realm. Worker messages and `structuredClone()` reject a marked plain object
 with `DataCloneError`, including when the object is nested. Marking adds no
 visible properties. Primitive values are ignored and Proxies throw `TypeError`.
-Marking an array, ArrayBuffer or byte view keeps that value cloneable. Objects
-inside an array still follow their own marks.
+Marking an array, ArrayBuffer, byte view, map or set keeps that value
+cloneable. Nested objects still follow their own marks.
 
 Limits are depth 128, 65,536 graph nodes, 131,072 properties, 4,194,304 UTF-16 string
 code units, one MiB of aggregate binary backing storage and eight MiB encoded
-wire per message. Each native direction queues at most 64 messages and 16 MiB.
+wire per message. The property limit counts each map key and value separately
+and each set member once. Each native direction queues at most 64 messages and 16 MiB.
 Queue exhaustion fails explicitly. No JavaScript object or GC handle crosses a
 thread: native queues own bytes and each receiving VM materializes its own values.
 

@@ -105,6 +105,22 @@ GC::Ref<JS::Object> create_structured_clone_types_host(JS::Realm& realm)
                 && !JS::host_class_of(value.as_object()));
         },
         1, JS::default_attributes);
+    result->define_native_function(
+        realm, "collectionKind"_utf16,
+        +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+            auto value = vm.argument(0);
+            if (!value.is_object())
+                return JS::Value(0);
+            switch (value.as_object().engine_class_id()) {
+            case JS_LAYOUT_CLASS_ID_MAP:
+                return JS::Value(1);
+            case JS_LAYOUT_CLASS_ID_SET:
+                return JS::Value(2);
+            default:
+                return JS::Value(0);
+            }
+        },
+        1, JS::default_attributes);
     return *result;
 }
 }

@@ -20,6 +20,10 @@ CASES = {
             "PASS worker uncaught error and nonzero exit preserve parent lifetime",
         ],
     ),
+    "collections.mjs": (
+        15,
+        ["PASS worker Map and Set snapshots preserve internal brands, membership and cycles"],
+    ),
     "environment.mjs": (
         15,
         [

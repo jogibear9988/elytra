@@ -1,8 +1,42 @@
 /* Generated from mite/modules/workers/index.mjs; edit the ESM source. */
 (function () {
 'use strict';
+// mite/runtime/bootstrap/clone/collections.mjs
+function createCollectionSnapshots() {
+  const apply = Reflect.apply;
+  const mapEach = Map.prototype.forEach;
+  const setEach = Set.prototype.forEach;
+  function mapEntries(source, count) {
+    const entries = [];
+    apply(mapEach, source, [
+      (value, key) => {
+        count(2);
+        entries[entries.length] = [key, value];
+      }
+    ]);
+    return entries;
+  }
+  function setValues(source, count) {
+    const values = [];
+    apply(setEach, source, [
+      (value) => {
+        count(1);
+        values[values.length] = value;
+      }
+    ]);
+    return values;
+  }
+  return { mapEntries, setValues };
+}
+
 // mite/modules/workers/clone.mjs
 function createClone(types, isMarkedUncloneable) {
+  const { mapEntries, setValues } = createCollectionSnapshots();
+  const apply = Reflect.apply;
+  const MapCtor = Map;
+  const SetCtor = Set;
+  const mapSet = Map.prototype.set;
+  const setAdd = Set.prototype.add;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const arrayBufferBytes = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
@@ -29,6 +63,12 @@ function createClone(types, isMarkedUncloneable) {
         fail("Worker message string budget exceeded");
       }
       return value2;
+    }
+    function countProperties(count) {
+      properties += count;
+      if (properties > 131072) {
+        fail("Worker message property budget exceeded");
+      }
     }
     function visit(value2, depth) {
       if (depth > 128) {
@@ -67,7 +107,21 @@ function createClone(types, isMarkedUncloneable) {
       const id = nodes.length;
       seen.set(value2, id);
       nodes.push(null);
-      if (types.isArrayBuffer(value2) || types.isUint8Array(value2)) {
+      const collection = types.collectionKind(value2);
+      if (collection === 1) {
+        const entries = mapEntries(value2, countProperties);
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          entries[i] = [visit(entry[0], depth + 1), visit(entry[1], depth + 1)];
+        }
+        nodes[id] = ["m", entries];
+      } else if (collection === 2) {
+        const values = setValues(value2, countProperties);
+        for (let i = 0; i < values.length; i++) {
+          values[i] = visit(values[i], depth + 1);
+        }
+        nodes[id] = ["s", values];
+      } else if (types.isArrayBuffer(value2) || types.isUint8Array(value2)) {
         if (types.isUint8Array(value2)) {
           const backing = typedBuffer.call(value2);
           if (types.isSharedArrayBuffer(backing)) {
@@ -101,12 +155,12 @@ function createClone(types, isMarkedUncloneable) {
             fail("Object is marked as uncloneable");
           }
           if (proto(value2) !== Object.prototype && proto(value2) !== null) {
-            fail("This worker clone supports plain objects, arrays and byte buffers");
+            fail("This worker clone supports plain objects, arrays, collections and byte buffers");
           }
         }
         const names = keys(value2);
-        properties += names.length;
-        if (properties > 131072 || array && value2.length > 65536) {
+        countProperties(names.length);
+        if (array && value2.length > 65536) {
           fail("Worker message property budget exceeded");
         }
         const entries = names.map((name) => [string(name), visit(value2[name], depth + 1)]);
@@ -142,6 +196,12 @@ function createClone(types, isMarkedUncloneable) {
       }
       if (node[0] === "o") {
         return {};
+      }
+      if (node[0] === "m") {
+        return new MapCtor();
+      }
+      if (node[0] === "s") {
+        return new SetCtor();
       }
       if (node[0] === "v") {
         return null;
@@ -197,14 +257,32 @@ function createClone(types, isMarkedUncloneable) {
     }
     let properties = 0;
     for (let id = 0; id < nodes.length; id++) {
-      if (nodes[id][0] !== "a" && nodes[id][0] !== "o") {
+      const [kind, entries] = nodes[id];
+      if (kind !== "a" && kind !== "o" && kind !== "m" && kind !== "s") {
         continue;
       }
-      if (!Array.isArray(nodes[id][1])) {
+      if (!Array.isArray(entries)) {
         fail("Invalid worker properties");
       }
-      for (const pair of nodes[id][1]) {
-        if (++properties > 131072 || !Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || nodes[id][0] === "a" && pair[0] === "length" || Object.hasOwn(objects[id], pair[0])) {
+      properties += entries.length * (kind === "m" ? 2 : 1);
+      if (properties > 131072) {
+        fail("Worker message property budget exceeded");
+      }
+      if (kind === "s") {
+        for (const value of entries) {
+          apply(setAdd, objects[id], [unpack(value)]);
+        }
+        continue;
+      }
+      for (const pair of entries) {
+        if (!Array.isArray(pair) || pair.length !== 2) {
+          fail("Invalid worker property");
+        }
+        if (kind === "m") {
+          apply(mapSet, objects[id], [unpack(pair[0]), unpack(pair[1])]);
+          continue;
+        }
+        if (typeof pair[0] !== "string" || kind === "a" && pair[0] === "length" || Object.hasOwn(objects[id], pair[0])) {
           fail("Invalid worker property");
         }
         define(objects[id], pair[0], {

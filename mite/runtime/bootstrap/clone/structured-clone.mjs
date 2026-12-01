@@ -1,5 +1,9 @@
 /** Bounded, destination-owned structured copies; no serialization or transfer emulation. */
+import createCollectionSnapshots from './collections.mjs';
+
 export default function createStructuredClone(host) {
+  const { mapEntries, setValues } = createCollectionSnapshots();
+
   const apply = Reflect.apply;
   const keys = Object.keys;
   const descriptor = Object.getOwnPropertyDescriptor;
@@ -29,16 +33,13 @@ export default function createStructuredClone(host) {
     isArrayBuffer,
     isTypedArray,
     isDataView,
-    isOrdinaryObject
+    isOrdinaryObject,
+    collectionKind
   } = host.types;
   const mapHas = Map.prototype.has;
   const mapGet = Map.prototype.get;
   const mapSet = Map.prototype.set;
-  const mapEach = Map.prototype.forEach;
-  const mapSize = descriptor(Map.prototype, 'size').get;
-  const setEach = Set.prototype.forEach;
   const setAdd = Set.prototype.add;
-  const setSize = descriptor(Set.prototype, 'size').get;
   const dateTime = Date.prototype.getTime;
   const regexpSource = descriptor(RegExp.prototype, 'source').get;
   const bigintString = BigInt.prototype.toString;
@@ -213,8 +214,8 @@ export default function createStructuredClone(host) {
       return value;
     }
 
-    function property() {
-      if (++properties > 131072) {
+    function property(count = 1) {
+      if ((properties += count) > 131072) {
         fail('Structured clone property budget exceeded');
       }
     }
@@ -313,25 +314,22 @@ export default function createStructuredClone(host) {
         }
         return remember(source, new RegExpCtor(string(regexp.value), encoded));
       }
-      if (brand(mapSize, source)) {
+      const collection = collectionKind(source);
+      if (collection === 1) {
         const result = remember(source, new MapCtor());
-        apply(mapEach, source, [
-          (v, k) => {
-            property();
-            property();
-            apply(mapSet, result, [visit(k, depth + 1), visit(v, depth + 1)]);
-          }
-        ]);
+        const entries = mapEntries(source, property);
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          apply(mapSet, result, [visit(entry[0], depth + 1), visit(entry[1], depth + 1)]);
+        }
         return result;
       }
-      if (brand(setSize, source)) {
+      if (collection === 2) {
         const result = remember(source, new SetCtor());
-        apply(setEach, source, [
-          (v) => {
-            property();
-            apply(setAdd, result, [visit(v, depth + 1)]);
-          }
-        ]);
+        const values = setValues(source, property);
+        for (let i = 0; i < values.length; i++) {
+          apply(setAdd, result, [visit(values[i], depth + 1)]);
+        }
         return result;
       }
       const isArray = array(source);

@@ -21242,3 +21242,21 @@ queue order and close behavior. All 172 standalone Release tests and
 28,419 documentation links and resources passed. Transferring ports
 between workers, Web-style port events and hosted platform acceptance
 remain open.
+
+## Carry Map and Set through native Worker snapshots
+
+Worker startup data and both message directions now reconstruct Map and
+Set in the receiving realm. The encoder reads the real LibJS brands and
+snapshots collection membership before visiting keys or values. The same
+membership snapshot is used by standalone structuredClone, so getters
+cannot add or remove entries from a collection already being copied.
+Cycles and aliases survive reconstruction within the existing graph and
+property budgets.
+
+The Node 24.15 differential, macOS ARM64 Mite and Firefly-as-Node passed
+native worker startup and round-trip checks, along with synchronous local
+port and standalone structuredClone checks. The native runtimes also
+rejected a map over the property budget without delivering a partial
+message. All 172 standalone Release tests and 28,420 documentation links
+and resources passed. Worker transfer lists, additional wire types and
+hosted platform acceptance remain open.

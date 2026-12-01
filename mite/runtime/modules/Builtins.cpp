@@ -363,7 +363,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         host->define_direct_property(
             "events"_utf16, TRY(builtin("events")), JS::default_attributes);
         host->define_direct_property(
-            "types"_utf16, create_util_types_host(m_realm), JS::default_attributes);
+            "types"_utf16, create_structured_clone_types_host(m_realm), JS::default_attributes);
         host->define_direct_property("path"_utf16, TRY(builtin("path")), JS::default_attributes);
         auto url = TRY(builtin("url"));
         host->define_direct_property(
