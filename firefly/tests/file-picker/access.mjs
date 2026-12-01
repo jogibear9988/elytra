@@ -143,6 +143,18 @@ try {
     check(removal.status === 'fulfilled' && competing.status === 'rejected' &&
       competing.reason.name === 'NoModificationAllowedError',
       'pending recursive removal excludes opens through descendant handles');
+    // Idle aliases outnumber the browser's descriptor budget. A live writer
+    // must keep its own grant until publication, even while aliases reopen.
+    const liveWriter = await destinationAlias.createWritable({ mode: 'exclusive' });
+    const aliases = [];
+    for (let index = 0; index < 260; ++index) {
+      aliases.push(await parent.getFileHandle('target.txt'));
+    }
+    await liveWriter.write('still open');
+    await liveWriter.close();
+    check(await (await aliases[0].getFile()).text() === 'still open' &&
+      await aliases.at(-1).isSameEntry(aliases[0]),
+      'retained worker aliases reopen after an active writer publishes');
     await directory.removeEntry('pending-mutations', { recursive: true });
   }
 
@@ -1361,9 +1373,11 @@ const server = createServer((request, response) => {
   if (request.url === '/worker.js' || request.url === '/clone-worker.js') {
     response.setHeader('content-type', 'text/javascript');
     const checkPrivateMove = Boolean(process.env.ELYTRA_TEST_PRIVATE_MOVE);
-    response.end(request.url === '/worker.js'
-      ? `const checkPrivateMove = ${checkPrivateMove};\n${workerSource}`
-      : cloneWorker);
+    response.end(
+      request.url === '/worker.js'
+        ? `const checkPrivateMove = ${checkPrivateMove};\n${workerSource}`
+        : cloneWorker
+    );
     return;
   }
   if (request.url === '/reopen-profile-worker.js') {

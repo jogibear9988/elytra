@@ -3926,10 +3926,10 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..dd6013f3fac0862f6e8c3f8decdc5060bdad204e
+index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2dc583c402
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,876 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -4135,6 +4135,14 @@ index 0000000000000000000000000000000000000000..dd6013f3fac0862f6e8c3f8decdc5060
 +    return true;
 +}
 +
++static void release_token(HTML::EnvironmentSettingsObject& environment, String token)
++{
++    JsonObject options;
++    options.set("operation"sv, "release"sv);
++    options.set("token"sv, move(token));
++    request(environment, move(options), [](JsonObject, ByteBuffer) { });
++}
++
 +GC::Ptr<FileSystemHandle> FileSystemHandle::from_grant(DOM::Document& document, JsonObject const& metadata)
 +{
 +    return from_grant(document.relevant_settings_object(), metadata);
@@ -4272,14 +4280,17 @@ index 0000000000000000000000000000000000000000..dd6013f3fac0862f6e8c3f8decdc5060
 +            return;
 +        }
 +
-+        if (self->m_token.is_empty()) {
-+            self->m_token = token.release_value();
-+        } else {
-+            JsonObject release;
-+            release.set("operation"sv, "release"sv);
-+            release.set("token"sv, token.release_value());
-+            request(self->environment(), move(release), [](JsonObject, ByteBuffer) { });
++        if (self->is_origin_private() && !HTML::window_from_global_object(self->environment().global_object())) {
++            // An origin-private worker locator owns no persistent grant. The
++            // browser consumes the reopened token when dispatching the operation.
++            callback(token.release_value(), {});
++            return;
 +        }
++
++        if (self->m_token.is_empty())
++            self->m_token = token.release_value();
++        else
++            release_token(self->environment(), token.release_value());
 +        callback(self->m_token, {});
 +    });
 +}
@@ -4301,6 +4312,8 @@ index 0000000000000000000000000000000000000000..dd6013f3fac0862f6e8c3f8decdc5060
 +        other->with_native_token([self = move(self), options = move(options), completion = move(completion)](
 +                                      ErrorOr<String> token, JsonObject error) mutable {
 +            if (token.is_error()) {
++                if (self->is_origin_private() && !HTML::window_from_global_object(self->environment().global_object()))
++                    release_token(self->environment(), *options.get_string("token"sv));
 +                completion(move(error), {});
 +                return;
 +            }

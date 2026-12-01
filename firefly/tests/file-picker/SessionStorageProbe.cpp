@@ -146,6 +146,55 @@ int main(int argc, char** argv)
             "a restored handle at the grant limit retains write access");
     }
 
+    {
+        Grants grants;
+        auto root = MUST(grants.admit_private(worker, view(canonical), "worker-lease-lifetime"sv));
+        auto target
+            = MUST(grants.child(worker, root.token, "writer.txt"sv, Grants::Kind::File, true));
+        auto source
+            = MUST(grants.child(worker, root.token, "reader.txt"sv, Grants::Kind::File, true));
+        auto snapshot_source
+            = MUST(grants.child(worker, root.token, "snapshot.txt"sv, Grants::Kind::File, true));
+
+        auto writer = MUST(grants.begin_write(worker, target.token, false));
+        auto sync = MUST(grants.begin_sync(worker, source.token, false, false));
+        auto snapshot = MUST(grants.begin_snapshot(worker, snapshot_source.token, view(canonical)));
+        auto cursor = MUST(grants.begin_iteration(worker, root.token));
+        for (auto const* grant : { &target, &source, &snapshot_source, &root }) {
+            require(grants.consume_worker_private_grant(worker, grant->token)
+                    && !grants.consume_worker_private_grant(worker, grant->token),
+                "an origin-private backing grant is consumed exactly once");
+        }
+
+        for (size_t i = 0; i < Grants::max_grants + 4; ++i) {
+            auto transient = MUST(grants.reopen_private(
+                worker, view(canonical), "worker-lease-lifetime"sv, {}, Grants::Kind::Directory));
+            require(grants.consume_worker_private_grant(worker, transient.token),
+                "each new transient grant can be consumed");
+            grants.collect_consumed_worker_grants();
+            require(grants.begin_iteration(worker, transient.token).is_error(),
+                "an idle consumed grant no longer exposes its descriptor");
+        }
+
+        MUST(grants.write(worker, writer, 0, "leased"sv.bytes()));
+        MUST(grants.finish_write(worker, writer, true));
+        require(MUST(grants.sync_size(worker, sync)) == 0,
+            "a live sync handle survives collection of idle grants");
+        grants.close_sync(worker, sync);
+        auto completed_snapshot = MUST(grants.prepare_snapshot(worker, snapshot.token));
+        require(completed_snapshot.ptr() != nullptr, "a live snapshot keeps its backing grant");
+        require(MUST(grants.next_entries(worker, cursor, 4)).entries.size() == 3,
+            "a live cursor survives collection of idle grants");
+        grants.close_iteration(worker, cursor);
+
+        grants.collect_consumed_worker_grants();
+        require(grants.begin_iteration(worker, root.token).is_error()
+                && grants.read(worker, target.token, 0, 3).is_error()
+                && grants.read(worker, source.token, 0, 3).is_error()
+                && grants.read(worker, snapshot_source.token, 0, 3).is_error(),
+            "a consumed grant is reclaimed after its last operation ends");
+    }
+
     QByteArray first_profile;
     {
         auto session = BrowsingSession::create(IsPrivate::Yes);

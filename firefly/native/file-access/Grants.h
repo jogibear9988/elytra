@@ -170,6 +170,12 @@ public:
 
     void close_iteration(Document, String const& cursor_token);
 
+    // Worker OPFS requests consume the descriptor grant. An active writer,
+    // access handle, snapshot or cursor can continue to use its backing entry.
+    bool consume_worker_private_grant(Document, String const& token);
+
+    void collect_consumed_worker_grants();
+
     void release(Document, String const& token);
 
     void revoke_all();
@@ -192,6 +198,7 @@ private:
         Optional<NativeReference> native_reference;
         bool readable { true };
         bool read_denied { false };
+        bool worker_consumed { false };
     };
 
     struct Cursor;

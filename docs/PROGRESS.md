@@ -19994,6 +19994,25 @@ directory cursors. The updated file-system patch applies after the
 unchanged GeometryUtils patch on `d9e818f874`. Full builds and platform
 acceptance for this patch revision are pending.
 
+## Reclaim idle origin-private worker grants
+
+Origin-private worker file and directory handles retain locators while
+idle. The browser validates and reopens a locator for an operation,
+then consumes that temporary descriptor grant. An active writer,
+synchronous access handle, snapshot or directory cursor keeps its
+backing grant until it ends. The 256-grant provider limit stays in force
+for descriptors. The worker's native file picker grants retain their
+existing lifetime.
+
+The macOS ARM64 `6ac468845` relink passed all 90 cases of the imported
+tentative cross-primitive worker WPT. A separate hidden browser run
+retained 260 live JavaScript aliases while a writer stayed open, then
+verified the committed bytes through the aliases. The native session
+probe passed explicit collection and survival tests for writers,
+synchronous handles, snapshots and cursors. The patch stack applies
+on `d9e818f874`. Full builds and hosted acceptance of this revision
+remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

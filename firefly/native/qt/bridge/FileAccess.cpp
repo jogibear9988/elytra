@@ -5,6 +5,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/ScopeGuard.h>
 #include <LibIPC/FireflyBootstrap.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -636,6 +637,19 @@ namespace {
         }
     };
 
+    void discard_worker_locator_grant(WorkerReply const& reply, FileAccessGrants& grants)
+    {
+        if (!reply.metadata.has("privatePath"sv))
+            return;
+        auto token = reply.metadata.get_string("token"sv);
+        if (!token.has_value())
+            return;
+        // The worker retains only a locator for an idle handle. Preserve the
+        // reply shape for WebIDL construction without keeping a descriptor.
+        grants.release(reply.document, *token);
+        reply.metadata.set("token"sv, ""sv);
+    }
+
     NeverDestroyed<SessionFileStorage> session_file_storage;
 
     QByteArray canonical_profile_path()
@@ -975,8 +989,12 @@ namespace {
                 operation->bytes_as_string_view(), options);
             if (directory.is_error())
                 reply.fail(directory.error());
-            else
+            else {
                 reply.send(handle_info(directory.value()));
+                if (*operation == "getPrivateDirectory"sv)
+                    discard_worker_locator_grant(reply, *position->second.grants);
+            }
+
             return reply.take();
         }
 
@@ -985,14 +1003,26 @@ namespace {
             return reply.take();
         }
 
+        auto& grants = *position->second.grants;
+        ScopeGuard collect_grants = [&] { grants.collect_consumed_worker_grants(); };
+        auto token = options.get_string("token"sv);
+        auto other = options.get_string("other"sv);
+        if ((token.has_value() && !grants.consume_worker_private_grant(reply.document, *token))
+            || (other.has_value()
+                && !grants.consume_worker_private_grant(reply.document, *other))) {
+            reply.fail("NotAllowedError"sv);
+            return reply.take();
+        }
+
         auto name = operation->bytes_as_string_view();
-        if (dispatch_snapshot(reply, *position->second.grants, *session, name, options))
+        if (dispatch_snapshot(reply, grants, *session, name, options))
             return reply.take();
         if (name.starts_with("sync"sv))
-            dispatch_sync_operation(reply, *position->second.grants, name, options, bytes.bytes());
+            dispatch_sync_operation(reply, grants, name, options, bytes.bytes());
         else
-            dispatch_handle_operation(
-                reply, *position->second.grants, name, options, bytes.bytes());
+            dispatch_handle_operation(reply, grants, name, options, bytes.bytes());
+        if (name == "child"sv)
+            discard_worker_locator_grant(reply, grants);
         return reply.take();
     }
 
