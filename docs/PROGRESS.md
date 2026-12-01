@@ -20683,3 +20683,15 @@ still govern cache installation and executable selection.
 Both direct endpoints delivered binaries matching their pinned size and
 SHA-512 locally. All eight downloader and bootstrap controls passed.
 The next hosted jobs verify native execution and compilation.
+
+## Build Mite on Ladybird 8a5257c5c
+
+The native macOS ARM64 Release executable reported the full
+`8a5257c5ce426957e3d152ac405cfc61ef421129` engine revision.
+The Big5 decoding probe returned U+4E2D using the pinned full ICU data.
+After installing all three locked npm test toolsets, the full CTest
+run passed 172 of 172 tests in 67.18 seconds.
+
+The patched Firefly Release configuration, source adapter guards and
+native dependency checks passed. Renderer compilation and browser
+acceptance were still running when the Mite suite finished.
