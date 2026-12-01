@@ -20548,6 +20548,20 @@ cases passed in 58.15 seconds, including the expanded child-process
 suite and the Windows-style checkout integrity check. Hosted Linux
 and Windows acceptance of this change remains open.
 
+## Bootstrap the pinned Windows x64 vcpkg executable through the asset API
+
+Windows run `46634265225` failed before Mite configuration when
+the direct `vcpkg.exe` download returned HTTP 618. The native Windows
+x64 bootstrap now selects the official release asset for the pinned
+tool tag and verifies its SHA-512 before running the native version
+command. The Linux runner `46634265339` already passed the equivalent
+verified bootstrap step and reached CMake configuration.
+
+The official Windows executable was downloaded locally. Its release
+digest, x64 PE header, pinned SHA-512 and cache reuse passed, along
+with the bootstrap selection and redirect tests. Native Windows
+execution and the full CI gate require the next hosted run.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

@@ -99,6 +99,40 @@ class PrefetchControls(unittest.TestCase):
                 install.assert_not_called()
                 run.assert_called_once_with(root / "bootstrap-vcpkg.sh", "-disableMetrics")
 
+    def test_windows_bootstrap_selects_the_pinned_x64_executable(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            metadata = root / "scripts/vcpkg-tool-metadata.txt"
+            metadata.parent.mkdir()
+            metadata.write_text(f"VCPKG_TOOL_RELEASE_TAG={bootstrap.VCPKG_TOOL_TAG}\n")
+            with (
+                patch.multiple(
+                    bootstrap.platform,
+                    system=lambda: "Windows",
+                    machine=lambda: "AMD64",
+                ),
+                patch.dict(os.environ, {"PROCESSOR_ARCHITEW6432": ""}),
+                patch.object(bootstrap, "install_release_asset") as install,
+                patch.object(bootstrap, "run") as run,
+            ):
+                bootstrap.bootstrap_vcpkg(root)
+                install.assert_called_once_with(
+                    bootstrap.VCPKG_WINDOWS_X64,
+                    root / "vcpkg.exe",
+                    executable=False,
+                    replace_existing=True,
+                )
+                run.assert_called_once_with(
+                    root / "vcpkg.exe", "version", "--disable-metrics", cwd=root
+                )
+                self.assertTrue((root / "vcpkg.disable-metrics").is_file())
+                install.reset_mock()
+                run.reset_mock()
+                with patch.dict(os.environ, {"PROCESSOR_ARCHITEW6432": "ARM64"}):
+                    bootstrap.bootstrap_vcpkg(root)
+                install.assert_not_called()
+                run.assert_called_once()
+
     def test_only_first_https_release_cdn_redirect_is_admitted(self):
         handler = asset.ReleaseRedirect(asset.PCRE2.api)
         cdn = "https://release-assets.githubusercontent.com/pcre2"

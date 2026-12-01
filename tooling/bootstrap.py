@@ -19,38 +19,52 @@ VCPKG_LINUX_X64 = ReleaseAsset(
     "f51de3c3191c451c57eb4234322cc10515365c6dbe3e4968793e35cc64c6f101fe02bf52f3d2061e208c2a81dc629cf8b2beffb86b6eb3cae967c813787d611f",
 )
 
+VCPKG_WINDOWS_X64 = ReleaseAsset(
+    "vcpkg.exe",
+    "https://api.github.com/repos/microsoft/vcpkg-tool/releases/assets/690264732",
+    6836024,
+    "18a3ac319fc494fd5ecd795c74d3a1f327e5b7c335fb7d697b5e9e236990a4e6a5433a70fe48a88e8f267349b6d07946426e130c60a1a801dfaf089b3084d6c0",
+)
+
 
 def run(*args, cwd=ROOT):
     subprocess.run(list(map(str, args)), cwd=cwd, check=True)
 
 
 def bootstrap_vcpkg(vcpkg):
-    if os.name == "nt":
-        run("cmd", "/c", vcpkg / "bootstrap-vcpkg.bat", "-disableMetrics")
-        return
-
+    system = platform.system()
+    machine = platform.machine().lower()
+    asset = None
+    if system == "Linux" and machine == "x86_64" and platform.libc_ver()[0] == "glibc":
+        asset = VCPKG_LINUX_X64
     if (
-        platform.system() == "Linux"
-        and platform.machine() == "x86_64"
-        and platform.libc_ver()[0] == "glibc"
+        system == "Windows"
+        and machine in {"amd64", "x86_64"}
+        and os.environ.get("PROCESSOR_ARCHITEW6432", "").lower() != "arm64"
     ):
+        asset = VCPKG_WINDOWS_X64
+
+    if asset is not None:
         metadata = dict(
             line.split("=", 1)
             for line in (vcpkg / "scripts/vcpkg-tool-metadata.txt").read_text().splitlines()
             if line.startswith("VCPKG_")
         )
         if metadata["VCPKG_TOOL_RELEASE_TAG"] == VCPKG_TOOL_TAG:
-            if metadata["VCPKG_GLIBC_SHA"] != VCPKG_LINUX_X64.sha512:
+            if asset is VCPKG_LINUX_X64 and metadata["VCPKG_GLIBC_SHA"] != asset.sha512:
                 raise ValueError("Pinned vcpkg Linux tool SHA-512 does not match its release")
-            executable = vcpkg / "vcpkg"
+            executable = vcpkg / ("vcpkg.exe" if system == "Windows" else "vcpkg")
             install_release_asset(
-                VCPKG_LINUX_X64, executable, executable=True, replace_existing=True
+                asset, executable, executable=system == "Linux", replace_existing=True
             )
             run(executable, "version", "--disable-metrics", cwd=vcpkg)
             (vcpkg / "vcpkg.disable-metrics").touch()
             return
 
-    run(vcpkg / "bootstrap-vcpkg.sh", "-disableMetrics")
+    if os.name == "nt":
+        run("cmd", "/c", vcpkg / "bootstrap-vcpkg.bat", "-disableMetrics")
+    else:
+        run(vcpkg / "bootstrap-vcpkg.sh", "-disableMetrics")
 
 
 def main():
