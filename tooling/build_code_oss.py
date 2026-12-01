@@ -110,29 +110,32 @@ def inventory(root, *, physical_only=False):
     records = []
     for item in sorted(root.rglob("*")):
         name = item.relative_to(root).as_posix()
-        attributes = getattr(item.lstat(), "st_file_attributes", 0)
+        status = item.lstat()
+        mode = status.st_mode
+        is_symlink = stat.S_ISLNK(mode)
+        attributes = getattr(status, "st_file_attributes", 0)
         is_reparse = bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        if physical_only and (is_reparse or item.is_symlink()):
+        if physical_only and (is_reparse or is_symlink):
             raise ValueError("Code-OSS physical layout contains a link: " + name)
         if item.name == ".DS_Store" or name in (INVENTORY, "BUILD.json"):
             continue
-        if is_reparse and not item.is_symlink():
+        if is_reparse and not is_symlink:
             raise ValueError("Unsupported Code-OSS reparse point: " + name)
-        if item.is_symlink():
+        if is_symlink:
             target = os.readlink(item)
             if os.path.isabs(target) or not item.resolve(strict=True).is_relative_to(root):
                 raise ValueError("Code-OSS sample symlink escapes stage: " + name)
             records.append({"path": name, "symlink": target})
-        elif item.is_file():
+        elif stat.S_ISREG(mode):
             records.append(
                 {
                     "path": name,
-                    "bytes": item.stat().st_size,
+                    "bytes": status.st_size,
                     "sha256": digest(item),
-                    "executable": bool(item.stat().st_mode & 0o111),
+                    "executable": bool(mode & 0o111),
                 }
             )
-        elif not item.is_dir():
+        elif not stat.S_ISDIR(mode):
             raise ValueError("Unsupported Code-OSS sample entry: " + name)
     return records
 

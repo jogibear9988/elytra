@@ -20315,6 +20315,21 @@ cases in 87.44 seconds with the pinned full ICU data archive.
 The executable reports the full `f6c21ce0a` revision and decodes Big5.
 The native renderer and browser gates are still running.
 
+## Reuse filesystem metadata while sealing Code-OSS
+
+The Code-OSS inventory reads the physical type, size and execute
+mode from one lstat per entry. File contents are still hashed and
+internal symlink targets are still resolved within the package root.
+The packager announces source verification and copied-payload
+verification before their potentially long passes.
+
+Sample source-seal, internal-link, escape, copied-payload drift
+and release-artifact checks passed. A comparison on a tree of
+502 sealed records produced identical inventories and reduced
+additional Path.stat calls from 1,506 to one. The in-flight
+`d0555f431` packaging process uses the previous verifier. Full
+package timing with this change remains unmeasured.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

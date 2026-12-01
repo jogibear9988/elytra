@@ -116,8 +116,10 @@ def stage_bundle(
     # pnpm and the compiler's out -> src alias use relative internal links.
     # Dereferencing them would change the sealed graph and can duplicate cycles.
     shutil.copytree(application, resources / "app", ignore=omit_dependencies, symlinks=code_oss)
-    if code_oss and verify_code_oss_sample(resources / "app") != code_oss_metadata:
-        raise ValueError("Staged Code-OSS sample differs from the verified source metadata")
+    if code_oss:
+        print("Verifying the copied Code-OSS payload before signing", flush=True)
+        if verify_code_oss_sample(resources / "app") != code_oss_metadata:
+            raise ValueError("Staged Code-OSS sample differs from the verified source metadata")
     if dependency_lock.is_file() and not bundled:
         metadata = json.loads((application / "BUILD.json").read_text())
         if (
@@ -252,6 +254,8 @@ def main():
         parser.error("Output exists; use a fresh staging directory")
     verify_designer_shell(designer, required=True)
     code_oss = args.code_oss.resolve() if args.code_oss else None
+    if code_oss:
+        print("Verifying the sealed Code-OSS source payload", flush=True)
     code_oss_metadata = verify_code_oss_sample(code_oss) if code_oss else None
     for file in [renderer / "bin/firefly", mite / "bin/mite", designer / "BUILD.json"]:
         if not file.is_file():
