@@ -123,15 +123,15 @@ saveButton.addEventListener('click', async () => {
 });
 ```
 
-| API | Released baseline |
+| API | Ladybird `677f1ade2` release candidate |
 | --- | --- |
 | `showOpenFilePicker()` | One or several files. Filters accept grouped extensions and native MIME mappings. |
 | `showSaveFilePicker()` | One destination with optional suggested filename and filters. |
 | `showDirectoryPicker()` | Read access by default. Pass `{ mode: 'readwrite' }` to select a folder for editing. |
 | `FileSystemDirectoryHandle` | Async iteration with `entries()`, `keys()`, `values()`, and `for await…of`. Use `getFileHandle()` and `getDirectoryHandle()` with `{ create: true }` on writable folders. `removeEntry()` supports recursive removal. `resolve()` returns an array of relative components or `null`. |
 | `FileSystemHandle` | Use `isSameEntry()` to compare native entries. `queryPermission()` reports the current state. `requestPermission()` can prompt for read or readwrite access after a user gesture. |
-| `FileSystemFileHandle.getFile()` | A snapshot with the file’s modification time and media type when recognized. Native file snapshots are limited to 16 MiB. Origin-private snapshots can use the full origin quota. A concurrent change can reject the snapshot. |
-| `FileSystemFileHandle.createWritable()` | Writable handles support `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. `keepExistingData` copies up to 16 MiB for native files. For origin-private files, the original and the staged copy both count against the quota. One writer can be open per handle. |
+| `FileSystemFileHandle.getFile()` | A snapshot with the file’s modification time and media type when recognized. Large native snapshots use protected file-backed storage. Origin-private files remain subject to the origin quota. A concurrent change can reject the snapshot. |
+| `FileSystemFileHandle.createWritable()` | Supports `write()`, `seek()`, `truncate()`, `close()`, `abort()`, and writer-based writes. The default `siloed` mode stages separate writers. Pass `{ mode: 'exclusive' }` for exclusive access. `keepExistingData` prepares a staged copy and charges origin-private copies against the quota. |
 
 For a file opened read-only, call `createWritable()` from a user gesture
 to prompt for write permission. The promise rejects with `NotAllowedError`
@@ -355,15 +355,13 @@ gates.
 
 ### Ladybird refresh candidate
 
-The candidate implements staged `siloed` and `exclusive` writable streams
-and the `FileSystemHandle.move()` overloads. The macOS ARM64 Release
-build at Ladybird `5773c58ab` passed the production picker, write,
-move, remove, worker, and native session fixtures. The expanded
-browser gate passed 319 of 326 assertions across 26 suites. Two
-outstanding assertions require Service Workers. The other five reflect
-expectations or helper calls in the pinned imported fixtures. The
-Firefly build is in progress for Ladybird `931c0447d`.
-[Validation details](../PROGRESS.md#validate-the-5773c58ab-firefly-browser-and-session-gates)
+The macOS ARM64 Release build at Ladybird `677f1ade2` passed the
+production picker, staged write, move, remove, worker and native session
+fixtures. The worker OPFS gate passed 90 cases. The expanded browser gate
+passed 319 of 326 assertions across 26 suites. Two open assertions require
+Service Workers. The other five reflect expectations or helper calls in
+the pinned imported fixtures.
+[Validation details](../PROGRESS.md#validate-firefly-on-ladybird-677f1ade2)
 
 The default `siloed` mode allows multiple writers to the same entry.
 Each writer starts with a separate stage and publishes it on close.
@@ -412,13 +410,10 @@ The reset respects open writer locks, including on descendants.
 
 ### Remaining compatibility
 
-The accepted pin supports one active staged writer per handle. A staged
-save can reject if another writer replaced the backing file first.
-The [File System Standard] describes writable stream semantics.
-
-The native file-grant provider, drag-and-drop handles, and shared-worker
-storage are verified on macOS. Linux and Windows runtime verification
-remain open.
+The candidate's native file-grant provider, drag-and-drop handles and
+shared-worker storage have macOS acceptance. Linux and Windows runtime
+verification remains open. See the [File System Standard] for the web
+contract and the validation results above for this candidate's coverage.
 
 The private-session backend keeps origin-private files and remembered
 picker permissions in a protected temporary directory shared by the views

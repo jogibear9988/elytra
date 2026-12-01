@@ -26,7 +26,7 @@ The matching Linux and Windows development jobs passed for
 Designer edit and window-control workflow and the Code-OSS folder
 switch, extension activation, save and terminal workflow. Both local previews
 also passed signature and LibJS revision checks after ZIP extraction to a
-separate directory. The latest Windows package component workflow passed its
+separate directory. The Windows package component workflow passed its
 relocated Launcher and PE fixtures. Hosted renderer and full release jobs
 remain pending. [Windows package component run](https://github.com/jogibear9988/elytra/actions/runs/46612950403)
 
@@ -36,6 +36,13 @@ the PE packager's relocation checks. Its launcher runs a small native test
 runtime to verify package paths and placement. These results cover sample
 compilation and package assembly and leave the Firefly desktop confinement
 and real application acceptance gates in force.
+
+The current macOS ARM64 packages on Ladybird `677f1ade2` pass local
+signature and engine-pin checks. The Designer smoke test passed after copying
+the signed bundle outside the SDK. It exercised the real editor, Monaco worker,
+HTML window controls and native minimization. The signed Code-OSS candidate
+passed the Cocoa folder switch, editor save and terminal workflow. The hosted
+release gates remain open.
 
 ## Current four-product pipeline
 

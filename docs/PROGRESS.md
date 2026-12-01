@@ -21005,3 +21005,21 @@ verified Windows security component and current macOS Code-OSS workflow.
 
 The candidate documentation site built 369 pages and passed all 28,403
 local link, resource and fragment checks.
+
+## Verify the relocated Designer package on 677f1ade2
+
+The locally signed macOS ARM64 Designer bundle passed deep signature and
+LibJS pin verification after copying it to an isolated temporary directory
+outside the SDK. The native Cocoa smoke test passed actual document editing
+and readback, Monaco startup, renderer privilege isolation, HTML window
+controls and native minimize/restore. The production loopback server tests
+passed the pinned resources, MIME types, HEAD and path rejection. The
+relocation fixture was removed after the batch.
+
+The File System Access reference now describes the verified `677f1ade2`
+candidate and removes the obsolete 16 MiB native snapshot and staged-copy
+limits from the API table. The different writable modes and platform
+verification limits are explicit. Hosted renderer and release checks stay open.
+
+The documentation build passed 369 pages and 28,404 local links,
+resources and fragments.
