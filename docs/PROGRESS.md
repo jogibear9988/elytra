@@ -21109,3 +21109,15 @@ the prior accepted package. Local syntax and focused style checks passed.
 The temporary payload was removed after testing. No new native .app size is
 claimed for the follow-up, and the hosted release candidate stays isolated
 from the local package cleanup until its checks finish.
+
+## Align published preview guidance with the verified Ladybird pin
+
+The Code-OSS compatibility record and packaging guide now identify the signed
+`677f1ade2` default-title-bar preview and its same-window folder, DNS, editor,
+terminal and process-lifetime evidence. The release guide records the measured
+local ARM64 bundle sizes and identifies the verified Windows AppContainer
+component. Complete hosted desktop and release acceptance remain open.
+
+The local site built 369 pages and passed all 28,409 local link, resource and
+fragment checks. Deep strict signature checks also passed on both current local
+Designer and Code-OSS bundles. No desktop launch was needed for this update.

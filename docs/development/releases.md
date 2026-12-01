@@ -6,14 +6,12 @@ pinned sources, builds the pinned Web Component Designer and explicitly partial
 Code-OSS samples, and requires native behavior before packaging. Node/pnpm/esbuild
 are build tools; there is no Node/V8/Electron runtime fallback.
 
-**Current limitation:** full native Windows desktop/helper confinement and packaging
-remain blocked. Win32 providers and guarded AppContainer/broker components exist,
-but their new native acceptance is pending; Browser-origin broker retention and
-backpressure remain unresolved. A component option cannot open the full runtime
-without its separately verified helper-role property. The required Windows job
-must fail rather than certify an incomplete desktop, so no complete macOS + Windows
-release can yet publish. There are no skip/continue-on-error success paths for a
-required native platform.
+The native Windows x64 AppContainer component passed token, file/process
+denial, network denial and broker-death checks. The integrated renderer and
+Browser-origin broker retention and backpressure remain open. The complete
+macOS and Windows release requires the native Windows desktop, helper-role
+and packaging checks to pass.
+[Windows AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/46675111310)
 
 Historical macOS packages passed at their recorded sources below. The
 `d9e818f874bb57ed3ee501bbe937cfe310c2305c` Ladybird candidate passed
@@ -41,8 +39,10 @@ The current macOS ARM64 packages on Ladybird `677f1ade2` pass local
 signature and engine-pin checks. The Designer smoke test passed after copying
 the signed bundle outside the SDK. It exercised the real editor, Monaco worker,
 HTML window controls and native minimization. The signed Code-OSS candidate
-passed the Cocoa folder switch, editor save and terminal workflow. The hosted
-release gates remain open.
+passed the Cocoa folder switch, editor save and terminal workflow. The local
+stripped Release bundles measure 249.4 MiB for Firefly, 283.5 MiB for Designer
+and 896.6 MiB for Code-OSS, uncompressed. The optional C++ size profile was
+disabled for these measurements. The hosted release gates remain open.
 
 ## Current four-product pipeline
 

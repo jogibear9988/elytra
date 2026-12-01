@@ -1,19 +1,20 @@
 # VS Code / Code-OSS compatibility target
 
-Status: **experimental**. The signed macOS ARM64 preview with Ladybird
-`d9e818f874` passed the workbench fixture with the default Code-OSS title bar
-after Firefly implemented `BrowserWindow.setSheetOffset()`. A separate
-native-title-bar run also passed. Broad desktop, extension and other-platform
-compatibility remains open. See the [packaging and launch guide](../guides/code-oss-packaging.md).
+Status: **experimental**. The signed macOS ARM64 preview on Ladybird
+`677f1ade2` passed the workbench fixture with the default Code-OSS title bar.
+Broad desktop, extension and other-platform compatibility remain open.
+See the [packaging and launch guide](../guides/code-oss-packaging.md).
 
 ## Local macOS launch on the refreshed Ladybird pin
 
-The fixture used the pinned `6531648f` sample payload through the packaged
-Cocoa Launcher. It switched folders in the same window, started the new
-CommonJS extension host, saved and read back an edit, exercised parent
-liveness and ran a real Bash terminal through exit status 17. Firefly exited
-normally with zero harness cleanup signals. The macOS release gate now tests
-the default title bar from the extracted archive.
+The fixture used the pinned `6531648f` sample through the packaged Cocoa
+Launcher. It switched folders in the same window and checked the IPv4-first
+DNS startup flag and effective lookup order in both CommonJS extension hosts.
+It saved an edit and verified the bytes from the parent test process. A real
+Bash terminal exited with status 17, and three timed checks confirmed the
+extension host's parent stayed alive. Firefly exited normally with all
+observed child processes gone. The macOS release gate exercises the default
+title bar from the extracted archive.
 
 On an earlier signed preview at `f9acbe91`, the native menu's
 **File → Open Folder…** action opened the Cocoa picker and made the selected
