@@ -20488,6 +20488,13 @@ Both suites passed on the completed macOS ARM64 `f6c21ce0a` Release
 binary using the patch's own test files. The hosted gates and the
 local `5773c58ab` renderer run remain pending.
 
+## Refresh the public File System Access validation status
+
+The API reference now identifies `f6c21ce0a` as the latest candidate
+with completed macOS browser coverage and `5773c58ab` as the in-flight
+browser candidate. The verified platform scope and the seven
+outstanding OPFS assertions are unchanged.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
