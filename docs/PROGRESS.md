@@ -21298,3 +21298,21 @@ serialization path. Native Worker throughput remains unmeasured.
 Transfer lists remain unsupported.
 All 172 standalone Release tests and 28,422 documentation links and
 resources passed. Hosted platform acceptance remains open.
+
+## Detach fixed ArrayBuffers on accepted Worker transfers
+
+Worker startup data, Worker messages and local MessagePort messages now
+accept fixed ArrayBuffers in the transfer list. After admission the
+sender loses access to the listed buffers and their views. Referenced
+transfers are read after serialization, so late writes during a getter
+are visible to the receiver. The native wire still copies the backing
+bytes. Duplicate, marked, invalid and failed sends are checked before
+detachment. Port-object transfer and structuredClone transfer remain
+unsupported.
+
+The Node 24.15, native macOS ARM64 Mite and Firefly-as-Node differential
+checked startup data, both worker directions, local ports, unused
+entries, iterable lists, marking and serialization failure. The native
+runtimes also checked queue refusal without detachment. All 172 standalone
+Release tests and 28,424 documentation links and resources passed.
+Hosted platform acceptance remains open.

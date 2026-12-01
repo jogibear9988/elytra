@@ -46,6 +46,10 @@ CASES = {
         10,
         ["PASS terminate re-references an unref worker until joined exit settles"],
     ),
+    "transfer.mjs": (
+        15,
+        ["PASS Worker and port ArrayBuffer transfers detach only after admission"],
+    ),
     "views.mjs": (
         15,
         ["PASS worker typed arrays and DataView preserve bounds, exact kinds and backing aliases"],

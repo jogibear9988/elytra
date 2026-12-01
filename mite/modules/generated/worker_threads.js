@@ -93,6 +93,7 @@ function createClone(types, isMarkedUncloneable) {
   const SetCtor = Set;
   const mapSet = Map.prototype.set;
   const setAdd = Set.prototype.add;
+  const setHas = Set.prototype.has;
   const Bytes = Uint8Array;
   const bytesSet = Bytes.prototype.set;
   const bytesView = Object.getPrototypeOf(Bytes.prototype);
@@ -114,7 +115,7 @@ function createClone(types, isMarkedUncloneable) {
   function fail(message) {
     throw new DOMException(message, "DataCloneError");
   }
-  function encode(value) {
+  function encode(value, transferred) {
     const seen = /* @__PURE__ */ new Map();
     const nodes = [];
     const binary = [];
@@ -200,7 +201,7 @@ function createClone(types, isMarkedUncloneable) {
         if (binaryBytes > maxBinaryBytes) {
           fail("Worker binary snapshot exceeds 1 MiB");
         }
-        binary[binary.length] = new Bytes(bytes);
+        binary[binary.length] = transferred && apply(setHas, transferred, [value2]) ? bytes : new Bytes(bytes);
         nodes[id] = ["b", length];
       } else if (types.isTypedArray(value2) || types.isDataView(value2)) {
         let view;
@@ -248,6 +249,9 @@ function createClone(types, isMarkedUncloneable) {
       const bytes = binary[i];
       apply(bytesSet, wire, [bytes, offset]);
       offset += apply(bytesLength, bytes, []);
+    }
+    if (offset !== wireLength) {
+      fail("A transferred buffer was detached during serialization");
     }
     return wire;
   }
@@ -404,7 +408,7 @@ function createMessagePorts({
   immediate,
   clone,
   clonePolicy,
-  transfer,
+  transfers,
   status
 }) {
   const capacity = 64;
@@ -523,7 +527,6 @@ function createMessagePorts({
         }
         state.queue.push(wire);
         state.bytes += wire.byteLength;
-        state.pump();
         return true;
       };
       if (!local) {
@@ -554,6 +557,8 @@ function createMessagePorts({
                   code: "ERR_WORKER_MESSAGING_FAILED"
                 })
               );
+            } else {
+              state.pump();
             }
           } else if (kind === "close") {
             close(this, state, (callback) => callback());
@@ -598,14 +603,19 @@ function createMessagePorts({
           code: "ERR_MISSING_ARGS"
         });
       }
-      transfer(transferList);
-      const wire = clone.encode(value);
+      const buffers = transfers.prepare(transferList);
+      const wire = clone.encode(value, buffers);
+      transfers.validate(buffers);
       if (state.local) {
-        if (state.peer && !portState(state.peer).admit(wire)) {
+        const peer = state.peer && portState(state.peer);
+        if (peer && !peer.admit(wire)) {
           status(native.queueFull);
         }
+        transfers.finish(buffers);
+        peer?.pump();
       } else {
         status(native.parentPost(wire));
+        transfers.finish(buffers);
       }
     }
     start() {
@@ -682,11 +692,77 @@ function createMessagePorts({
   };
 }
 
+// mite/modules/workers/transfer.mjs
+function createTransfers(native, isProxy) {
+  const marked = /* @__PURE__ */ new WeakSet();
+  const weakAdd = WeakSet.prototype.add.bind(marked);
+  const weakHas = WeakSet.prototype.has.bind(marked);
+  const apply = Reflect.apply;
+  const SetCtor = Set;
+  const has = Set.prototype.has;
+  const add = Set.prototype.add;
+  const each = Set.prototype.forEach;
+  const iterator = Symbol.iterator;
+  const CloneError = DOMException;
+  function markAsUntransferable(value) {
+    if (isProxy(value)) {
+      throw new TypeError("Proxy cannot be marked as untransferable");
+    }
+    if (typeof value === "object" && value !== null || typeof value === "function") {
+      weakAdd(value);
+    }
+  }
+  function isMarkedAsUntransferable(value) {
+    return weakHas(value);
+  }
+  function checkBuffer(value) {
+    if (weakHas(value) || !native.canTransferBuffer(value)) {
+      throw new CloneError(
+        "Transfer requires an unmarked, attached fixed ArrayBuffer",
+        "DataCloneError"
+      );
+    }
+  }
+  function prepare(value) {
+    if (value == null) {
+      return void 0;
+    }
+    const method = value[iterator];
+    if (typeof value !== "object" && typeof value !== "function" || typeof method !== "function") {
+      throw Object.assign(new TypeError("transferList must be iterable"), {
+        code: "ERR_INVALID_ARG_TYPE"
+      });
+    }
+    const buffers = new SetCtor();
+    let count = 0;
+    for (const buffer of { [iterator]: () => apply(method, value, []) }) {
+      if (++count > 65536 || apply(has, buffers, [buffer])) {
+        throw new CloneError("Duplicate entry or too many transfer entries", "DataCloneError");
+      }
+      checkBuffer(buffer);
+      apply(add, buffers, [buffer]);
+    }
+    return count ? buffers : void 0;
+  }
+  function validate(buffers) {
+    if (buffers) {
+      apply(each, buffers, [checkBuffer]);
+    }
+  }
+  function finish(buffers) {
+    if (buffers) {
+      apply(each, buffers, [native.detachTransferBuffer]);
+    }
+  }
+  return { prepare, validate, finish, markAsUntransferable, isMarkedAsUntransferable };
+}
+
 // mite/modules/workers/index.mjs
 function createWorkers(host) {
   const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
+  const transfers = createTransfers(native, types.isProxy);
   const clone = createClone(types, clonePolicy.isMarkedUncloneable);
   const startupFrame = native.isMainThread ? void 0 : native.takeStartupData();
   const [initialWorkerData, inheritedEnvironment] = startupFrame === void 0 ? [] : clone.decode(startupFrame);
@@ -710,17 +786,6 @@ function createWorkers(host) {
   function invalid(message) {
     throw Object.assign(new TypeError(message), { code: "ERR_INVALID_ARG_TYPE" });
   }
-  function transfer(value) {
-    if (value === void 0) {
-      return;
-    }
-    if (!Array.isArray(value)) {
-      invalid("transferList must be an array");
-    }
-    if (value.length) {
-      unsupported("Worker message transfer lists");
-    }
-  }
   function status(result) {
     if (result !== 0) {
       throw Object.assign(new Error("Worker channel cannot admit this message"), {
@@ -742,7 +807,7 @@ function createWorkers(host) {
     immediate: host.immediate,
     clone,
     clonePolicy,
-    transfer,
+    transfers,
     status
   });
   class Worker extends EventEmitter {
@@ -786,9 +851,9 @@ function createWorkers(host) {
           { code: "ERR_WORKER_PATH" }
         );
       }
-      transfer(options.transferList);
+      const buffers = transfers.prepare(options.transferList);
       const data = options.workerData;
-      const startup = data === void 0 && environmentData.size === 0 ? void 0 : clone.encode([data, [...environmentData]]);
+      const startup = data === void 0 && environmentData.size === 0 ? void 0 : clone.encode([data, [...environmentData]], buffers);
       const state = {
         id: 0,
         exited: false,
@@ -827,15 +892,21 @@ function createWorkers(host) {
           this.emit("exit", value);
         }
       };
-      state.id = native.create(path.resolve(filename), name, handleEvent, startup);
+      const entry = path.resolve(filename);
+      transfers.validate(buffers);
+      state.id = native.create(entry, name, handleEvent, startup);
+      transfers.finish(buffers);
     }
     postMessage(value, transferList) {
       const state = workerState(this);
       if (state.exited) {
         return;
       }
-      transfer(transferList);
-      status(native.post(state.id, clone.encode(value)));
+      const buffers = transfers.prepare(transferList);
+      const wire = clone.encode(value, buffers);
+      transfers.validate(buffers);
+      status(native.post(state.id, wire));
+      transfers.finish(buffers);
     }
     ref() {
       const state = workerState(this);
@@ -888,6 +959,8 @@ function createWorkers(host) {
     MessageChannel,
     receiveMessageOnPort,
     markAsUncloneable: clonePolicy.markAsUncloneable,
+    markAsUntransferable: transfers.markAsUntransferable,
+    isMarkedAsUntransferable: transfers.isMarkedAsUntransferable,
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,

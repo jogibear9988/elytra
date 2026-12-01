@@ -1,11 +1,13 @@
 /** Native threads own independent LibJS VMs; this facade owns realm-local events and snapshots. */
 import createClone from './clone.mjs';
 import createMessagePorts from './message-port.mjs';
+import createTransfers from './transfer.mjs';
 
 export default function createWorkers(host) {
   const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
+  const transfers = createTransfers(native, types.isProxy);
   const clone = createClone(types, clonePolicy.isMarkedUncloneable);
   const startupFrame = native.isMainThread ? undefined : native.takeStartupData();
   const [initialWorkerData, inheritedEnvironment] =
@@ -35,18 +37,6 @@ export default function createWorkers(host) {
     throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
   }
 
-  function transfer(value) {
-    if (value === undefined) {
-      return;
-    }
-    if (!Array.isArray(value)) {
-      invalid('transferList must be an array');
-    }
-    if (value.length) {
-      unsupported('Worker message transfer lists');
-    }
-  }
-
   function status(result) {
     if (result !== 0) {
       throw Object.assign(new Error('Worker channel cannot admit this message'), {
@@ -70,7 +60,7 @@ export default function createWorkers(host) {
     immediate: host.immediate,
     clone,
     clonePolicy,
-    transfer,
+    transfers,
     status
   });
 
@@ -120,12 +110,12 @@ export default function createWorkers(host) {
           { code: 'ERR_WORKER_PATH' }
         );
       }
-      transfer(options.transferList);
+      const buffers = transfers.prepare(options.transferList);
       const data = options.workerData;
       const startup =
         data === undefined && environmentData.size === 0
           ? undefined
-          : clone.encode([data, [...environmentData]]);
+          : clone.encode([data, [...environmentData]], buffers);
       const state = {
         id: 0,
         exited: false,
@@ -166,7 +156,10 @@ export default function createWorkers(host) {
         }
       };
 
-      state.id = native.create(path.resolve(filename), name, handleEvent, startup);
+      const entry = path.resolve(filename);
+      transfers.validate(buffers);
+      state.id = native.create(entry, name, handleEvent, startup);
+      transfers.finish(buffers);
     }
 
     postMessage(value, transferList) {
@@ -174,8 +167,11 @@ export default function createWorkers(host) {
       if (state.exited) {
         return;
       }
-      transfer(transferList);
-      status(native.post(state.id, clone.encode(value)));
+      const buffers = transfers.prepare(transferList);
+      const wire = clone.encode(value, buffers);
+      transfers.validate(buffers);
+      status(native.post(state.id, wire));
+      transfers.finish(buffers);
     }
 
     ref() {
@@ -235,6 +231,8 @@ export default function createWorkers(host) {
     MessageChannel,
     receiveMessageOnPort,
     markAsUncloneable: clonePolicy.markAsUncloneable,
+    markAsUntransferable: transfers.markAsUntransferable,
+    isMarkedAsUntransferable: transfers.isMarkedAsUntransferable,
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,

@@ -10,6 +10,7 @@ export default function createClone(types, isMarkedUncloneable) {
   const SetCtor = Set;
   const mapSet = Map.prototype.set;
   const setAdd = Set.prototype.add;
+  const setHas = Set.prototype.has;
   const Bytes = Uint8Array;
   const bytesSet = Bytes.prototype.set;
   const bytesView = Object.getPrototypeOf(Bytes.prototype);
@@ -34,7 +35,7 @@ export default function createClone(types, isMarkedUncloneable) {
     throw new DOMException(message, 'DataCloneError');
   }
 
-  function encode(value) {
+  function encode(value, transferred) {
     const seen = new Map();
     const nodes = [];
     const binary = [];
@@ -123,8 +124,10 @@ export default function createClone(types, isMarkedUncloneable) {
         if (binaryBytes > maxBinaryBytes) {
           fail('Worker binary snapshot exceeds 1 MiB');
         }
-        // Capture at the first encounter. Later object getters can mutate the source.
-        binary[binary.length] = new Bytes(bytes);
+        // Clones capture at the first encounter. A transferred buffer is read
+        // after serialization so later object getters can update its bytes.
+        binary[binary.length] =
+          transferred && apply(setHas, transferred, [value]) ? bytes : new Bytes(bytes);
         nodes[id] = ['b', length];
       } else if (types.isTypedArray(value) || types.isDataView(value)) {
         let view;
@@ -176,6 +179,9 @@ export default function createClone(types, isMarkedUncloneable) {
       const bytes = binary[i];
       apply(bytesSet, wire, [bytes, offset]);
       offset += apply(bytesLength, bytes, []);
+    }
+    if (offset !== wireLength) {
+      fail('A transferred buffer was detached during serialization');
     }
     return wire;
   }

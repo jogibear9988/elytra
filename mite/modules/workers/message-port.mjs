@@ -6,7 +6,7 @@ export default function createMessagePorts({
   immediate,
   clone,
   clonePolicy,
-  transfer,
+  transfers,
   status
 }) {
   const capacity = 64;
@@ -147,7 +147,6 @@ export default function createMessagePorts({
         }
         state.queue.push(wire);
         state.bytes += wire.byteLength;
-        state.pump();
         return true;
       };
 
@@ -182,6 +181,8 @@ export default function createMessagePorts({
                   code: 'ERR_WORKER_MESSAGING_FAILED'
                 })
               );
+            } else {
+              state.pump();
             }
           } else if (kind === 'close') {
             close(this, state, (callback) => callback());
@@ -233,14 +234,19 @@ export default function createMessagePorts({
           code: 'ERR_MISSING_ARGS'
         });
       }
-      transfer(transferList);
-      const wire = clone.encode(value);
+      const buffers = transfers.prepare(transferList);
+      const wire = clone.encode(value, buffers);
+      transfers.validate(buffers);
       if (state.local) {
-        if (state.peer && !portState(state.peer).admit(wire)) {
+        const peer = state.peer && portState(state.peer);
+        if (peer && !peer.admit(wire)) {
           status(native.queueFull);
         }
+        transfers.finish(buffers);
+        peer?.pump();
       } else {
         status(native.parentPost(wire));
+        transfers.finish(buffers);
       }
     }
 

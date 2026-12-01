@@ -26,9 +26,9 @@ if (isMainThread) {
 `new Worker(filename[, options])` accepts an absolute path, an explicitly relative
 `./` or `../` path, or a file URL. CJS and ESM entries use the same actual module
 loader as the CLI. Options include `name`, `workerData`, an empty `execArgv`
-and an empty `transferList`. Eval, custom environments, custom stdio,
-resource limits and nonempty transfer lists explicitly reject. Each VM
-thread receives an 8 MiB native stack.
+and a `transferList` of fixed ArrayBuffers. Eval, custom environments,
+custom stdio and resource limits explicitly reject. Each VM thread receives
+an 8 MiB native stack.
 At most 32 workers, including workers awaiting join, may exist process-wide.
 
 The EventEmitter interface supports `online`, `message`, `error` and `exit` events.
@@ -74,7 +74,7 @@ Typed arrays and DataViews keep their kind, offsets and lengths, including
 when several views refer to the same copied backing buffer. Buffer values
 arrive as Uint8Arrays. Maps and sets preserve entry order and identity
 relationships and arrive as base `Map` and `Set` instances without custom
-properties. Shared backing, resizable or detached buffers, transfer lists,
+properties. Shared backing, resizable or detached buffers,
 unsupported object kinds and custom plain-object prototypes are rejected.
 
 `markAsUncloneable(value)` marks an object by identity in its own JavaScript
@@ -91,6 +91,24 @@ and each set member once. The encoded frame carries the binary backing stores as
 raw bytes alongside the graph metadata. Each native direction queues at most 64
 messages and 16 MiB. Queue exhaustion fails explicitly. Native queues own bytes
 and each receiving VM materializes its own values.
+
+## ArrayBuffer transfer lists
+
+`new Worker(filename, { workerData, transferList })`,
+`worker.postMessage(value, transferList)` and
+`port.postMessage(value, transferList)` accept an iterable of distinct,
+attached fixed ArrayBuffers. Once a send is admitted, the listed buffers
+detach in the sender, including any typed arrays or DataViews that refer
+to them. An unreferenced entry also detaches. The receiver has its own
+copied backing storage. Serialization failure and queue refusal leave
+the buffers attached.
+
+`markAsUntransferable(value)` marks an object by identity in its own realm.
+`isMarkedAsUntransferable(value)` reports that mark. Marked ArrayBuffers
+remain cloneable and fail with `DataCloneError` when listed for transfer.
+Invalid entries, shared buffers, resizable buffers and transfer of the
+port objects themselves are unsupported. The global `structuredClone()`
+still does not accept a nonempty transfer list.
 
 ## Local message channels
 
