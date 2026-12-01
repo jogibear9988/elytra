@@ -8,7 +8,10 @@ The signed macOS ARM64 candidate at Ladybird `f9acbe91` passes a same-window
 folder change, CommonJS extension activation, editor save and terminal exit
 through the bundled launcher. A separate native-menu check opened a folder
 through the Cocoa picker and saw it become the active Explorer workspace.
-These checks use a native-title-bar profile. Release archive CI is pending.
+These checks use a native-title-bar profile. The signed local
+`d9e818f874` preview also passed the folder switch, extension,
+editor and terminal launcher fixture with that profile. Release
+archive CI is pending.
 
 The [Code-OSS compatibility record](../compatibility/vscode.md) distinguishes earlier
 controlled editor/terminal workflows, a visible macOS Welcome workbench and the

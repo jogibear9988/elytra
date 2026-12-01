@@ -9,6 +9,17 @@ title-bar profile. General desktop and broad extension/platform compatibility
 remain unaccepted. See the [packaging and launch guide](../guides/code-oss-packaging.md)
 for the required profile and the temporary package startup settings.
 
+## Local macOS launch on the refreshed Ladybird pin
+
+The signed macOS ARM64 preview at Ladybird `d9e818f874` passed the
+bundled Cocoa launcher fixture with the native-title-bar profile.
+The fixture switched folders in the same window, started its new
+CommonJS extension host, saved and read back an edit, exercised
+parent liveness and ran a real terminal shell through exit 17.
+Firefly exited normally with zero harness cleanup signals. The
+preview uses the pinned `6531648f` sample payload. Hosted release
+and broad interactive or extension acceptance remain open.
+
 ## Visible macOS launch checkpoint (2026-11-17)
 
 An actual Cocoa launch (PID2398) displays the Welcome workbench, Explorer/Search/

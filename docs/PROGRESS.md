@@ -20087,6 +20087,27 @@ along with 12 Designer shell checks and five native payload checks.
 The in-flight `d9e818f874` previews use the preceding packager. Their
 native launcher acceptance is still pending.
 
+## Accept the rebuilt macOS Designer and Code-OSS launchers
+
+The local macOS ARM64 previews built with Ladybird `d9e818f874`
+passed strict ad-hoc signature verification. The stripped Designer
+bundle is 298 MiB. The packaged launcher passed the pinned asset,
+document editing and round-trip, Monaco isolation, native and HTML
+window controls, and renderer privilege checks.
+
+The 1.0 GiB Code-OSS bundle uses the already verified upstream
+`6531648f` payload. Its Cocoa launcher passed a same-window folder
+switch, new CommonJS extension host, editor save with independent
+native readback, timed parent liveness and a real terminal shell
+ending with exit 17. The main process exited normally and the
+harness sent zero cleanup signals. The check used the native
+title-bar profile.
+
+The previews are local macOS evidence for the SDK tested at
+`272fc5cf`. Archive relocation and hosted release acceptance remain
+open. These previews were made before the source-seal packager
+change, which has its own focused integrity checks.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

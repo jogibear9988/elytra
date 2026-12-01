@@ -22,8 +22,10 @@ SDK at that pin passed the native File System Access session probe
 and the browser probe, which includes native pickers, save,
 permissions, partition isolation and 90 imported OPFS worker tests.
 The matching Linux and Windows development jobs passed for
-`8ee287da`. The current macOS preview launcher checks and hosted
-renderer and release jobs remain pending.
+`8ee287da`. The signed local macOS previews at this pin pass the
+Designer edit and window-control workflow and the Code-OSS folder
+switch, extension activation, save and terminal workflow. Hosted
+renderer and release jobs and archive relocation checks remain pending.
 
 ## Current four-product pipeline
 
