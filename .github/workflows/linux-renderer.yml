@@ -115,6 +115,7 @@ jobs:
         run: |
           set -o pipefail
           python tooling/build_renderer.py --build-dir build/linux-renderer --target firefly-preload-probe --configure-only --ccache --baseline-cpu --jobs 3 2>&1 | tee build/linux-renderer-build.log
+          env -u LD_LIBRARY_PATH python tooling/tests/test_linux_ffmpeg_link.py --sdk build/linux-renderer 2>&1 | tee build/linux-renderer-codecs.log
           cmake --build build/linux-renderer --target firefly-clipboard-protocol-probe --parallel 3 2>&1 | tee build/linux-renderer-clipboard-build.log
           build/linux-renderer/bin/firefly-clipboard-protocol-probe 2>&1 | tee build/linux-renderer-clipboard-protocol.log
           cmake --build build/linux-renderer --target firefly-x11-clipboard-probe --parallel 3 2>&1 | tee build/linux-renderer-x11-clipboard-build.log

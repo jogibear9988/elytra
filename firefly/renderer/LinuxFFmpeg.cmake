@@ -20,9 +20,7 @@ function(firefly_use_bundled_ffmpeg target)
         TARGET ${target}
         APPEND
         PROPERTY BUILD_RPATH "${codec_directories}")
-    # DT_RPATH also covers the codecs' indirect build-tree dependencies. The packager assigns each
-    # staged DSO its own relative DT_RUNPATH.
-    target_link_options(${target} PRIVATE "LINKER:--disable-new-dtags")
+    # The vcpkg port's ELF fixup gives each codec its own $ORIGIN search path for its imports.
     file(
         GENERATE
         OUTPUT "${CMAKE_BINARY_DIR}/firefly-linux-codecs.txt"

@@ -21078,3 +21078,17 @@ On the same Ladybird pin, an isolated native macOS ARM64 Release configure
 verified `-Oz` as the final optimization flag in 308 Mite and 3,248 Firefly
 C++ commands. The generated Apple M1 baseline checks also passed. This
 configure-only test produced no new application measurement.
+
+## Use each Linux codec's own relative dependency search path
+
+Run `46748283158` confirmed both codec SONAME lookups succeeded and both
+loads stopped at the shared `libavutil` dependency. The fixture lacked
+the per-DSO `$ORIGIN` search path that the pinned vcpkg Linux port lifecycle
+adds. Match that layout in the fixture, keep Ladybird's own local loading
+and use the ordinary search path on LibMediaCodecs. Packaging now resolves
+the staged codec graph without setting a loader environment override.
+
+The Linux job also checks both actual SDK codec imports and calls their
+version functions directly after configure, with no inherited loader search
+path. Local package-payload tests, Python compilation, source style and
+upstream integrity passed. Native fixture and SDK acceptance remain pending.

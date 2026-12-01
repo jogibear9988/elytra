@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the bundled codec build and relocated ELF loading with RTLD_LOCAL."""
 
+import argparse
+import ctypes
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling"))
 
 from native_package import elf  # noqa: E402
+from package_linux import bundled_codecs  # noqa: E402
 from renderer_dependencies import prepare_linux_ffmpeg  # noqa: E402
 
 
@@ -25,9 +28,30 @@ def run_acceptance(executable, media, codecs, env):
         result.check_returncode()
 
 
+def check_sdk(build):
+    for codec, symbol in zip(bundled_codecs(build), ("avcodec_version", "swresample_version")):
+        dependencies = elf.dependencies(codec)
+        utilities = [
+            path for name, path in dependencies.items() if name.startswith("libavutil-ladybird.so.")
+        ]
+        assert len(utilities) == 1 and utilities[0].parent == codec.parent, dependencies
+        library = ctypes.CDLL(str(codec), mode=os.RTLD_NOW | os.RTLD_LOCAL)
+        version = getattr(library, symbol)
+        version.argtypes = []
+        version.restype = ctypes.c_uint
+        assert version() > 0, f"Could not read runtime codec version: {codec.name}"
+        print(f"PASS SDK codec {codec.name} and its SDK-local FFmpeg utility dependency")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", type=Path, help="Load both actual codecs from the configured SDK")
+    args = parser.parse_args()
     if sys.platform != "linux":
         raise SystemExit("This gate requires native Linux ELF tools")
+    if args.sdk is not None:
+        check_sdk(args.sdk)
+        return
     with tempfile.TemporaryDirectory(prefix="firefly-ffmpeg-link-") as directory:
         source = Path(directory)
         port = prepare_linux_ffmpeg(ROOT, source)
@@ -96,7 +120,8 @@ foreach(component IN ITEMS avcodec swresample)
         LIBRARY_OUTPUT_DIRECTORY sdk
         OUTPUT_NAME ${{component}}-ladybird
         SOVERSION 1
-        SKIP_BUILD_RPATH TRUE
+        BUILD_WITH_INSTALL_RPATH TRUE
+        INSTALL_RPATH "$ORIGIN"
     )
 endforeach()
 add_library(BundledFFmpeg::AVCODEC SHARED IMPORTED)
@@ -118,6 +143,9 @@ target_link_libraries(acceptance PRIVATE media ${{CMAKE_DL_LIBS}})
         assets = [
             Path(path) for path in (build / "firefly-linux-codecs.txt").read_text().splitlines()
         ]
+        # vcpkg assigns each native Linux shared codec its own $ORIGIN RUNPATH.
+        for codec in assets:
+            assert elf.command("patchelf", "--print-rpath", codec).strip() == "$ORIGIN"
         env = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
         run_acceptance(build / "acceptance", build / "libmedia.so", assets, env)
         assert not any("-ladybird.so" in name for name in elf.dependencies(build / "libmedia.so"))

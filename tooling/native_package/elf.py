@@ -50,12 +50,10 @@ def native_tools():
             raise RuntimeError(f"Missing native packaging tool: {name}")
 
 
-def command(*args, library_directory=None):
+def command(*args):
     # Loader environment overrides would make a successful dependency check
     # depend on the caller's shell instead of the package's recorded RUNPATH.
     env = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
-    if library_directory is not None:
-        env["LD_LIBRARY_PATH"] = str(library_directory)
     return subprocess.check_output(
         list(map(str, args)),
         env={**env, "LC_ALL": "C"},
@@ -109,7 +107,7 @@ def parse_dependencies(output):
     return result
 
 
-def dependencies(path, *, library_directory=None):
+def dependencies(path):
     elf_x64(path)
     try:
         needed = command("patchelf", "--print-needed", path).splitlines()
@@ -125,7 +123,7 @@ def dependencies(path, *, library_directory=None):
             raise ValueError(f"Dependency-free ELF must be a shared object with SONAME: {path}")
         return {}
     try:
-        return parse_dependencies(command("ldd", path, library_directory=library_directory))
+        return parse_dependencies(command("ldd", path))
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
 
@@ -220,9 +218,8 @@ def stage(root, binaries, *, preferred_providers=None, runtime_libraries=()):
             or (source.parent / name).resolve() != source
         ):
             raise ValueError(f"Invalid staged runtime library SONAME or source: {source}")
-        # A dlopened SDK library can rely on the caller's RPATH. Search its
-        # pinned SDK directory only while collecting the original dependencies.
-        graphs.append(dependencies(source, library_directory=source.parent))
+        # Each codec has its own vcpkg-generated $ORIGIN RUNPATH.
+        graphs.append(dependencies(source))
         graphs.append({name: source})
     for graph in graphs:
         for name, dependency in graph.items():
