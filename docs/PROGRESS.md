@@ -20211,6 +20211,24 @@ API and existing Cocoa overlay checks. Generated adapters reproduce and
 the changed sources pass the repository formatting check. The separate
 full Code-OSS workflow with its default title bar is still being verified.
 
+## Validate Code-OSS with its default macOS title bar
+
+The signed macOS ARM64 preview on Ladybird `d9e818f874` passed the
+default-title workbench test with Firefly's sheet-offset implementation
+at `4a3d7c99`. The real CommonJS extension activated, switched folders
+in the same window and started the replacement extension host.
+It edited and saved a file with independent native readback and exercised
+a real Bash terminal with exit status 17 and three timed parent-liveness
+continuations. The packaged runtime exited normally with no forced cleanup.
+The sealed Code-OSS source payload was preserved and the temporary
+test bundle was removed. Touch Bar support remains open.
+
+The local `d0555f431` renderer's first attempt stopped on the owned
+Rust routing fingerprint after a formatting edit during the build.
+Reconfiguration refreshed the generated input manifest. The same
+LibWeb Rust bindings crate then built successfully, and the renderer
+build and File System Access probe are still in flight.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
