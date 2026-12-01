@@ -32,6 +32,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code-style
           npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/runtime-js
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
           python3 -m venv build/code-style-venv
           build/code-style-venv/bin/pip install -r tooling/code-style/requirements.txt
       - name: Install the pinned Rust formatter outside the workspace override

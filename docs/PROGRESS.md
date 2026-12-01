@@ -20416,6 +20416,8 @@ compiler hashes and prints its diagnostic output on failure. The
 final Windows package seal still checks the entire copied tree.
 The compiler fixture verifies a fresh physical build and rejects an
 edited copy. The Code-OSS sample-seal suite also passed locally.
+The style workflow installs the pinned compiler dependencies before
+running the fixture on a clean checkout.
 Hosted Windows package and launcher verification remains pending.
 
 ## Resume
