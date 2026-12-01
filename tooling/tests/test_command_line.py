@@ -124,7 +124,7 @@ def main():
                 for row in rows
                 if len(parts := row.strip().split(None, 2)) == 3
                 and int(parts[1]) == process.pid
-                and Path(parts[2]).name == "Compositor"
+                and Path(parts[2]).name == "ladybird-gpu"
             ]
             assert len(compositors) == 1, compositors
             compositor_args = subprocess.check_output(

@@ -51,7 +51,7 @@ async function ownedCompositors() {
       continue;
     }
     const words = match[3].trim().split(/\s+/);
-    if (path.basename(words[0]) !== 'Compositor') {
+    if (path.basename(words[0]) !== 'ladybird-gpu') {
       continue;
     }
     const pid = Number(match[1]);

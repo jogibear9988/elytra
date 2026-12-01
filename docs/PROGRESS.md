@@ -19803,6 +19803,20 @@ Windows PE package fixture now checks epoch normalization before
 extracting and relocating the Code-OSS sample. Hosted extraction and
 runtime acceptance remain pending.
 
+## Discover the owned compositor under its shipped helper name
+
+The macOS Release process gate timed out because the fixture searched
+for the older `Compositor` executable name. Firefly's current helper
+is `ladybird-gpu`. Both compositor checks now use the shipped
+basename and retain the direct parent PID and CPU-policy checks.
+The termination fixture also revalidates the same PID and executable
+immediately before signalling.
+
+The offscreen production fixture passed on macOS ARM64 with the
+`676a261e5` renderer. It observed one actual owned SIGKILL, the
+matching public exit event and a replacement under the same CPU
+policy. The packaged `6ac468845` gate still needs fresh acceptance.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
