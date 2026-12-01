@@ -620,6 +620,7 @@ export default function createTlsModule(host) {
   // engine/socket. Socket construction repeats the same authoritative checks.
   Object.defineProperty(host.clientHooks, 'validateOptions', { value: configuration });
   Object.defineProperty(host.clientHooks, 'isSocket', { value: (socket) => states.has(socket) });
+  Object.defineProperty(host.clientHooks, 'connect', { value: connect });
 
   return {
     connect,

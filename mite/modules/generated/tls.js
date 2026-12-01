@@ -541,6 +541,7 @@ function createTlsModule(host) {
   });
   Object.defineProperty(host.clientHooks, "validateOptions", { value: configuration });
   Object.defineProperty(host.clientHooks, "isSocket", { value: (socket) => states.has(socket) });
+  Object.defineProperty(host.clientHooks, "connect", { value: connect });
   return {
     connect,
     TLSSocket,

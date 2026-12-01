@@ -53,6 +53,7 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
   const Socket = net.Socket;
   const states = new WeakMap();
   const socketOwners = new WeakMap();
+  const connectionRequests = new WeakMap();
 
   function error(code, message, Type = Error) {
     return Object.assign(new Type(message), { code });
@@ -411,9 +412,15 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
       };
 
       try {
-        const socket = this.createConnection({ ...entry.options, ...this.options }, finish);
-        if (socket !== undefined && socket !== null) {
-          finish(null, socket);
+        const connectionOptions = { ...entry.options, ...this.options };
+        connectionRequests.set(connectionOptions, entry.req);
+        try {
+          const socket = this.createConnection(connectionOptions, finish);
+          if (socket !== undefined && socket !== null) {
+            finish(null, socket);
+          }
+        } finally {
+          connectionRequests.delete(connectionOptions);
         }
       } catch (failure) {
         finish(failure);
@@ -482,5 +489,10 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
     }
   }
   Agent.defaultMaxSockets = Infinity;
-  return { Agent, globalAgent: new Agent() };
+  return {
+    Agent,
+    globalAgent: new Agent(),
+
+    requestForConnection: (options) => connectionRequests.get(options)
+  };
 }

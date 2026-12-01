@@ -20759,3 +20759,23 @@ destination. The Mite-only controls checked reader ownership and
 transport listener cleanup. All 172 CTest cases passed in 49.50
 seconds, and Firefly rebuilt. Automatic proxy discovery and native
 Linux/Windows coverage of this slice remain open.
+
+## Select a CONNECT proxy from HTTPS Agent settings
+
+An explicit `https.Agent({ proxyEnv })` snapshots the HTTPS proxy URL
+and bypass list. The Agent reuses Mite's CONNECT request framing and
+socket handoff. Proxy credentials go on CONNECT. The destination
+headers, CA and TLS verification policy belong to the inner request.
+The Agent cancels the pending proxy request when the owner closes.
+
+The Node 24.15 differential uses real loopback HTTP and HTTPS proxies.
+It checks lowercase precedence, port-specific, wildcard and IPv4-range
+bypass, Basic credentials isolated from the destination, rejection
+status 407, an actual CONNECT timeout, and destination-name verification.
+The native policy also rejects unsupported proxy schemes and redacts
+malformed URLs. macOS ARM64 Release on Ladybird `8a5257c5c` passed
+172 of 172 CTest cases in 50.49 seconds and Firefly rebuilt. The earlier
+CONNECT handoff also passed hosted Linux run `46647159701`.
+
+Plain HTTP and Fetch proxy routing, global proxy opt-in, and native
+Linux/Windows coverage of the new Agent path remain open.

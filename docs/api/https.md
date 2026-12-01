@@ -53,6 +53,34 @@ continued traffic and graceful TLS shutdown. Use
 the destination and deliver the resulting socket through an Agent. Local
 tests cover the published `https-proxy-agent` 7.0.6 this way.
 
+## Proxy configuration
+
+Pass `proxyEnv` to an HTTPS Agent to select a proxy from environment-style
+settings. The Agent takes a snapshot when constructed.
+
+```js
+import { Agent, get } from 'node:https';
+
+const agent = new Agent({ proxyEnv: process.env });
+get('https://example.com/', { agent }, (response) => response.resume());
+```
+
+`https_proxy` takes precedence over `HTTPS_PROXY`. The proxy URL may use
+`http:` or `https:`. Percent-encoded userinfo supplies Basic proxy
+credentials for CONNECT. The destination request uses its own headers and
+trust policy. TLS to an HTTPS proxy uses Mite's default trust store.
+
+`no_proxy` takes precedence over `NO_PROXY`. A comma-separated list can
+match all hosts with `*`, an exact host or port, a domain suffix, or an
+IPv4 range. IPv4 range matching uses a literal address without resolving
+hostnames. Domain suffixes match at label boundaries.
+
+The Agent fails an unsuccessful or timed-out CONNECT with
+`ERR_PROXY_TUNNEL`. A rejection exposes the proxy's `statusCode`. A CONNECT
+timeout exposes `proxyTunnelTimeout`. This configuration is local to the
+explicit HTTPS Agent. Global proxy enablement and proxy routing for
+`node:http` and `fetch()` remain open.
+
 ## TLS options and activation
 
 The [TLS contract](tls.md) applies to ca, rejectUnauthorized, minVersion/maxVersion,
@@ -94,8 +122,7 @@ close; response abortion is sequenced after that error.
 ## Limits and measured differences
 
 - Server/createServer reject with ERR_MITE_UNSUPPORTED_API.
-  Client certificates, request-level createConnection, custom verifier/context, automatic proxy selection,
-  local binding, TLS session reuse and HTTP/2 remain unavailable. HTTPS 101
+  Client certificates, request-level createConnection, custom verifier/context, local binding, TLS session reuse and HTTP/2 remain unavailable. HTTPS 101
   handoff is unverified.
 - Default anchors and strict SAN/close_notify policy differ from Node; consult TLS.
 - A plaintext peer receives ClientHello, never an HTTP request. Node 24 wraps this

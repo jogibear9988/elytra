@@ -45,8 +45,84 @@ function getAgentName(options = {}, secure = false) {
   return key;
 }
 
+// mite/modules/network/http/proxy.mjs
+function proxyError(code, message, Type = Error) {
+  return Object.assign(new Type(message), { code });
+}
+function proxyConfiguration(env, protocol, { URL, Buffer }) {
+  if (env == null) {
+    return null;
+  }
+  if (typeof env !== "object" || Array.isArray(env)) {
+    throw proxyError("ERR_INVALID_ARG_TYPE", "proxyEnv must be an object", TypeError);
+  }
+  const value = protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY;
+  if (!value) {
+    return null;
+  }
+  const bypass = env.no_proxy || env.NO_PROXY || "";
+  if (typeof value !== "string" || typeof bypass !== "string") {
+    throw proxyError("ERR_INVALID_ARG_TYPE", "Proxy environment values must be strings", TypeError);
+  }
+  let url;
+  let authorization;
+  try {
+    if (/[\r\n]/.test(value)) {
+      throw new TypeError();
+    }
+    url = new URL(value);
+    if (url.username || url.password) {
+      authorization = "Basic " + Buffer.from(
+        decodeURIComponent(url.username) + ":" + decodeURIComponent(url.password)
+      ).toString("base64");
+    }
+  } catch {
+    throw proxyError("ERR_PROXY_INVALID_CONFIG", "Invalid proxy URL");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw proxyError("ERR_MITE_UNSUPPORTED_API", "Only HTTP and HTTPS proxy URLs are supported");
+  }
+  return {
+    protocol: url.protocol,
+    hostname: url.hostname.replace(/^\[|\]$/g, ""),
+    port: url.port || (url.protocol === "https:" ? 443 : 80),
+    authorization,
+    bypass: bypass.toLowerCase().split(",").map((pattern) => pattern.trim()).filter(Boolean)
+  };
+}
+function ipv4Number(address) {
+  return address.split(".").reduce((value, octet) => value * 256 + Number(octet), 0);
+}
+function shouldProxy(proxy, hostname, port, isIP) {
+  if (!proxy) {
+    return false;
+  }
+  const host = hostname.toLowerCase();
+  const authority = host.includes(":") ? "[" + host + "]:" + port : host + ":" + port;
+  return !proxy.bypass.some((pattern) => {
+    if (pattern === "*" || pattern === host || pattern === authority) {
+      return true;
+    }
+    if (pattern.startsWith("*.")) {
+      return host.endsWith(pattern.slice(1));
+    }
+    if (pattern.startsWith(".")) {
+      return host === pattern.slice(1) || host.endsWith(pattern);
+    }
+    if (isIP(host) === 4 && pattern.includes("-")) {
+      const [first, last, ...rest] = pattern.split("-").map((value) => value.trim());
+      if (rest.length === 0 && isIP(first) === 4 && isIP(last) === 4) {
+        const address = ipv4Number(host);
+        return address >= ipv4Number(first) && address <= ipv4Number(last);
+      }
+    }
+    return false;
+  });
+}
+
 // mite/modules/network/https.mjs
 function createHttpsModule(host) {
+  const agentProxies = /* @__PURE__ */ new WeakMap();
   function unsupported(name) {
     throw Object.assign(new Error(`${name} is not implemented`), {
       code: "ERR_MITE_UNSUPPORTED_API"
@@ -98,12 +174,94 @@ function createHttpsModule(host) {
       return host.tlsHooks.createSocket(tlsOptions(config, request2));
     }
   };
+  function connectThroughProxy(proxy, config, outer, callback) {
+    if (typeof callback !== "function") {
+      throw proxyError("ERR_INVALID_ARG_TYPE", "Proxy connections require a callback", TypeError);
+    }
+    const { hostname, opts } = config;
+    const port = Number(opts.port ?? 443);
+    const family = host.net.isIP(hostname);
+    if (!family && !/^[a-z0-9._-]+$/i.test(hostname) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      throw proxyError("ERR_INVALID_ARG_VALUE", "Invalid CONNECT destination", TypeError);
+    }
+    const authority = (family === 6 ? "[" + hostname + "]" : hostname) + ":" + port;
+    const headers = { Host: authority };
+    if (proxy.authorization) {
+      headers["Proxy-Authorization"] = proxy.authorization;
+    }
+    const makeRequest = proxy.protocol === "https:" ? request : host.httpHooks.requestPlain;
+    const tunnel = makeRequest({
+      host: proxy.hostname,
+      port: proxy.port,
+      path: authority,
+      method: "CONNECT",
+      headers,
+      timeout: opts.timeout,
+      agent: false
+    });
+    let completed = false;
+    const finish = (error, socket) => {
+      if (completed) {
+        socket?.destroy();
+        return;
+      }
+      completed = true;
+      outer?.removeListener("close", cancel);
+      if (error) {
+        tunnel.destroy();
+      }
+      callback(error, socket);
+    };
+    const cancel = () => finish(proxyError("ECONNRESET", "Request closed before CONNECT completed"));
+    outer?.once("close", cancel);
+    tunnel.once("error", finish);
+    tunnel.once("close", () => {
+      if (!completed) {
+        finish(proxyError("ERR_PROXY_TUNNEL", "Proxy closed before CONNECT completed"));
+      }
+    });
+    tunnel.once("timeout", () => {
+      const error = proxyError("ERR_PROXY_TUNNEL", "CONNECT timed out");
+      error.proxyTunnelTimeout = opts.timeout;
+      finish(error);
+    });
+    tunnel.once("connect", (response, socket, head) => {
+      if (completed || outer?.destroyed) {
+        socket.destroy();
+        cancel();
+        return;
+      }
+      if (response.statusCode !== 200) {
+        socket.destroy();
+        const error = proxyError("ERR_PROXY_TUNNEL", "Proxy rejected CONNECT");
+        error.statusCode = response.statusCode;
+        finish(error);
+        return;
+      }
+      let wrapped;
+      try {
+        if (head.length) {
+          socket.unshift(head);
+        }
+        wrapped = host.tlsHooks.connect({ ...tlsOptions(config, outer), socket });
+      } catch (error) {
+        socket.destroy();
+        finish(error);
+        return;
+      }
+      finish(null, wrapped);
+    });
+    tunnel.end();
+  }
   class Agent extends host.httpHooks.Agent {
     constructor(options = {}) {
       if (options?.maxCachedSessions !== void 0 && options.maxCachedSessions !== 0) {
         unsupported("HTTPS Agent TLS session caching");
       }
-      super(options);
+      const valid = options && typeof options === "object" && !Array.isArray(options);
+      const { proxyEnv, ...agentOptions } = valid ? options : {};
+      super(valid ? agentOptions : options);
+      agentProxies.set(this, proxyConfiguration(proxyEnv, "https:", host));
       this.protocol = "https:";
       this.defaultPort = 443;
       this.maxCachedSessions = 0;
@@ -113,6 +271,15 @@ function createHttpsModule(host) {
     }
     createConnection(options, callback) {
       const config = { opts: options, hostname: options.host ?? options.hostname ?? "localhost" };
+      const proxy = agentProxies.get(this);
+      if (shouldProxy(proxy, config.hostname, options.port ?? 443, host.net.isIP)) {
+        return connectThroughProxy(
+          proxy,
+          config,
+          host.httpHooks.requestForConnection(options),
+          callback
+        );
+      }
       const socket = transport.createSocket(config);
       if (callback) {
         socket.once("secureConnect", () => callback(null, socket));

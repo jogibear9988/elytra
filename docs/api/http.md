@@ -101,7 +101,8 @@ subsequently admit new requests. Cancelling pending requests is a deliberate
 stronger cleanup policy than Node's socket-only Agent destruction.
 
 This implementation does not reuse sockets: requests send `Connection: close`.
-`keepAlive: true`, `reuseSocket` and automatic `proxyEnv` routing fail explicitly;
+`keepAlive: true` and `reuseSocket` fail explicitly. Plain HTTP Agents reject `proxyEnv`;
+[HTTPS Agents accept it](https.md#proxy-configuration).
 `keepSocketAlive` returns false. Unlike modern Node, Mite's `globalAgent` also
 defaults to no reuse. Manual proxy tunnels use the CONNECT handoff below.
 Start [TLS to the destination](tls.md#tls-through-a-connect-tunnel) over the

@@ -1807,6 +1807,7 @@ function createHttpAgent(host, protocol, defaultConnect) {
   const Socket = net.Socket;
   const states = /* @__PURE__ */ new WeakMap();
   const socketOwners = /* @__PURE__ */ new WeakMap();
+  const connectionRequests = /* @__PURE__ */ new WeakMap();
   function error(code, message, Type = Error) {
     return Object.assign(new Type(message), { code });
   }
@@ -2120,9 +2121,15 @@ function createHttpAgent(host, protocol, defaultConnect) {
         callback(failure, socket);
       };
       try {
-        const socket = this.createConnection({ ...entry.options, ...this.options }, finish);
-        if (socket !== void 0 && socket !== null) {
-          finish(null, socket);
+        const connectionOptions = { ...entry.options, ...this.options };
+        connectionRequests.set(connectionOptions, entry.req);
+        try {
+          const socket = this.createConnection(connectionOptions, finish);
+          if (socket !== void 0 && socket !== null) {
+            finish(null, socket);
+          }
+        } finally {
+          connectionRequests.delete(connectionOptions);
         }
       } catch (failure) {
         finish(failure);
@@ -2185,7 +2192,11 @@ function createHttpAgent(host, protocol, defaultConnect) {
     }
   }
   Agent.defaultMaxSockets = Infinity;
-  return { Agent, globalAgent: new Agent() };
+  return {
+    Agent,
+    globalAgent: new Agent(),
+    requestForConnection: (options) => connectionRequests.get(options)
+  };
 }
 
 // mite/modules/network/http.mjs
@@ -2218,6 +2229,10 @@ function createHttpModule(host) {
   const server = createHttpServer(host, protocol, messages);
   Object.defineProperty(host.clientHooks, "request", { value: client.requestWithTransport });
   Object.defineProperty(host.clientHooks, "Agent", { value: agents.Agent });
+  Object.defineProperty(host.clientHooks, "requestPlain", { value: client.request });
+  Object.defineProperty(host.clientHooks, "requestForConnection", {
+    value: agents.requestForConnection
+  });
   return {
     Agent: agents.Agent,
     globalAgent: agents.globalAgent,

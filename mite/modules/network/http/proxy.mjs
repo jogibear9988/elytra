@@ -1,0 +1,87 @@
+/** Select a proxy from explicit Agent configuration without looking up destination addresses. */
+
+export function proxyError(code, message, Type = Error) {
+  return Object.assign(new Type(message), { code });
+}
+
+export function proxyConfiguration(env, protocol, { URL, Buffer }) {
+  if (env == null) {
+    return null;
+  }
+  if (typeof env !== 'object' || Array.isArray(env)) {
+    throw proxyError('ERR_INVALID_ARG_TYPE', 'proxyEnv must be an object', TypeError);
+  }
+  const value =
+    protocol === 'https:' ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY;
+  if (!value) {
+    return null;
+  }
+  const bypass = env.no_proxy || env.NO_PROXY || '';
+  if (typeof value !== 'string' || typeof bypass !== 'string') {
+    throw proxyError('ERR_INVALID_ARG_TYPE', 'Proxy environment values must be strings', TypeError);
+  }
+
+  let url;
+  let authorization;
+  try {
+    if (/[\r\n]/.test(value)) {
+      throw new TypeError();
+    }
+    url = new URL(value);
+    if (url.username || url.password) {
+      authorization =
+        'Basic ' +
+        Buffer.from(
+          decodeURIComponent(url.username) + ':' + decodeURIComponent(url.password)
+        ).toString('base64');
+    }
+  } catch {
+    // The configuration string can contain userinfo. Keep it out of errors.
+    throw proxyError('ERR_PROXY_INVALID_CONFIG', 'Invalid proxy URL');
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw proxyError('ERR_MITE_UNSUPPORTED_API', 'Only HTTP and HTTPS proxy URLs are supported');
+  }
+  return {
+    protocol: url.protocol,
+    hostname: url.hostname.replace(/^\[|\]$/g, ''),
+    port: url.port || (url.protocol === 'https:' ? 443 : 80),
+    authorization,
+    bypass: bypass
+      .toLowerCase()
+      .split(',')
+      .map((pattern) => pattern.trim())
+      .filter(Boolean)
+  };
+}
+
+function ipv4Number(address) {
+  return address.split('.').reduce((value, octet) => value * 256 + Number(octet), 0);
+}
+
+export function shouldProxy(proxy, hostname, port, isIP) {
+  if (!proxy) {
+    return false;
+  }
+  const host = hostname.toLowerCase();
+  const authority = host.includes(':') ? '[' + host + ']:' + port : host + ':' + port;
+  return !proxy.bypass.some((pattern) => {
+    if (pattern === '*' || pattern === host || pattern === authority) {
+      return true;
+    }
+    if (pattern.startsWith('*.')) {
+      return host.endsWith(pattern.slice(1));
+    }
+    if (pattern.startsWith('.')) {
+      return host === pattern.slice(1) || host.endsWith(pattern);
+    }
+    if (isIP(host) === 4 && pattern.includes('-')) {
+      const [first, last, ...rest] = pattern.split('-').map((value) => value.trim());
+      if (rest.length === 0 && isIP(first) === 4 && isIP(last) === 4) {
+        const address = ipv4Number(host);
+        return address >= ipv4Number(first) && address <= ipv4Number(last);
+      }
+    }
+    return false;
+  });
+}

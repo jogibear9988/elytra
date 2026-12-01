@@ -40,6 +40,10 @@ export default function createHttpModule(host) {
   const server = createHttpServer(host, protocol, messages);
   Object.defineProperty(host.clientHooks, 'request', { value: client.requestWithTransport });
   Object.defineProperty(host.clientHooks, 'Agent', { value: agents.Agent });
+  Object.defineProperty(host.clientHooks, 'requestPlain', { value: client.request });
+  Object.defineProperty(host.clientHooks, 'requestForConnection', {
+    value: agents.requestForConnection
+  });
 
   return {
     Agent: agents.Agent,

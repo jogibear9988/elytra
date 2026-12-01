@@ -7,10 +7,15 @@ import { Agent, get, request as httpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { connect } from 'node:tls';
 
-const [directory, mode, proxyPort, targetPort, ...flags] = process.argv.slice(2);
+const [directory, mode, proxyPort, targetPort, kind, ...flags] = process.argv.slice(2);
 const ownershipCheck = flags.includes('--check-ownership');
 const ca = readFileSync(directory + '/ca.pem');
 const servername = mode === 'wrong-name' ? 'wrong.example' : 'target.elytra.test';
+const bypass = {
+  'bypass-port': 'missing.test, TARGET.ELYTRA.TEST:' + targetPort,
+  'bypass-suffix': '*.elytra.test',
+  'bypass-range': '127.0.0.1-127.0.0.9'
+};
 
 class TunnelAgent extends Agent {
   createConnection(_options, callback) {
@@ -73,8 +78,19 @@ class TunnelAgent extends Agent {
 }
 
 function makeAgent() {
-  if (!flags.includes('--proxy-package')) {
+  if (kind === 'custom') {
     return new TunnelAgent();
+  }
+  if (kind === 'environment') {
+    const scheme = ['https', 'wrong-name'].includes(mode) ? 'https' : 'http';
+    return new Agent({
+      proxyEnv: {
+        https_proxy: scheme + '://agent:local%40test@127.0.0.1:' + proxyPort,
+        HTTPS_PROXY: 'http://127.0.0.1:1',
+        no_proxy: bypass[mode] ?? 'missing.test',
+        NO_PROXY: '*'
+      }
+    });
   }
   const require = createRequire(
     new URL('../../../tooling/npm-fixtures/package.json', import.meta.url)
@@ -88,19 +104,44 @@ function makeAgent() {
   return new HttpsProxyAgent(scheme + '://127.0.0.1:' + proxyPort, { ca });
 }
 
+if (ownershipCheck) {
+  assert.throws(
+    () => new Agent({ proxyEnv: { HTTPS_PROXY: 'http://user:dummy-secret@host:invalid' } }),
+    (error) => error.code === 'ERR_PROXY_INVALID_CONFIG' && !error.message.includes('dummy-secret')
+  );
+
+  assert.throws(() => new Agent({ proxyEnv: { HTTPS_PROXY: 'socks5://127.0.0.1:1080' } }), {
+    code: 'ERR_MITE_UNSUPPORTED_API'
+  });
+}
 const agent = makeAgent();
 try {
   const request = get({
-    host: 'target.elytra.test',
+    host: mode === 'bypass-range' ? '127.0.0.1' : 'target.elytra.test',
     port: Number(targetPort),
     path: '/through-tunnel',
+    headers: { Authorization: 'Bearer destination-only' },
+    ...(mode.startsWith('bypass-')
+      ? {
+          autoSelectFamily: false,
+
+          lookup(_hostname, _options, callback) {
+            callback(null, '127.0.0.1', 4);
+          }
+        }
+      : {}),
     servername,
+    timeout: mode === 'timeout' ? 300 : undefined,
     ca,
     agent
   });
   const result = once(request, 'response');
   if (mode === 'wrong-name') {
     await assert.rejects(result, { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+  } else if (mode === 'reject') {
+    await assert.rejects(result, { code: 'ERR_PROXY_TUNNEL', statusCode: 407 });
+  } else if (mode === 'timeout') {
+    await assert.rejects(result, { code: 'ERR_PROXY_TUNNEL', proxyTunnelTimeout: 300 });
   } else {
     const [response] = await result;
     assert.equal(response.statusCode, 200);
