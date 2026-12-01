@@ -965,7 +965,7 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
 }
 
 ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
-    StringView protected_area, Core::File const& expected_source)
+    bool check_descendant_locks, StringView protected_area, Core::File const& expected_source)
 {
     if (TRY(is_within(directory, protected_area)))
         return Error::from_errno(EACCES);
@@ -991,11 +991,15 @@ ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool re
             unlock_file(*file);
     };
 
-    if (kind == Kind::Directory && recursive) {
+    if (kind == Kind::Directory && (recursive || check_descendant_locks)) {
         size_t remaining = 4095;
         HashTable<String> locked_ids;
-        TRY(lock_subtree(
-            *entry.value(), nullptr, 63, remaining, locked_ids, locks, protected_area));
+        auto preflight = lock_subtree(
+            *entry.value(), nullptr, 63, remaining, locked_ids, locks, protected_area);
+        if (!recursive && preflight.is_error() && preflight.error().is_errno()
+            && preflight.error().code() == E2BIG)
+            return Error::from_errno(ENOTEMPTY);
+        TRY(move(preflight));
     } else if (kind == Kind::File) {
         TRY(lock_file(*entry.value(), true));
         held_file = true;

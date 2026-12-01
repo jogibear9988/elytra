@@ -1909,8 +1909,8 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
 
 #ifdef AK_OS_WINDOWS
     auto protected_area = private_entry ? StringView {} : m_private_area.bytes_as_string_view();
-    auto result
-        = WindowsFileAccess::remove_entry(directory, name, recursive, protected_area, *selected);
+    auto result = WindowsFileAccess::remove_entry(
+        directory, name, recursive, private_entry, protected_area, *selected);
 #else
     auto volume = TRY(Core::System::fstat(fd)).st_dev;
     Function<ErrorOr<void>(int)> can_enter = [&](int directory_fd) -> ErrorOr<void> {
@@ -1920,11 +1920,16 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
     };
     // Hold locks acquired during preflight until the namespace mutation finishes.
     Vector<NonnullOwnPtr<Core::File>> locks;
-    if (kind == Kind::Directory && recursive) {
+    if (kind == Kind::Directory && (recursive || private_entry)) {
+        // OPFS checks descendant locks before rejecting a nonempty directory.
         size_t remaining = 4095;
         HashTable<ino_t> locked_inodes;
-        TRY(lock_subtree(
-            *selected, nullptr, volume, 63, remaining, locked_inodes, locks, can_enter));
+        auto preflight = lock_subtree(
+            *selected, nullptr, volume, 63, remaining, locked_inodes, locks, can_enter);
+        if (!recursive && preflight.is_error() && preflight.error().is_errno()
+            && preflight.error().code() == E2BIG)
+            return Error::from_errno(ENOTEMPTY);
+        TRY(move(preflight));
     } else if (kind == Kind::File) {
         TRY(WriteSequence::lock(*selected, WriterLock::Exclusive));
     }

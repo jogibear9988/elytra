@@ -20108,6 +20108,28 @@ The previews are local macOS evidence for the SDK tested at
 open. These previews were made before the source-seal packager
 change, which has its own focused integrity checks.
 
+## Match origin-private handle identity and removal lock precedence
+
+Different handle kinds now compare unequal before reopening their
+locators, including when a file replaces a directory at the same
+path. Nonrecursive origin-private directory removal checks for
+descendant locks before reporting a nonempty directory. It reports
+`NoModificationAllowedError` while a descendant writer is active
+and `InvalidModificationError` for an unlocked nonempty directory.
+
+Both regressions and the native session probe passed in a macOS
+ARM64 relink at `d9e818f874`. The expanded diagnostic served all
+required WPT helper scripts and ran 321 assertions across 25 imported
+origin-private filesystem suites. 314 passed, including all 90
+worker cross-primitive cases and all eight piping cases. Two remaining
+cases require Service Workers. Two also fail in Ladybird's imported
+expectations. Three expect the older `SyntaxError` for missing command
+fields. Firefly retains the current specification's `TypeError`.
+[File System Standard](https://fs.spec.whatwg.org/#write-a-chunk)
+
+The Windows descendant preflight uses the corresponding native lock
+scanner. Its full renderer and desktop coverage remains pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

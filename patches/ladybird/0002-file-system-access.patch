@@ -3926,7 +3926,7 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..aa46cc11ce7efd3c85c75e9df2dfc79ed369d543
+index 0000000000000000000000000000000000000000..4e35d6b30cd1686946f5b0cb6487b4e319654d19
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 @@ -0,0 +1,876 @@
@@ -4640,7 +4640,7 @@ index 0000000000000000000000000000000000000000..aa46cc11ce7efd3c85c75e9df2dfc79e
 +WebIDL::ExceptionOr<void> FileSystemHandle::is_same_entry(
 +    FileSystemHandle& other, GC::Ref<WebIDL::Promise> promise)
 +{
-+    if (&environment() != &other.environment()) {
++    if (kind() != other.kind() || &environment() != &other.environment()) {
 +        WebIDL::resolve_promise(*promise, JS::Value(false));
 +        return {};
 +    }

@@ -850,6 +850,28 @@ try {
 
     await directDirectory.getFileHandle('other.txt', { create: true });
     await directDirectory.remove({ recursive: true });
+    const formerDirectory = await privateRoot.getDirectoryHandle('replaced-kind', { create: true });
+    await privateRoot.removeEntry(formerDirectory.name);
+    const replacementFile = await privateRoot.getFileHandle(formerDirectory.name, { create: true });
+    check(!await formerDirectory.isSameEntry(replacementFile) &&
+      !await replacementFile.isSameEntry(formerDirectory),
+      'handles of different kinds are unequal even when a path has been replaced');
+    await replacementFile.remove();
+
+    const protectedDirectory = await privateRoot.getDirectoryHandle('nonrecursive-lock', { create: true });
+    const protectedFile = await protectedDirectory.getFileHandle('held.txt', { create: true });
+    const heldWriter = await protectedFile.createWritable();
+    let removalError;
+    try { await privateRoot.removeEntry(protectedDirectory.name); }
+    catch (error) { removalError = error.name; }
+    await heldWriter.close();
+    check(removalError === 'NoModificationAllowedError', 'nonrecursive removal checks descendant locks');
+    removalError = undefined;
+    try { await privateRoot.removeEntry(protectedDirectory.name); }
+    catch (error) { removalError = error.name; }
+    check(removalError === 'InvalidModificationError', 'unlocked nonempty directory still requires recursion');
+    await privateRoot.removeEntry(protectedDirectory.name, { recursive: true });
+
     const remaining = [];
     for await (const name of privateRoot.keys()) remaining.push(name);
     check(!remaining.includes(directDirectory.name), 'direct recursive removal unlinks the private directory');
