@@ -442,12 +442,11 @@ firewall block or an empty Security log cannot establish isolation.
 
 The hosted fixture enables only failure auditing in the Filtering Platform
 Connection subcategory when needed and verifies restoration of the success
-and failure settings. The default
-local probe leaves audit settings alone. The Windows 11 ARM64 fixture produced
-a real listener event which passed native Security log retrieval and the Python
-attribution check with the existing audit settings. Hosted x64 validation is
-tracked separately from this local component evidence.
-[Windows filter origin auditing](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/filter-origin-documentation)
+and failure settings. The default local probe leaves audit settings alone.
+The Windows 11 ARM64 fixture produced a real listener event with the existing
+audit settings. The Windows Server 2025 x64 job also observed the exact
+listener-side block, passed denied I/O and lifetime checks, and restored the
+original audit flags. [Windows filter origin auditing](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/filter-origin-documentation) · [Native AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/46675111310)
 
 ## Owned helper and desktop-provider integration (2026-11-17)
 
@@ -572,8 +571,9 @@ Win32 broker/worker without the browser SDK or a GUI. It requires a fresh
 zero-capability AppContainer, explicit inherited handles, a clean environment and
 atomic creation-time job assignment. Independent token/process observations precede
 resume. Real denied file/network/process operations and broker-death cleanup are
-required. Native acceptance is pending; this is not yet wired into LibWeb, and the
-production Windows desktop guards remain in place.
+required. These checks passed on Windows Server 2025 x64. The real LibWeb
+helper integration and full production Windows desktop gates are separate.
+[Native AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/46675111310)
 
 ```powershell
 cmake -S firefly/native/sandbox/windows -B build/windows-sandbox -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang-cl
@@ -636,11 +636,9 @@ also recreates a helper SDK inside `firefly-runtime`, checks identical
 inventory bytes and verifies the resource file. The relocated package
 runs both the root launcher and the helper fixture after moving the
 original SDK away. The actual Firefly helpers and their sandbox policies
-still need native acceptance. The separate
-[AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/44993152652)
-compiled successfully with the pinned LLVM, but received no WFP callback
-for the worker's network test despite enabling and restoring capability-drop
-logging. The network acceptance remains red.
+still need native acceptance. An [earlier AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/44993152652)
+received no WFP callback. The subsequent [component run](https://github.com/jogibear9988/elytra/actions/runs/46675111310)
+confirmed the network denial through the Security log.
 
 Windows CI uses the Visual Studio x64 SDK environment with
 [LLVM 22.1.8](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8)

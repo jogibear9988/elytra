@@ -20990,3 +20990,18 @@ zero effective audit flags, verify that the targeted write enables only
 failure auditing, and verify restoration of both effective flags after
 cleanup. Unknown bits still fail before a write and print their value.
 Eleven verifier and policy controls and seven source checks passed.
+
+## Verify listener-side AppContainer network denial on Windows x64
+
+GitHub run `46675111310` passed both native Windows Server 2025 x64
+component jobs on `f1f699ac`. The independent runner correlated Security
+event 5157 with the AppContainer attempt and rejected the loopback connection.
+It passed exact token, file/process denial and broker-death checks. Failure
+auditing was temporarily enabled for the connection subcategory and restored
+from effective mask `0x0` to `0x0`. The workflow also passed the exact Internet
+client token fixture. The full Windows renderer, real application packages and
+release acceptance remain separate gates. The public status now reflects the
+verified Windows security component and current macOS Code-OSS workflow.
+
+The candidate documentation site built 369 pages and passed all 28,403
+local link, resource and fragment checks.

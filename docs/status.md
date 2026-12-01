@@ -1,6 +1,6 @@
 # Current support and tested examples
 
-Reviewed **2026-11-17**. Mite and Firefly are partial implementations. This page
+Reviewed **2026-12-01**. Mite and Firefly are partial implementations. This page
 summarizes current evidence; individual API references state signatures, limits
 and platform scope. Historical checkpoints remain in [PROGRESS](PROGRESS.md) and
 the architecture records. A source check or successful compilation alone does
@@ -10,22 +10,17 @@ not establish a working desktop application.
 
 | Product / platform | Confirmed evidence | Remaining work |
 | --- | --- | --- |
-| Mite / macOS ARM64 | Release CLI and embedded host build with Ladybird `59158f57c`. All 173 local CLI tests pass. | Full Node parity, broader host/architecture coverage and fresh distribution acceptance. |
-| Mite / Linux x64 | Candidate `97cba84` with Ladybird `59158f57c` passes all 171 enabled tests. [Run 44174672031](https://github.com/jogibear9988/elytra/actions/runs/44174672031) | Current complete native gate and broader distributions. |
-| Mite / Windows x64 | Candidate `97cba84` with Ladybird `59158f57c` passes all 169 enabled tests. [CLI run](https://github.com/jogibear9988/elytra/actions/runs/44174671897) | Standalone CLI distribution and wider host coverage. See [Windows bring-up](development/windows-build.md). |
-| Firefly / macOS ARM64 | Native windows, isolated preload/IPC and documented desktop subsets. Earlier packaged Designer edit/Monaco/window-control gates pass. Code-OSS editor and terminal pass offscreen on the current Release SDK. A visible Welcome launch passed on the preceding SDK. | Current Code-OSS Cocoa startup, broader desktop reliability, notarization and installers. |
-| Firefly / Linux x64 | Earlier experimental Ubuntu 24.04 X11 app, screen/clipboard, extracted Designer and kernel-isolation gates pass at `a56d183`. | Current renderer/package CI, wider displays/hosts, Wayland and distribution. |
-| Firefly / Windows x64 | Experimental native renderer/window and confinement components. A native fixture passes relocation of the launcher, ordinary and delayed PE imports, nested plugin loading and forwarded exports. [Package job](https://github.com/jogibear9988/elytra/actions/runs/44180453142) | Real helper-role confinement, broker flow control, full desktop services and actual Designer/Code-OSS packages. |
+| Mite / macOS ARM64 | Release CLI and embedded host on Ladybird `677f1ade2`. All 172 local tests pass. | Full Node parity, broader host and architecture coverage, and fresh distribution acceptance. |
+| Mite / Linux x64 | Native development tests pass on Ladybird `677f1ade2`. [Linux run](https://github.com/jogibear9988/elytra/actions/runs/46668528697) | Broader distribution coverage. |
+| Mite / Windows x64 | Native development tests pass on Ladybird `677f1ade2`. [Windows run](https://github.com/jogibear9988/elytra/actions/runs/46668159783) | Standalone CLI distribution and wider host coverage. See [Windows bring-up](development/windows-build.md). |
+| Firefly / macOS ARM64 | Local Release on Ladybird `677f1ade2` passes native File System Access and CSSOM View checks. Signed Code-OSS passes the same-window folder switch, editor and terminal workflow. | Broader desktop reliability, hosted package acceptance, notarization and installers. |
+| Firefly / Linux x64 | Earlier experimental Ubuntu 24.04 X11 app, screen/clipboard, extracted Designer and kernel-isolation gates pass at `a56d183`. | Current renderer and package CI, wider displays and hosts, Wayland and distribution. |
+| Firefly / Windows x64 | Experimental renderer and window components. The AppContainer fixture passes denied native I/O, network isolation and broker lifetime checks. The package job covers compiled payloads and Launcher relocation. [AppContainer run](https://github.com/jogibear9988/elytra/actions/runs/46675111310) · [Package job](https://github.com/jogibear9988/elytra/actions/runs/46668528832) | Real helper-role confinement, broker flow control, full desktop services and actual Designer and Code-OSS packages. |
 
-Ladybird `59158f57c` now also has a local macOS ARM64 Release renderer
-build and an offscreen run of the sealed Code-OSS sample. The run passes
-CommonJS extension activation, editor save, three timed liveness checks and
-the owned Bash workflow with 17 processes stopped and zero cleanup signals.
-Local Firefly, Designer and Code-OSS bundles are assembled and their ad-hoc
-signatures verify. The current Code-OSS Cocoa Launcher opens far enough to
-request navigation, but its extension workflow times out. The verified
-visible Welcome preview uses the preceding `b872` SDK. Ladybird stays
-unmodified, with integration changes in Elytra's owned files.
+The local macOS ARM64 release candidate on Ladybird `677f1ade2` produced
+ad-hoc-signed Firefly, Designer and Code-OSS bundles. Designer measures 283.5 MiB
+and Code-OSS 896.6 MiB, uncompressed. The pinned checkout remains pristine. Both
+engine patches apply separately through the renderer build.
 
 [Alpha 2](https://github.com/jogibear9988/elytra/releases/tag/v0.1.0-alpha.2)
 is the published macOS ARM64 release, including Designer. It predates the current
@@ -43,19 +38,15 @@ pipeline and outstanding acceptance. A Windows release remains blocked.
 ## Code-OSS checkpoint
 
 Controlled macOS offscreen workflows pass real CommonJS and ESM extension
-activation, commands and open/edit/save with independent file readback. The latest
-controlled CommonJS terminal run also passes a real Bash terminal, `sendText`,
-exit status and three timed parent-liveness checks. Main exits 0; all 14 observed
-native identities disappear with zero cleanup signals.
+activation, commands and open/edit/save with independent file readback.
 
-A separate Cocoa launch displays the Welcome workbench, sidebar and native menu
-bar. The relocated package on the preceding SDK also opens Welcome with a
-[native title-bar profile](guides/code-oss-packaging.md#open-the-macos-preview).
-A targeted acceptance run through that same package Launcher passes the editor
-and Bash terminal workflow, and all 16 observed processes stop naturally. That observation does not establish
-menu actions, physical editing/input, arbitrary extensions or reliable startup:
-preceding Cocoa attempts encountered webRequest policy/navigation refusals whose
-cause remains unresolved. Controlled offscreen workflows are separate evidence.
+The signed Cocoa package on Ladybird `677f1ade2` opens a second folder in the
+same window with the default title bar. Both CommonJS extension hosts report
+IPv4-first DNS. The workflow saves and independently reads back a file, owns
+an actual Bash terminal through exit status 17, and passes three timed
+parent-liveness checks. The application exits naturally with every observed
+child gone. Wider extension coverage, menu interaction and long-running
+reliability still need validation.
 
 The application still uses explicit temporary source/dependency adaptations.
 Their reasons and removal criteria are tracked in the
