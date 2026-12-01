@@ -1,6 +1,7 @@
 /** Own one nonmodal chooser per view and retire it before navigation/crash/destruction. */
 #include "Picker.h"
 #include <AK/ScopeGuard.h>
+#include <LibCore/MimeData.h>
 #include <QCheckBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -50,15 +51,40 @@ namespace {
 QStringList FilePicker::mime_patterns(
     QMimeDatabase const& database, QString const& mime, qsizetype limit)
 {
+    if (limit <= 0)
+        return {};
     if (mime == "*/*")
         return { "*" };
-    if (!mime.endsWith("/*"))
-        return database.mimeTypeForName(mime).globPatterns().mid(0, limit);
 
-    // Qt resolves concrete MIME names. For a wildcard, combine the native glob patterns for its
-    // media type before building the chooser filter.
-    auto prefix = mime.chopped(1);
+    auto add_common_pattern = [](QStringList& patterns, QString const& name) {
+        auto bytes = name.toUtf8();
+        auto extension = Core::common_extension_for_mime_type(
+            { bytes.constData(), static_cast<size_t>(bytes.size()) });
+        if (extension.has_value() && extension->starts_with('.'))
+            patterns.append("*"
+                + QString::fromUtf8(extension->characters_without_null_termination(),
+                    static_cast<qsizetype>(extension->length())));
+    };
+
     QStringList patterns;
+    if (!mime.endsWith("/*")) {
+        patterns = database.mimeTypeForName(mime).globPatterns();
+        if (patterns.isEmpty())
+            add_common_pattern(patterns, mime);
+        return patterns.mid(0, limit);
+    }
+
+    // Reserve room for common web media formats even on a minimal Qt deployment or when
+    // its MIME database supplies more glob patterns than the chooser can retain.
+    auto prefix = mime.chopped(1);
+    for (auto const* name : { "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+             "image/svg+xml", "audio/mpeg", "audio/ogg", "audio/wav", "audio/flac", "video/mp4",
+             "video/webm", "video/ogg" }) {
+        auto common = QString::fromLatin1(name);
+        if (common.startsWith(prefix))
+            add_common_pattern(patterns, common);
+    }
+
     for (auto const& type : database.allMimeTypes()) {
         if (type.name().startsWith(prefix))
             patterns.append(type.globPatterns());

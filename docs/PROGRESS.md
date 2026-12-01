@@ -21023,3 +21023,22 @@ verification limits are explicit. Hosted renderer and release checks stay open.
 
 The documentation build passed 369 pages and 28,404 local links,
 resources and fragments.
+
+## Repair native release checks for the refreshed Ladybird pin
+
+The native byte-channel test peer uses Ladybird's fallible IPC transport
+factory and follows its descriptor ownership on failure. The protocol file
+check expects upstream's `text/javascript` for ECMAScript modules. The
+macOS Release byte-channel and protocol file checks passed with a separate
+native peer.
+
+The desktop picker keeps common media extensions within its bounded wildcard
+results when Qt's MIME database is incomplete or orders them after the limit.
+The macOS native picker and File System Access checks passed, including 90
+imported OPFS worker tests and the image and audio wildcard controls.
+
+The hosted size-optimized macOS run `46681275313` did not acquire an ARM64
+runner and produced no packages. The latest local macOS ARM64 Designer
+measurement remains 283.53 MiB uncompressed with the optional size profile
+disabled. Hosted checks on the final candidate and alpha publication remain
+open.

@@ -76,7 +76,8 @@ ErrorOr<NonnullOwnPtr<SpawnedBytePeer>> spawn_byte_peer(
     auto send_to_parent = TRY(receive.insert_right(Core::MachPort::MessageRight::MakeSend));
     auto child_receive = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
     auto send_to_child = TRY(child_receive.insert_right(Core::MachPort::MessageRight::MakeSend));
-    IPC::TransportMachPort::raise_receive_queue_limit(child_receive);
+    IPC::Transport::raise_receive_queue_limit(child_receive);
+    auto transport = TRY(IPC::Transport::create(move(receive), move(send_to_child)));
     Vector<ByteString> arguments { "child", name };
     for (auto const& argument : extra_arguments)
         TRY(arguments.try_append(argument));
@@ -87,7 +88,6 @@ ErrorOr<NonnullOwnPtr<SpawnedBytePeer>> spawn_byte_peer(
     resources->expected = process.pid();
     resources->server.register_child_transport(
         process.pid(), { move(child_receive), move(send_to_parent) });
-    auto transport = make<IPC::Transport>(move(receive), move(send_to_child));
     return make<SpawnedBytePeer>(move(process), move(transport), move(resources));
 #else
     Array<int, 2> fds { -1, -1 };
@@ -140,8 +140,7 @@ ErrorOr<NonnullOwnPtr<SpawnedBytePeer>> spawn_byte_peer(
             process.pid(), Core::Process::TerminationMode::Forceful);
         (void)process.wait_for_termination();
     });
-    auto transport = TRY(IPC::Transport::adopt_fd(fds[0]));
-    fds[0] = -1;
+    auto transport = TRY(IPC::Transport::adopt_fd(exchange(fds[0], -1)));
 #if defined(AK_OS_WINDOWS)
     resources->broker->add_child(process.pid(), broker[0]);
     broker[0] = -1;

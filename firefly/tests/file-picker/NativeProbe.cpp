@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QMimeDatabase>
 #include <QTemporaryDir>
 #include <QWidget>
 #include <cstdio>
@@ -45,6 +46,12 @@ static ErrorOr<Web::HTML::SelectedFile> round_trip_drop(Web::HTML::SelectedFile 
 int main(int argc, char** argv)
 {
     QApplication application(argc, argv);
+    QMimeDatabase mime_database;
+    VERIFY(
+        Firefly::FilePicker::mime_patterns(mime_database, "image/*", 1) == QStringList { "*.png" });
+    VERIFY(
+        Firefly::FilePicker::mime_patterns(mime_database, "audio/*", 1) == QStringList { "*.mp3" });
+    VERIFY(Firefly::FilePicker::mime_patterns(mime_database, "video/*", 0).isEmpty());
     QTemporaryDir directory;
     require(directory.isValid(), "temporary files");
     auto path = directory.filePath("ä selected.txt");

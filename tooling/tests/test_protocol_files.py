@@ -194,7 +194,7 @@ def main():
         decode("x" * (32 * 1024 + 1), False)
         decode("[" * 600 + "]" * 600, False)
         for suffix, mime in [
-            ("mjs", "application/javascript"),
+            ("mjs", "text/javascript"),
             ("HTML", "text/html"),
             ("css", "text/css"),
             ("wasm", "application/wasm"),
