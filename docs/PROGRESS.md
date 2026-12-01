@@ -21092,3 +21092,18 @@ The Linux job also checks both actual SDK codec imports and calls their
 version functions directly after configure, with no inherited loader search
 path. Local package-payload tests, Python compilation, source style and
 upstream integrity passed. Native fixture and SDK acceptance remain pending.
+
+## Declare the Windows renderer preload's LibGC dependency
+
+Windows renderer run `46747364652` reached the preload's Process.cpp and
+failed to find `pthread.h` included by LibGC's public Heap header. The
+preload compilation consumes LibGC directly. Declare that dependency on
+the Firefly target so it receives the Windows pthread include directory
+and library through LibGC's public LibThreading dependency. The refreshed
+Ladybird source and patch set remain untouched.
+
+The formatted CMake change, pristine pin check and native macOS ARM64
+Release preload target passed. Windows requires a fresh hosted build on
+this commit.
+The macOS isolation probe and its two-process wire and byte-channel
+prerequisites also passed without opening a desktop window.

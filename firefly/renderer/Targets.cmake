@@ -33,7 +33,12 @@ add_library(
     "${FIREFLY_SOURCE_DIR}/firefly/renderer-helper/preload/WebFrame.cpp")
 target_include_directories(firefly-renderer-process
                            PRIVATE "${FIREFLY_SOURCE_DIR}/firefly/renderer-bridge")
-target_link_libraries(firefly-renderer-process PUBLIC firefly-preload-config LibWeb LibCore)
+# The preload includes GC::Heap directly. LibGC propagates the native Windows pthread include
+# directory through LibThreading.
+target_link_libraries(
+    firefly-renderer-process
+    PUBLIC firefly-preload-config LibWeb LibCore
+    PRIVATE LibGC)
 target_compile_definitions(firefly-renderer-process
                            PRIVATE FIREFLY_LIBJS_REVISION="${firefly_process_revision}")
 include("${FIREFLY_SOURCE_DIR}/firefly/native/ipc/bootstrap/Targets.cmake")
