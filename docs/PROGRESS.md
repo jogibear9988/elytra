@@ -21278,3 +21278,23 @@ zero-length views, overridden accessors, detached backing and mutation
 isolation. All 172 standalone Release tests and 28,421 documentation
 links and resources passed. Transfer lists and hosted platform acceptance
 remain open.
+
+## Keep Worker backing buffers out of JSON
+
+Worker messages keep the bounded object-graph metadata in UTF-8 JSON
+and append each copied ArrayBuffer as raw bytes. Binary nodes carry
+lengths, and decoding accounts for the complete payload before restoring
+views. Multiple references still share a single copied backing buffer.
+A getter encountered after a buffer cannot change the captured bytes.
+
+The same 16 MiB local port queue accepts fifteen one MiB messages,
+refuses the next, then accepts it after a synchronous receive frees
+space. The Node 24.15, native macOS ARM64 Mite and Firefly-as-Node checks
+passed mixed and empty binary payloads, native round trips, view identity
+and mutation isolation. In a local macOS ARM64 microbenchmark, three
+batches of twelve 256 KiB local port sends and synchronous receives took
+238–240 ms before the change and 1–2 ms after it. This measures the local
+serialization path. Native Worker throughput remains unmeasured.
+Transfer lists remain unsupported.
+All 172 standalone Release tests and 28,422 documentation links and
+resources passed. Hosted platform acceptance remains open.

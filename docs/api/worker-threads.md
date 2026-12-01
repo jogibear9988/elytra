@@ -87,9 +87,10 @@ cloneable. Nested objects still follow their own marks.
 Limits are depth 128, 65,536 graph nodes, 131,072 properties, 4,194,304 UTF-16 string
 code units, one MiB of aggregate binary backing storage and eight MiB encoded
 wire per message. The property limit counts each map key and value separately
-and each set member once. Each native direction queues at most 64 messages and 16 MiB.
-Queue exhaustion fails explicitly. No JavaScript object or GC handle crosses a
-thread: native queues own bytes and each receiving VM materializes its own values.
+and each set member once. The encoded frame carries the binary backing stores as
+raw bytes alongside the graph metadata. Each native direction queues at most 64
+messages and 16 MiB. Queue exhaustion fails explicitly. Native queues own bytes
+and each receiving VM materializes its own values.
 
 ## Local message channels
 

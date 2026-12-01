@@ -53,6 +53,36 @@ function check({ backing, views, data, empty, alias, buffer }, byte) {
   assert.equal(buffer[1], byte);
 }
 
+function checkBinaryQueue() {
+  const { port1, port2 } = new MessageChannel();
+  const payload = new Uint8Array(1024 * 1024).fill(255);
+  const capacityError = { code: 'ERR_WORKER_MESSAGING_FAILED' };
+
+  // Fifteen raw MiB plus framing fit the 16 MiB queue. Decimal JSON
+  // expansion previously filled it after just three of these messages.
+  for (let i = 0; i < 15; i++) {
+    payload[0] = i;
+    port1.postMessage(payload);
+  }
+
+  assert.throws(() => port1.postMessage(payload), capacityError);
+
+  const first = receiveMessageOnPort(port2).message;
+  assert.equal(first[0], 0);
+  assert.equal(first.byteLength, payload.byteLength);
+  assert.equal(first.at(-1), 255);
+  payload[0] = 15;
+  port1.postMessage(payload);
+  for (let i = 1; i <= 15; i++) {
+    const message = receiveMessageOnPort(port2).message;
+    assert.equal(message[0], i);
+    assert.equal(message.at(-1), 255);
+  }
+  assert.equal(receiveMessageOnPort(port2), undefined);
+  port1.close();
+  port2.close();
+}
+
 if (!isMainThread) {
   check(workerData, 0x7f);
 
@@ -90,6 +120,26 @@ if (!isMainThread) {
   port1.postMessage(graph);
   check(receiveMessageOnPort(port2).message, 0x7f);
 
+  const first = new Uint8Array([0x00, 0xff, 0xc3]);
+  const last = new Uint8Array([0x80, 0x0a]);
+  port1.postMessage({
+    first,
+    empty: new ArrayBuffer(0),
+
+    get mutate() {
+      first[0] = 0x55;
+      return true;
+    },
+
+    last
+  });
+  const copied = receiveMessageOnPort(port2).message;
+  assert.deepEqual(copied.first, new Uint8Array([0x00, 0xff, 0xc3]));
+  assert.equal(copied.empty.byteLength, 0);
+  assert.equal(copied.mutate, true);
+  assert.deepEqual(copied.last, last);
+  assert.notEqual(copied.first.buffer, copied.last.buffer);
+
   if (typeof ArrayBuffer.prototype.transfer === 'function') {
     const detached = new ArrayBuffer(8);
     const badViews = [new Int16Array(detached), new DataView(detached)];
@@ -100,6 +150,7 @@ if (!isMainThread) {
   }
 
   if (process.versions.mite) {
+    checkBinaryQueue();
     const oversized = new ArrayBuffer(1024 * 1024 + 8);
 
     assert.throws(() => port1.postMessage(new Float64Array(oversized, 0, 1)), {

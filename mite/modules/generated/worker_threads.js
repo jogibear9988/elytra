@@ -93,6 +93,16 @@ function createClone(types, isMarkedUncloneable) {
   const SetCtor = Set;
   const mapSet = Map.prototype.set;
   const setAdd = Set.prototype.add;
+  const Bytes = Uint8Array;
+  const bytesSet = Bytes.prototype.set;
+  const bytesView = Object.getPrototypeOf(Bytes.prototype);
+  const bytesBuffer = Object.getOwnPropertyDescriptor(bytesView, "buffer").get;
+  const bytesOffset = Object.getOwnPropertyDescriptor(bytesView, "byteOffset").get;
+  const bytesLength = Object.getOwnPropertyDescriptor(bytesView, "byteLength").get;
+  const maxWireBytes = 8 * 1024 * 1024;
+  const maxBinaryBytes = 1024 * 1024;
+  const headerBytes = 4;
+  const version = 2;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const arrayBufferBytes = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
@@ -107,6 +117,7 @@ function createClone(types, isMarkedUncloneable) {
   function encode(value) {
     const seen = /* @__PURE__ */ new Map();
     const nodes = [];
+    const binary = [];
     let properties = 0;
     let characters = 0;
     let binaryBytes = 0;
@@ -178,17 +189,19 @@ function createClone(types, isMarkedUncloneable) {
         if (resizable && apply(resizable, value2, [])) {
           fail("Resizable worker buffers are unsupported");
         }
-        let bytes2;
+        let bytes;
         try {
-          bytes2 = new Uint8Array(value2, 0, apply(arrayBufferBytes, value2, []));
+          bytes = new Bytes(value2, 0, apply(arrayBufferBytes, value2, []));
         } catch {
           fail("Detached worker message buffer");
         }
-        binaryBytes += bytes2.byteLength;
-        if (binaryBytes > 1024 * 1024) {
+        const length = apply(bytesLength, bytes, []);
+        binaryBytes += length;
+        if (binaryBytes > maxBinaryBytes) {
           fail("Worker binary snapshot exceeds 1 MiB");
         }
-        nodes[id] = ["b", Array.from(bytes2)];
+        binary[binary.length] = new Bytes(bytes);
+        nodes[id] = ["b", length];
       } else if (types.isTypedArray(value2) || types.isDataView(value2)) {
         let view;
         try {
@@ -196,8 +209,8 @@ function createClone(types, isMarkedUncloneable) {
         } catch {
           fail("Detached worker view");
         }
-        const [name, backing, offset, length] = view;
-        nodes[id] = ["v", name, visit(backing, depth + 1), offset, length];
+        const [name, backing, offset2, length] = view;
+        nodes[id] = ["v", name, visit(backing, depth + 1), offset2, length];
       } else {
         const array = isArray(value2);
         if (!array) {
@@ -219,21 +232,49 @@ function createClone(types, isMarkedUncloneable) {
       return ["r", id];
     }
     const root = visit(value, 0);
-    const bytes = encoder.encode(JSON.stringify([1, root, nodes]));
-    if (bytes.byteLength > 8 * 1024 * 1024) {
+    const metadata = encoder.encode(JSON.stringify([version, root, nodes]));
+    const metadataLength = apply(bytesLength, metadata, []);
+    const wireLength = headerBytes + metadataLength + binaryBytes;
+    if (wireLength > maxWireBytes) {
       fail("Worker message exceeds 8 MiB");
     }
-    return bytes;
+    const wire = new Bytes(wireLength);
+    for (let i = 0; i < headerBytes; i++) {
+      wire[i] = metadataLength >>> 8 * i;
+    }
+    apply(bytesSet, wire, [metadata, headerBytes]);
+    let offset = headerBytes + metadataLength;
+    for (let i = 0; i < binary.length; i++) {
+      const bytes = binary[i];
+      apply(bytesSet, wire, [bytes, offset]);
+      offset += apply(bytesLength, bytes, []);
+    }
+    return wire;
   }
   function decode(bytes) {
-    if (bytes.byteLength > 8 * 1024 * 1024) {
-      fail("Worker wire exceeds 8 MiB");
+    const wireLength = apply(bytesLength, bytes, []);
+    if (wireLength <= headerBytes || wireLength > maxWireBytes) {
+      fail("Invalid worker wire length");
     }
-    const [version, root, nodes] = JSON.parse(decoder.decode(bytes));
-    if (version !== 1 || !Array.isArray(nodes) || nodes.length > 65536) {
+    let metadataLength = 0;
+    for (let i = 0; i < headerBytes; i++) {
+      metadataLength += bytes[i] * 2 ** (8 * i);
+    }
+    const binaryStart = headerBytes + metadataLength;
+    if (metadataLength === 0 || binaryStart > wireLength) {
+      fail("Invalid worker metadata length");
+    }
+    if (wireLength - binaryStart > maxBinaryBytes) {
+      fail("Worker binary snapshot exceeds 1 MiB");
+    }
+    const backing = apply(bytesBuffer, bytes, []);
+    const wireOffset = apply(bytesOffset, bytes, []);
+    const metadata = new Bytes(backing, wireOffset + headerBytes, metadataLength);
+    const [wireVersion, root, nodes] = JSON.parse(decoder.decode(metadata));
+    if (wireVersion !== version || !Array.isArray(nodes) || nodes.length > 65536) {
       fail("Invalid worker wire");
     }
-    let binaryBytes = 0;
+    let binaryOffset = binaryStart;
     const objects = nodes.map((node) => {
       if (!Array.isArray(node)) {
         fail("Invalid worker node");
@@ -257,18 +298,19 @@ function createClone(types, isMarkedUncloneable) {
         return null;
       }
       if (node[0] === "b") {
-        if (!Array.isArray(node[1]) || node[1].length > 1024 * 1024 || node[1].some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-          fail("Invalid worker bytes");
+        const length = node[1];
+        if (node.length !== 2 || !Number.isInteger(length) || length < 0 || length > wireLength - binaryOffset) {
+          fail("Invalid worker buffer length");
         }
-        binaryBytes += node[1].length;
-        if (binaryBytes > 1024 * 1024) {
-          fail("Worker binary snapshot exceeds 1 MiB");
-        }
-        const result = new Uint8Array(node[1]);
-        return result.buffer;
+        const source = new Bytes(backing, wireOffset + binaryOffset, length);
+        binaryOffset += length;
+        return apply(bytesBuffer, new Bytes(source), []);
       }
       fail("Invalid worker type");
     });
+    if (binaryOffset !== wireLength) {
+      fail("Unexpected worker binary payload");
+    }
     function unpack(value) {
       if (!Array.isArray(value)) {
         if (value === null || ["boolean", "number", "string"].includes(typeof value)) {
@@ -296,13 +338,13 @@ function createClone(types, isMarkedUncloneable) {
         continue;
       }
       const [, name, reference, offset, length] = node;
-      const backing = unpack(reference);
-      if (node.length !== 5 || typeof name !== "string" || !types.isArrayBuffer(backing) || !Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0) {
+      const backing2 = unpack(reference);
+      if (node.length !== 5 || typeof name !== "string" || !types.isArrayBuffer(backing2) || !Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0) {
         fail("Invalid worker view");
       }
       let view;
       try {
-        view = restoreView(name, backing, offset, length);
+        view = restoreView(name, backing2, offset, length);
       } catch {
         fail("Invalid worker view bounds");
       }
