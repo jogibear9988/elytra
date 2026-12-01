@@ -12,6 +12,7 @@ LLVM = ReleaseAsset(
     455545840,
     "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c",
     "sha256",
+    direct="https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe",
 )
 
 

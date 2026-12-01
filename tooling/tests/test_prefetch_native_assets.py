@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 import bootstrap
+from download_windows_llvm import LLVM
 import prefetch_native_assets as asset
 
 
@@ -157,27 +158,26 @@ class PrefetchControls(unittest.TestCase):
                 install.assert_not_called()
                 run.assert_called_once()
 
-    def test_pcre2_falls_back_to_the_official_release_url(self):
+    def test_falls_back_to_the_official_release_url(self):
         class Response(BytesIO):
             headers = Message()
 
-        source = Response(b"archive")
-        source.headers["Content-Type"] = "application/octet-stream"
-        requests = []
+        for pinned in (asset.PCRE2, LLVM):
+            with self.subTest(asset=pinned.filename):
+                source = Response(b"archive")
+                source.headers["Content-Type"] = "application/octet-stream"
+                requests = []
 
-        def open_endpoint(request, *, timeout):
-            requests.append((request.full_url, timeout))
-            if request.full_url == asset.PCRE2.api:
-                raise HTTPError(request.full_url, 403, "Unavailable", {}, BytesIO())
-            return source
+                def open_endpoint(request, *, timeout):
+                    requests.append((request.full_url, timeout))
+                    if request.full_url == pinned.api:
+                        raise HTTPError(request.full_url, 403, "Unavailable", {}, BytesIO())
+                    return source
 
-        with patch.object(asset, "build_opener") as build:
-            build.return_value.open.side_effect = open_endpoint
-            self.assertIs(asset.open_release(asset.PCRE2), source)
-            self.assertEqual(
-                requests,
-                [(asset.PCRE2.api, 30), (asset.PCRE2.direct, 30)],
-            )
+                with patch.object(asset, "build_opener") as build:
+                    build.return_value.open.side_effect = open_endpoint
+                    self.assertIs(asset.open_release(pinned), source)
+                    self.assertEqual(requests, [(pinned.api, 30), (pinned.direct, 30)])
 
     def test_failure_does_not_expose_signed_cdn_url(self):
         signed = "https://release-assets.githubusercontent.com/releases/file?signature=secret"

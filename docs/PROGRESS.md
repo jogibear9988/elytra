@@ -20898,3 +20898,18 @@ releases the stale response. The previous binary reproduced the exact
 worker fetch results, including the late protocol response and fresh worker
 request after navigation. The signed Cocoa package is being rebuilt for a
 new Workbench check. Native Windows/Linux renderer acceptance remains open.
+
+## Add the official Windows LLVM download fallback
+
+Native Linux and Windows Mite passed hosted runs `46656490827` and
+`46656490684` on this Ladybird pin. A later Windows run, `46657138773`,
+failed before compiling when the LLVM release-asset API returned HTTP 403.
+The pinned installer now has the direct download URL from LLVM's official
+GitHub release. The shared installer still verifies the full size and
+SHA-256 before replacing any cached file.
+
+The official metadata matched the existing 455,545,840-byte size and
+SHA-256. A ranged request followed the allowed CDN redirect and returned
+the Windows executable signature with the same advertised size. All eight
+local downloader tests passed, including simulated API rejection for LLVM
+and PCRE2. A fresh hosted Windows job must verify installation.
