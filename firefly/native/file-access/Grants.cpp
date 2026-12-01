@@ -366,7 +366,7 @@ ErrorOr<NonnullOwnPtr<Core::File>> FileAccessGrants::PrivateBucket::open_locator
     if (components.is_empty())
         return open_entry(directory->fd(), "."sv, Kind::Directory);
 
-    // Components are recorded only after child() has validated and opened them.
+    // Callers validate the path components before opening or storing a locator.
     // Rewalk from the bucket with NOFOLLOW so a staged rename never leaves a
     // second handle pinned to the old file, including across broker instances.
     OwnPtr<Core::File> parent;
@@ -565,8 +565,17 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_saved_file(Document ow
     if (file.is_error())
         return file.release_error();
 
-    auto handle = TRY(remember(
-        owner, name, Kind::File, file.release_value(), true, move(bucket), move(private_path)));
+    return remember_saved_file(
+        owner, name, file.release_value(), move(target), move(bucket), move(private_path));
+}
+#endif
+
+ErrorOr<FileAccessGrants::Handle> FileAccessGrants::remember_saved_file(Document owner,
+    StringView name, NonnullOwnPtr<Core::File> file, NonnullOwnPtr<SaveTarget> target,
+    RefPtr<PrivateBucket> bucket, Optional<Vector<String>> private_path)
+{
+    auto handle = TRY(
+        remember(owner, name, Kind::File, move(file), true, move(bucket), move(private_path)));
     auto stored = m_save_targets.try_set(handle.token, move(target));
     if (stored.is_error()) {
         release(owner, handle.token);
@@ -575,7 +584,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_saved_file(Document ow
 
     return handle;
 }
-#endif
 
 ErrorOr<FileAccessGrants::Writer*> FileAccessGrants::lookup_writer(
     Document owner, String const& token)
@@ -1334,15 +1342,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     auto parent_copy = TRY(WindowsFileAccess::duplicate(parent_file));
     auto target = TRY(adopt_nonnull_own_or_enomem(
         new (nothrow) SaveTarget { move(parent_copy), ByteString { name } }));
-    auto handle
-        = TRY(remember(owner, name, kind, move(file), true, move(bucket), move(private_path)));
-    auto stored = m_save_targets.try_set(handle.token, move(target));
-    if (stored.is_error()) {
-        release(owner, handle.token);
-        return stored.release_error();
-    }
-
-    return attach_reference(move(handle));
+    return attach_reference(TRY(remember_saved_file(
+        owner, name, move(file), move(target), move(bucket), move(private_path))));
 #else
     if (bucket)
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
@@ -2181,28 +2182,7 @@ ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_private(
     Document owner, StringView profile_data, StringView bucket_key)
 {
-    if (m_entries.size() >= max_grants)
-        return Error::from_errno(ENOSPC);
-
-#ifndef AK_OS_WINDOWS
-    if (!is_entry_name(bucket_key))
-        return Error::from_errno(EINVAL);
-#endif
-
-    auto private_area = TRY(open_profile_file_area(profile_data, true));
-#ifdef AK_OS_WINDOWS
-    auto bucket_directory
-        = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, true));
-    auto duplicate = TRY(WindowsFileAccess::duplicate(*bucket_directory));
-#else
-    auto bucket_directory = TRY(open_private_directory(private_area->fd(), bucket_key));
-    auto duplicate = TRY(open_entry(bucket_directory->fd(), "."sv, Kind::Directory));
-#endif
-
-    auto bucket = TRY(try_make_ref_counted<PrivateBucket>(
-        move(duplicate), move(private_area), ByteString { bucket_key }));
-    return remember(owner, ""sv, Kind::Directory, move(bucket_directory), true, move(bucket),
-        Vector<String> {});
+    return reopen_private(owner, profile_data, bucket_key, {}, Kind::Directory);
 }
 
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_private(Document owner,
@@ -2210,20 +2190,49 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_private(Document owne
 {
     if (components.size() > 64 || (components.is_empty() && kind != Kind::Directory))
         return Error::from_errno(EINVAL);
+    if (m_entries.size() >= max_grants)
+        return Error::from_errno(ENOSPC);
 
-    // A serialized handle can only be rebound inside the authenticated origin's
-    // bucket. Each component uses the same checked descriptor-relative lookup.
-    auto current = TRY(admit_private(owner, profile_data, bucket_key));
-    ArmedScopeGuard release_current = [&] { release(owner, current.token); };
-    for (size_t i = 0; i < components.size(); ++i) {
-        auto next = TRY(child(owner, current.token, components[i].bytes_as_string_view(),
-            i + 1 == components.size() ? kind : Kind::Directory));
-        release(owner, current.token);
-        current = move(next);
+#ifndef AK_OS_WINDOWS
+    if (!is_entry_name(bucket_key))
+        return Error::from_errno(EINVAL);
+    for (auto const& component : components) {
+        auto name = component.bytes_as_string_view();
+        if (!is_entry_name(name) || !Utf8View { name }.validate())
+            return Error::from_errno(EINVAL);
+    }
+#endif
+
+    auto private_area = TRY(open_profile_file_area(profile_data, true));
+#ifdef AK_OS_WINDOWS
+    auto bucket_directory
+        = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, true));
+#else
+    auto bucket_directory = TRY(open_private_directory(private_area->fd(), bucket_key));
+#endif
+
+    // Resolve the authenticated locator with directory descriptors. Reopening
+    // consumes a grant only for the final entry.
+    auto bucket = TRY(try_make_ref_counted<PrivateBucket>(
+        move(bucket_directory), move(private_area), ByteString { bucket_key }));
+    Vector<String> path;
+    TRY(path.try_extend(components));
+    auto name = components.is_empty() ? ""sv : components.last().bytes_as_string_view();
+    if (kind == Kind::Directory) {
+        auto directory = TRY(bucket->open_locator(components.span(), kind));
+        return remember(owner, name, kind, move(directory), true, move(bucket), move(path));
     }
 
-    release_current.disarm();
-    return current;
+    auto parent = TRY(
+        bucket->open_locator(components.span().slice(0, components.size() - 1), Kind::Directory));
+#ifdef AK_OS_WINDOWS
+    auto file = TRY(WindowsFileAccess::open_child(*parent, name, Kind::File));
+    auto target = TRY(adopt_nonnull_own_or_enomem(
+        new (nothrow) SaveTarget { move(parent), ByteString { name } }));
+    return remember_saved_file(owner, name, move(file), move(target), move(bucket), move(path));
+#else
+    return admit_saved_file(owner, name, move(parent), false, move(bucket), move(path));
+#endif
 }
 
 static constexpr size_t max_reference_record_size = 64 * 1024;

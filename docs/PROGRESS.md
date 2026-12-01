@@ -19869,6 +19869,27 @@ including relocation of a ZIP with an epoch-dated file. Fresh hosted
 renderer, product packaging and release acceptance of the snapshot
 fix remain pending.
 
+## Resolve restored OPFS handles with one grant slot
+
+Reopening a serialized origin-private locator now walks its checked
+components through directory descriptors, then retains just the final
+grant. It no longer reserves temporary capabilities for each parent in
+the lookup. Restored files retain staged write access. POSIX component
+checks and Windows descriptor-relative name validation still apply.
+
+The macOS ARM64 native session probe at Ladybird `6ac468845` filled the
+provider to one free grant slot. The previous provider failed to reopen
+a nested file. The updated provider rejected a malformed locator,
+restored the nested file in the last slot, published a write that an
+existing alias read back, and enforced the unchanged limit once full.
+
+The separate imported worker cross-primitive suite did not complete
+in a 22-second hidden diagnostic run. Logs show unhandled lock
+rejections from the helper that starts competing operations. The
+mode-specific worker fixtures and the production browser acceptance
+remain the verified scopes. Fresh hosted package and renderer
+validation is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

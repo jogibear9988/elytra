@@ -116,6 +116,36 @@ int main(int argc, char** argv)
         MUST(grants.remove_private_entry(page, protected_file.token, false));
     }
 
+    {
+        Grants grants;
+        constexpr auto bucket = "grant-budget"sv;
+        auto root = MUST(grants.admit_private(page, view(canonical), bucket));
+        auto directory
+            = MUST(grants.child(page, root.token, "nested"sv, Grants::Kind::Directory, true));
+        auto file
+            = MUST(grants.child(page, directory.token, "file.txt"sv, Grants::Kind::File, true));
+        for (size_t used = 3; used + 1 < Grants::max_grants; ++used)
+            (void)MUST(grants.child(page, root.token, "nested"sv, Grants::Kind::Directory));
+
+        auto invalid = grants.reopen_private(
+            worker, view(canonical), bucket, { "nested/.."_string }, Grants::Kind::Directory);
+        require(invalid.is_error() && invalid.error().code() == EINVAL,
+            "a serialized locator refuses a non-component name without taking a grant");
+        auto restored = grants.reopen_private(worker, view(canonical), bucket,
+            { "nested"_string, "file.txt"_string }, Grants::Kind::File);
+        require(!restored.is_error(), "restoring a nested handle uses only the last grant slot");
+        auto denied = grants.reopen_private(
+            worker, view(canonical), bucket, { "nested"_string }, Grants::Kind::Directory);
+        require(denied.is_error() && denied.error().code() == ENOSPC,
+            "the provider still enforces the full grant limit");
+        auto writer = MUST(grants.begin_write(worker, restored.value().token, false));
+        MUST(grants.write(worker, writer, 0, "restored"sv.bytes()));
+        MUST(grants.finish_write(worker, writer, true));
+        auto bytes = MUST(grants.read(page, file.token, 0, 32));
+        require(bytes.bytes() == "restored"sv.bytes(),
+            "a restored handle at the grant limit retains write access");
+    }
+
     QByteArray first_profile;
     {
         auto session = BrowsingSession::create(IsPrivate::Yes);

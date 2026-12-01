@@ -209,6 +209,9 @@ private:
     ErrorOr<Handle> admit_saved_file(Document, StringView name, NonnullOwnPtr<Core::File> parent,
         bool create, RefPtr<PrivateBucket> = {}, Optional<Vector<String>> = {});
 
+    ErrorOr<Handle> remember_saved_file(Document, StringView name, NonnullOwnPtr<Core::File> file,
+        NonnullOwnPtr<SaveTarget>, RefPtr<PrivateBucket>, Optional<Vector<String>>);
+
     ErrorOr<Entry const*> lookup(Document, String const& token, bool require_read = true) const;
 
     ErrorOr<Writer*> lookup_writer(Document, String const& token);
