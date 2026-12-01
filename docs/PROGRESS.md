@@ -20048,13 +20048,30 @@ original browser fixture.
 The new runner passed all 90 cases against the macOS ARM64
 `6ac468845` relink. For `d9e818f874`, the current patched renderer
 and native OPFS translation units compiled and LibWeb linked. The
-relocated native session probe passed the resource-lifetime checks on
+native session probe passed the resource-lifetime checks on
 this pin. The exact `8ee287da` Linux and Windows development workflows passed
 in runs `46603419366` and `46603419368`. Native renderer and packaged
 desktop acceptance on the new pin remain pending. The existing
 sealed Code-OSS stage at upstream `6531648f` also passed the current
 payload verifier. A package and workspace smoke on the new engine
 are still required.
+
+## Validate File System Access on the refreshed macOS engine
+
+The macOS ARM64 Release graph for upstream `d9e818f874` built to
+completion. The current File System Access renderer and provider
+objects were then linked against that graph in a separate review
+directory. Firefly reports the exact full LibJS pin. The native
+session probe and the browser File System Access probe passed, including
+the 90 imported worker WPT cases, live handle aliases, native file and
+directory selection, save, large drops, permission changes and named
+partition isolation.
+
+The verified SDK is being used for the current macOS Designer and
+Code-OSS previews. The pinned sample payloads passed their source or
+inventory checks. Packaged launcher smoke coverage on this SDK is
+pending, as is hosted platform acceptance of the current review
+branch.
 
 ## Resume
 
