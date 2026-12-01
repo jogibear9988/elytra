@@ -20,100 +20,116 @@ def main():
     with tempfile.TemporaryDirectory(prefix="elytra-undici-") as directory:
         work = Path(directory).resolve()
         script = r"""
-import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
-import {pathToFileURL}from 'node:url';
-const root=process.argv[1],work=process.argv[2],deps=process.argv[3];
-const {planUndici,transformUndici,transformUndiciWebIDL,applyUndici}=await import(pathToFileURL(path.join(root,'tooling/code_oss/undici.mjs')));
-const {verifyPackageAdditions}=await import(pathToFileURL(path.join(root,'tooling/code_oss/package-adaptations.mjs')));
-const {prepareUndiciMigration,applyUndiciMigration,transformLegacyUndiciFeatures}=await import(pathToFileURL(path.join(root,'tooling/code_oss/migrate-undici.mjs')));
-const plan=planUndici(deps);
-const original=fs.readFileSync(path.join(root,'vendor/undici/lib/core/util.js'));
-assert.throws(()=>transformUndici(Buffer.concat([original,Buffer.from('\n')])));
-assert.throws(()=>transformUndici(plan.bytes));
-const featurePath='lib/util/runtime-features.js';
-const featureOriginal=fs.readFileSync(path.join(root,'vendor/undici',featurePath));
-const legacyFeatureBytes=transformLegacyUndiciFeatures(featureOriginal);
-const featureRecord={
- path:'node_modules/undici/'+featurePath,
- sourceSha256:'eda04942c74b6c80341e3df2112968bcd1810271aab9215261306811c3ee60a4',
- outputSha256:'4457ffb401dab8a36bcffdba7ad325363fac9b41b171fd477fc164077dfcbe89'
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const [root, work, deps] = process.argv.slice(1);
+const tool = (file) => pathToFileURL(path.join(root, 'tooling/code_oss', file));
+const { planUndici, transformUndici, applyUndici } = await import(tool('undici.mjs'));
+const { verifyPackageAdditions } = await import(tool('package-adaptations.mjs'));
+const { prepareUndiciMigration, applyUndiciMigration, transformLegacyUndiciFeatures,
+  transformLegacyUndiciWebIDL } = await import(tool('migrate-undici.mjs'));
+const pin = JSON.parse(fs.readFileSync(path.join(root, 'vendor/undici/manifest.json')));
+const fromPin = (name) => fs.readFileSync(path.join(root, 'vendor/undici', name));
+const original = fromPin('lib/core/util.js');
+const plan = planUndici(deps);
+assert.throws(() => transformUndici(Buffer.concat([original, Buffer.from('\n')])));
+assert.throws(() => transformUndici(plan.bytes));
+const installedPath = (name) => 'node_modules/undici/' + name;
+const stock = [
+  {
+    name: 'lib/util/runtime-features.js',
+    transform: transformLegacyUndiciFeatures,
+    outputSha256: '4457ffb401dab8a36bcffdba7ad325363fac9b41b171fd477fc164077dfcbe89'
+  },
+  {
+    name: 'lib/web/webidl/index.js',
+    transform: transformLegacyUndiciWebIDL,
+    outputSha256: '6441dd566e44e1daac848ebeaac91ca20ccd3b63cd1ac3dff45a72307046b446'
+  }
+].map(({ name, transform, outputSha256 }) => {
+  const bytes = fromPin(name);
+  const oldBytes = transform(bytes);
+  assert.throws(() => transform(Buffer.concat([bytes, Buffer.from('\n')])));
+  assert.throws(() => transform(oldBytes));
+  return {
+    bytes, oldBytes,
+    record: { path: installedPath(name), sourceSha256: pin.runtimeFiles.find(f => f.path === name).sha256, outputSha256 }
+  };
+});
+function freshStage(name) {
+  const stage = path.join(work, name);
+  fs.mkdirSync(path.join(stage, 'node_modules'), { recursive: true });
+  fs.cpSync(fs.realpathSync(path.join(deps, 'node_modules/undici')),
+    path.join(stage, 'node_modules/undici'), { recursive: true });
+  return stage;
+}
+function applyCurrent(stage) {
+  const current = planUndici(stage);
+  verifyPackageAdditions(stage, [], [{ plan: current }]);
+  applyUndici(stage, current);
+  assert.deepEqual(verifyPackageAdditions(stage, [current.record], [{ plan: current }]), []);
+  for (const { bytes, record } of stock) {
+    assert.ok(current.record.auditFiles.some(file => file.path === record.path));
+    assert.deepEqual(fs.readFileSync(path.join(stage, record.path)), bytes);
+  }
+  assert.equal(current.record.additionalFiles, undefined);
+  return current;
+}
+const stage = freshStage('stage');
+const staged = applyCurrent(stage);
+const stockFile = path.join(stage, stock[0].record.path);
+fs.appendFileSync(stockFile, '\n// unaudited feature change');
+assert.throws(() => verifyPackageAdditions(stage, [staged.record], [{ plan: staged }]));
+fs.writeFileSync(stockFile, stock[0].bytes);
+
+const others = Array.from({ length: 4 }, (_, index) => ({
+  name: 'owned-sentinel-' + index, path: 'sentinel-' + index, outputSha256: pin.sourceSha256
+}));
+const manifest = {
+  schema: 1, kind: 'diagnostic-source-tree', compiler: 'esbuild 0.25.12', inputs: [],
+  sentinel: 'must remain byte identical'
 };
-assert.throws(()=>transformLegacyUndiciFeatures(Buffer.concat([featureOriginal,Buffer.from('\n')])));
-assert.throws(()=>transformLegacyUndiciFeatures(legacyFeatureBytes));
-const webidlOriginal=fs.readFileSync(path.join(root,'vendor/undici/lib/web/webidl/index.js'));
-assert.throws(()=>transformUndiciWebIDL(Buffer.concat([webidlOriginal,Buffer.from('\n')])));
-assert.throws(()=>transformUndiciWebIDL(plan.webidlBytes));
-const traitSource=plan.webidlBytes.toString();
-const makeStart=traitSource.indexOf('webidl.util.MakeTypeAssertion = function');
-const makeEnd=traitSource.indexOf('\n}',makeStart)+2;
-const trait=traitSource.slice(traitSource.indexOf('const __elytraMiteNoMessagePort'),traitSource.indexOf('\nwebidl.is.BufferSource'));
-fs.writeFileSync(path.join(work,'trait.cjs'),'const webidl={util:{},is:{}};const FunctionPrototypeSymbolHasInstance=Function.call.bind(Function.prototype[Symbol.hasInstance]);\n'+traitSource.slice(makeStart,makeEnd)+'\n'+trait+'\nmodule.exports=webidl.is.MessagePort;');
-
-const stage=path.join(work,'stage');fs.mkdirSync(path.join(stage,'node_modules'),{recursive:true});
-fs.cpSync(fs.realpathSync(path.join(deps,'node_modules/undici')),path.join(stage,'node_modules/undici'),{recursive:true});
-const copied=planUndici(stage);verifyPackageAdditions(stage,[],[{plan:copied}]);applyUndici(stage,copied);
-assert.deepEqual(verifyPackageAdditions(stage,[copied.record],[{plan:copied}]),[]);
-assert.deepEqual(fs.readFileSync(path.join(stage,featureRecord.path)),featureOriginal);
-assert.ok(copied.record.auditFiles.some(file=>file.path===featureRecord.path));
-assert.ok(!copied.record.additionalFiles.some(file=>file.path===featureRecord.path));
-fs.appendFileSync(path.join(stage,featureRecord.path),'\n// unaudited feature change');
-assert.throws(()=>verifyPackageAdditions(stage,[copied.record],[{plan:copied}]));
-assert.throws(()=>planUndici(stage));
-fs.writeFileSync(path.join(stage,featureRecord.path),featureOriginal);
-const legacyStage=path.join(work,'legacy');fs.mkdirSync(path.join(legacyStage,'node_modules'),{recursive:true});
-fs.cpSync(fs.realpathSync(path.join(deps,'node_modules/undici')),path.join(legacyStage,'node_modules/undici'),{recursive:true});
-const legacy=structuredClone(plan.record);delete legacy.additionalFiles;
-legacy.adaptation='undefined-unused-node-version-metadata';legacy.adapterSource.sha256='fbb6d56a91df533cb8c2e2d3a83aba66ec6ce33dbecdc22e263f02a75c41443a';
-const pin=JSON.parse(fs.readFileSync(path.join(root,'vendor/undici/manifest.json')));
-legacy.auditFiles=pin.runtimeFiles.filter(file=>file.path!=='lib/core/util.js').map(file=>({path:'node_modules/undici/'+file.path,sha256:file.sha256}));
-fs.writeFileSync(path.join(legacyStage,legacy.path),plan.bytes);
-const others=Array.from({length:4},(_,index)=>({name:'owned-sentinel-'+index,path:'sentinel-'+index,outputSha256:pin.sourceSha256}));
-for(const record of others)fs.writeFileSync(path.join(legacyStage,record.path),original);
-const manifest={schema:1,kind:'diagnostic-source-tree',compiler:'esbuild 0.25.12',inputs:[],sentinel:'must remain byte identical',packageAdaptations:[...others,legacy]};
-const metadata=path.join(legacyStage,'ELYTRA-COMPILE.json');fs.writeFileSync(metadata,JSON.stringify(manifest,null,2)+'\n');
-const featureTarget=path.join(legacyStage,featureRecord.path);
-fs.appendFileSync(featureTarget,'\n');assert.throws(()=>prepareUndiciMigration(legacyStage));fs.writeFileSync(featureTarget,featureOriginal);
-const migration=prepareUndiciMigration(legacyStage);assert.equal(migration.remainingAdapters,4);
-applyUndiciMigration(migration);
-assert.deepEqual(fs.readFileSync(path.join(legacyStage,legacy.path)),original);
-assert.deepEqual(JSON.parse(fs.readFileSync(metadata)).packageAdaptations,others);
-assert.throws(()=>prepareUndiciMigration(legacyStage));
-const expanded=planUndici(legacyStage);verifyPackageAdditions(legacyStage,[],[{plan:expanded}]);applyUndici(legacyStage,expanded);
-assert.deepEqual(verifyPackageAdditions(legacyStage,[expanded.record],[{plan:expanded}]),[]);
-const secondStage=path.join(work,'legacy-two');fs.mkdirSync(path.join(secondStage,'node_modules'),{recursive:true});
-fs.cpSync(fs.realpathSync(path.join(deps,'node_modules/undici')),path.join(secondStage,'node_modules/undici'),{recursive:true});
-const second=structuredClone(plan.record);second.additionalFiles=[featureRecord];
-second.adaptation='undefined-unused-node-version-metadata-and-native-optional-feature-query';second.adapterSource.sha256='c717eeb2234ea908169f01051a98213dfd8829043e910bb927ae9df6f85fb10a';
-second.auditFiles=pin.runtimeFiles.filter(file=>!['lib/core/util.js','lib/util/runtime-features.js'].includes(file.path)).map(file=>({path:'node_modules/undici/'+file.path,sha256:file.sha256}));
-fs.writeFileSync(path.join(secondStage,second.path),plan.bytes);fs.writeFileSync(path.join(secondStage,featureRecord.path),legacyFeatureBytes);
-for(const record of others)fs.writeFileSync(path.join(secondStage,record.path),original);
-fs.writeFileSync(path.join(secondStage,'ELYTRA-COMPILE.json'),JSON.stringify({...manifest,packageAdaptations:[...others,second]},null,2)+'\n');
-const secondMigration=prepareUndiciMigration(secondStage);assert.equal(secondMigration.restores.length,2);applyUndiciMigration(secondMigration);
-assert.deepEqual(fs.readFileSync(path.join(secondStage,second.additionalFiles[0].path)),fs.readFileSync(path.join(root,'vendor/undici/lib/util/runtime-features.js')));
-assert.deepEqual(JSON.parse(fs.readFileSync(path.join(secondStage,'ELYTRA-COMPILE.json'))).packageAdaptations,others);
-const third=planUndici(secondStage);verifyPackageAdditions(secondStage,[],[{plan:third}]);applyUndici(secondStage,third);
-assert.deepEqual(verifyPackageAdditions(secondStage,[third.record],[{plan:third}]),[]);
-const threeFileStage=path.join(work,'legacy-three');
-fs.cpSync(stage,threeFileStage,{recursive:true});
-const threeFileRecord=structuredClone(plan.record);
-threeFileRecord.additionalFiles.unshift(featureRecord);
-threeFileRecord.adaptation='undefined-node-metadata-native-optional-feature-query-and-ambient-messageport-trait';
-threeFileRecord.adapterSource.sha256='67feb24790019995b26889d4cd47957d16804e31f270e2a609f7efe30606d43a';
-threeFileRecord.auditFiles=threeFileRecord.auditFiles.filter(file=>file.path!==featureRecord.path);
-fs.writeFileSync(path.join(threeFileStage,featureRecord.path),legacyFeatureBytes);
-for(const record of others)fs.writeFileSync(path.join(threeFileStage,record.path),original);
-const threeManifest=path.join(threeFileStage,'ELYTRA-COMPILE.json');
-fs.writeFileSync(threeManifest,JSON.stringify({...manifest,packageAdaptations:[...others,threeFileRecord]},null,2)+'\n');
-const threeMigration=prepareUndiciMigration(threeFileStage);
-assert.equal(threeMigration.restores.length,3);
-applyUndiciMigration(threeMigration);
-assert.deepEqual(fs.readFileSync(path.join(threeFileStage,featureRecord.path)),featureOriginal);
-assert.deepEqual(JSON.parse(fs.readFileSync(threeManifest)).packageAdaptations,others);
-const refreshed=planUndici(threeFileStage);
-applyUndici(threeFileStage,refreshed);
-assert.deepEqual(verifyPackageAdditions(threeFileStage,[refreshed.record],[{plan:refreshed}]),[]);
-assert.deepEqual(fs.readFileSync(path.join(threeFileStage,featureRecord.path)),featureOriginal);
-
+const versions = [
+  ['fbb6d56a91df533cb8c2e2d3a83aba66ec6ce33dbecdc22e263f02a75c41443a',
+   'undefined-unused-node-version-metadata', []],
+  ['c717eeb2234ea908169f01051a98213dfd8829043e910bb927ae9df6f85fb10a',
+   'undefined-unused-node-version-metadata-and-native-optional-feature-query', [stock[0]]],
+  ['67feb24790019995b26889d4cd47957d16804e31f270e2a609f7efe30606d43a',
+   'undefined-node-metadata-native-optional-feature-query-and-ambient-messageport-trait', stock],
+  ['2981caef2dec9698eec39776e6954270119221cdb8b878f58ebafd3297aeff59',
+   'undefined-node-metadata-and-ambient-messageport-trait', [stock[1]]]
+];
+for (const [sha256, adaptation, extra] of versions) {
+  const directory = freshStage('legacy-' + sha256.slice(0, 8));
+  const { adaptation: _, condition, auditFiles, adapterSource, ...base } = plan.record;
+  const changedPaths = new Set(extra.map(({ record }) => record.path));
+  const legacy = { ...base, adaptation,
+    ...(extra.length ? { additionalFiles: extra.map(({ record }) => record) } : {}), condition,
+    auditFiles: auditFiles.filter(file => !changedPaths.has(file.path)),
+    adapterSource: { ...adapterSource, sha256 }
+  };
+  fs.writeFileSync(path.join(directory, legacy.path), plan.bytes);
+  for (const { oldBytes, record } of extra) fs.writeFileSync(path.join(directory, record.path), oldBytes);
+  for (const record of others) fs.writeFileSync(path.join(directory, record.path), original);
+  const metadata = path.join(directory, 'ELYTRA-COMPILE.json');
+  fs.writeFileSync(metadata, JSON.stringify({ ...manifest, packageAdaptations: [...others, legacy] }, null, 2)+'\n');
+  const utilFile = path.join(directory, legacy.path);
+  fs.appendFileSync(utilFile, '\n');
+  assert.throws(() => prepareUndiciMigration(directory));
+  fs.writeFileSync(utilFile, plan.bytes);
+  const migration = prepareUndiciMigration(directory);
+  assert.equal(migration.restores.length, 1 + extra.length);
+  applyUndiciMigration(migration);
+  assert.deepEqual(fs.readFileSync(utilFile), original);
+  assert.deepEqual(JSON.parse(fs.readFileSync(metadata)), { ...manifest, packageAdaptations: others });
+  for (const { bytes, record } of stock) {
+    assert.deepEqual(fs.readFileSync(path.join(directory, record.path)), bytes);
+  }
+  assert.throws(() => prepareUndiciMigration(directory));
+  applyCurrent(directory);
+}
 
 const transformed=plan.bytes.toString();
 const prefix=transformed.slice(transformed.indexOf('const __elytraMiteUndici'),transformed.indexOf('\nclass BodyAsyncIterable'));
@@ -164,22 +180,13 @@ features.clear();
 assert.equal(features.has('markAsUncloneable'), true);
 assert.equal(process._vscodeLibJSUndiciFeaturesStatus, featureStatus);
 assert.equal(features.has('zstd'), typeof require('node:zlib').createZstdDecompress !== 'undefined');
-if(process.argv[2]==='trait-conflict')process._vscodeLibJSUndiciWebIDLStatus={};
-if(process.argv[2]==='absent-node'&&node)delete globalThis.MessagePort;
-if(!node&&process.argv[2]==='trait-conflict')assert.throws(()=>require('./trait.cjs'),{code:'ERR_CODE_OSS_UNDICI_WEBIDL'});
-else if(node&&process.argv[2]==='absent-node')assert.throws(()=>require('./trait.cjs'),{name:'ReferenceError'});
-else{
- const isPort=require('./trait.cjs');assert.equal(isPort({}),false);
- if(node){const channel=new MessageChannel();assert.equal(isPort(channel.port1),true);channel.port1.close();channel.port2.close();assert.equal(process._vscodeLibJSUndiciWebIDLStatus===undefined,process.argv[2]!=='trait-conflict')}
- else{assert.equal(typeof MessagePort,'undefined');const d=Object.getOwnPropertyDescriptor(process,'_vscodeLibJSUndiciWebIDLStatus');assert.equal(Object.isFrozen(d.value),true);assert.equal(d.writable,false);assert.equal(d.configurable,false);assert.equal(d.value.available,false)}
-}
 console.log('PASS genuine runtime identity and undici metadata');
 """)
         package_fixture = work / "package.mjs"
         package_fixture.write_text("""
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { markAsUncloneable } from 'node:worker_threads';
+import { MessagePort, markAsUncloneable, parentPort, Worker } from 'node:worker_threads';
 const require = createRequire(import.meta.url);
 const { webidl } = require('./stage/node_modules/undici/lib/web/webidl/index.js');
 assert.equal(webidl.util.markAsUncloneable, markAsUncloneable);
@@ -190,7 +197,21 @@ const { Response } = require('./stage/node_modules/undici/lib/web/fetch/response
 const response = new Response('undici response body');
 assert.equal(await response.text(), 'undici response body');
 assert.throws(() => structuredClone(response), { name: 'DataCloneError' });
-console.log('PASS real Undici WebIDL marker and Response body');
+assert.equal(globalThis.MessagePort, MessagePort);
+assert.equal(webidl.is.MessagePort({}), false);
+if (parentPort) {
+  parentPort.postMessage(webidl.is.MessagePort(parentPort));
+} else {
+  const worker = new Worker(new URL(import.meta.url));
+  const exited = new Promise((resolve) => worker.once('exit', resolve));
+  const result = await new Promise((resolve, reject) => {
+    worker.once('message', resolve);
+    worker.once('error', reject);
+  });
+  assert.equal(result, true);
+  assert.equal(await exited, 0);
+  console.log('PASS real Undici WebIDL marker, Worker MessagePort and Response body');
+}
 """)
         for binary in [node, str(args.mite.resolve())]:
             package_result = subprocess.run(
@@ -198,9 +219,10 @@ console.log('PASS real Undici WebIDL marker and Response body');
             )
             assert package_result.returncode == 0 and not package_result.stderr, package_result
             assert (
-                package_result.stdout.strip() == "PASS real Undici WebIDL marker and Response body"
+                package_result.stdout.strip()
+                == "PASS real Undici WebIDL marker, Worker MessagePort and Response body"
             )
-            for mode in ["valid", "conflict", "feature-conflict", "trait-conflict", "absent-node"]:
+            for mode in ["valid", "conflict", "feature-conflict"]:
                 result = subprocess.run(
                     [binary, str(fixture), mode], capture_output=True, text=True, timeout=15
                 )

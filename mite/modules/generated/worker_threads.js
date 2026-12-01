@@ -273,8 +273,11 @@ function createWorkers(host) {
     constructor(token) {
       super();
       if (token !== secret) {
-        throw new TypeError("Illegal constructor");
+        throw Object.assign(new TypeError("Constructor cannot be called"), {
+          code: "ERR_CONSTRUCT_CALL_INVALID"
+        });
       }
+      clonePolicy.markAsUncloneable(this);
       const state = {
         closed: false,
         queue: [],

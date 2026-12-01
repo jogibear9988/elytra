@@ -1052,6 +1052,10 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_sig
     for (auto name : { "WebSocket"_utf16, "MessageEvent"_utf16, "CloseEvent"_utf16 })
         m_realm.global_object().define_direct_property(
             name, TRY(websocket_globals->get(name)), JS::default_attributes);
+    auto workers = TRY(builtin("worker_threads"));
+    m_realm.global_object().define_direct_property("MessagePort"_utf16,
+        TRY(workers->get("MessagePort"_utf16)),
+        JS::Attribute::Writable | JS::Attribute::Configurable);
     return {};
 }
 

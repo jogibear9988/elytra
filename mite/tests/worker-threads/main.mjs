@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import {
+  MessagePort,
   Worker,
   isMainThread,
   markAsUncloneable,
@@ -13,6 +14,14 @@ assert.equal(isMainThread, true);
 assert.equal(parentPort, null);
 assert.equal(threadId, 0);
 assert.equal(workerData, null);
+const portGlobal = Object.getOwnPropertyDescriptor(globalThis, 'MessagePort');
+assert.equal(portGlobal.value, MessagePort);
+assert.equal(portGlobal.writable, true);
+assert.equal(portGlobal.enumerable, false);
+assert.equal(portGlobal.configurable, true);
+
+assert.throws(() => new MessagePort(), { name: 'TypeError', code: 'ERR_CONSTRUCT_CALL_INVALID' });
+
 const timeout = setTimeout(() => {
   throw new Error('Worker acceptance timed out');
 }, 15000);
@@ -76,6 +85,8 @@ try {
   assert.equal(reply.pid, process.pid);
   assert.ok(reply.threadId > 0);
   assert.equal(reply.threadId, expectedThread);
+  assert.equal(reply.portBrand, true);
+  assert.equal(reply.portCloneError, 'DataCloneError');
   assert.equal(reply.absent, true);
   assert.equal(reply.chdirCode, 'ERR_WORKER_UNSUPPORTED_OPERATION');
   assert.equal(reply.value.text, 'native-heap');

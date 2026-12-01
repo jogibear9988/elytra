@@ -30,28 +30,6 @@ export function transformUndici(bytes) {
   return Buffer.from(bytes.toString('utf8').replace(probe, replacement));
 }
 
-const webidlPath = 'lib/web/webidl/index.js';
-const webidlSha256 = pin.runtimeFiles.find((file) => file.path === webidlPath).sha256;
-const webidlProbe = 'webidl.is.MessagePort = webidl.util.MakeTypeAssertion(MessagePort)';
-
-export function transformUndiciWebIDL(bytes) {
-  if (digest(bytes) !== webidlSha256 || bytes.toString('utf8').split(webidlProbe).length !== 2) {
-    throw Error('Undici7.29.1 ambient MessagePort assertion drift');
-  }
-  return Buffer.from(
-    bytes.toString('utf8').replace(
-      webidlProbe,
-      `const __elytraMiteNoMessagePort = typeof process.versions.mite === 'string' && process.versions.node === undefined && process.versions.electron === undefined && typeof MessagePort === 'undefined'
-webidl.is.MessagePort = __elytraMiteNoMessagePort ? () => false : webidl.util.MakeTypeAssertion(MessagePort)
-if (__elytraMiteNoMessagePort) {
-  const key = '_vscodeLibJSUndiciWebIDLStatus'
-  if (Object.hasOwn(process,key)) throw Object.assign(new Error('Conflicting undici WebIDL status'),{code:'ERR_CODE_OSS_UNDICI_WEBIDL'})
-  Object.defineProperty(process,key,{value:Object.freeze({package:'undici',version:'7.29.1',feature:'ambient-MessagePort',available:false,reason:'Mite has no ambient MessagePort constructor; the optional type assertion cannot match'}),enumerable:false,writable:false,configurable:false})
-}`
-    )
-  );
-}
-
 /** Every runtime JS file is pinned: the two metadata exports have no consumers. */
 export function planUndici(root) {
   root = fs.realpathSync(root);
@@ -98,14 +76,12 @@ export function planUndici(root) {
     }
   }
   const bytes = transformUndici(fs.readFileSync(path.join(location, 'lib/core/util.js')));
-  const webidlBytes = transformUndiciWebIDL(fs.readFileSync(path.join(location, webidlPath)));
 
   const relative = (filename) =>
     path.relative(root, path.join(location, filename)).split(path.sep).join('/');
 
   return {
     bytes,
-    webidlBytes,
     record: {
       name: pin.name,
       version: pin.version,
@@ -113,17 +89,10 @@ export function planUndici(root) {
       sourceSha256: pin.sourceSha256,
       outputSha256: digest(bytes),
       packageSha256: pin.packageSha256,
-      adaptation: 'undefined-node-metadata-and-ambient-messageport-trait',
-      additionalFiles: [
-        {
-          path: relative(webidlPath),
-          sourceSha256: webidlSha256,
-          outputSha256: digest(webidlBytes)
-        }
-      ],
+      adaptation: 'undefined-unused-node-version-metadata',
       condition: 'actual Mite without Node/Electron version markers',
       auditFiles: pin.runtimeFiles
-        .filter((file) => file.path !== 'lib/core/util.js' && file.path !== webidlPath)
+        .filter((file) => file.path !== 'lib/core/util.js')
         .map((file) => ({ path: relative(file.path), sha256: file.sha256 })),
       adapterSource: {
         path: 'tooling/code_oss/undici.mjs',
@@ -135,27 +104,18 @@ export function planUndici(root) {
 
 export function applyUndici(root, plan) {
   root = fs.realpathSync(root);
-  const changes = [
-    { record: plan.record, bytes: plan.bytes },
-    { record: plan.record.additionalFiles[0], bytes: plan.webidlBytes }
-  ];
-  const prepared = changes.map(({ record, bytes }) => {
-    const filename = fs.realpathSync(path.join(root, record.path));
-    if (
-      !filename.startsWith(root + path.sep) ||
-      digest(fs.readFileSync(filename)) !== record.sourceSha256
-    ) {
-      throw Error('Copied undici target escaped or drifted');
-    }
-    return { filename, bytes };
-  });
+  const filename = fs.realpathSync(path.join(root, plan.record.path));
+  if (
+    !filename.startsWith(root + path.sep) ||
+    digest(fs.readFileSync(filename)) !== plan.record.sourceSha256
+  ) {
+    throw Error('Copied undici target escaped or drifted');
+  }
   for (const file of plan.record.auditFiles) {
     const target = fs.realpathSync(path.join(root, file.path));
     if (!target.startsWith(root + path.sep) || digest(fs.readFileSync(target)) !== file.sha256) {
       throw Error('Copied undici runtime drift');
     }
   }
-  for (const { filename, bytes } of prepared) {
-    fs.writeFileSync(filename, bytes);
-  }
+  fs.writeFileSync(filename, plan.bytes);
 }

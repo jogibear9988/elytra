@@ -1,5 +1,11 @@
 /** Real worker entry: its heap/global/environment belong only to this native thread. */
-import { parentPort, threadId, isMainThread, markAsUncloneable } from 'node:worker_threads';
+import {
+  MessagePort,
+  parentPort,
+  threadId,
+  isMainThread,
+  markAsUncloneable
+} from 'node:worker_threads';
 import process from 'node:process';
 if (isMainThread || !parentPort || threadId <= 0) {
   throw new Error('Missing actual worker role');
@@ -52,7 +58,21 @@ parentPort.on('message', (message) => {
     } catch (error) {
       chdirCode = error.code;
     }
-    parentPort.postMessage({ pid: process.pid, threadId, absent, chdirCode, value: message.value });
+    let portCloneError;
+    try {
+      structuredClone(parentPort);
+    } catch (error) {
+      portCloneError = error.name;
+    }
+    parentPort.postMessage({
+      pid: process.pid,
+      threadId,
+      absent,
+      chdirCode,
+      portBrand: globalThis.MessagePort === MessagePort && parentPort instanceof MessagePort,
+      portCloneError,
+      value: message.value
+    });
     parentPort.close();
   }
 });

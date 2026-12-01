@@ -742,15 +742,16 @@ extension-host startup and actual extension activation still require acceptance.
 ## Undici capability assumptions
 
 Add `--mite-undici` with the existing package options. The Undici 7.29.1
-adapter leaves unavailable Node version metadata undefined on Mite and treats
-the absent ambient MessagePort brand as unavailable. Immutable status records
-describe those two adaptations. The original Undici feature probe finds and
-uses Mite's real `worker_threads.markAsUncloneable()`.
+adapter leaves unavailable Node version metadata undefined on Mite and
+records the adaptation in an immutable status value. The original Undici
+feature detector uses Mite's `worker_threads.markAsUncloneable()`, and its
+WebIDL assertion sees the same `MessagePort` constructor used by the real
+Worker parent port.
 
 The build verifies all 113 pinned runtime JavaScript inputs. It records
-input/output hashes for the two transformed files and verifies the other
-111 against their original bytes. Refresh refuses modified package files.
-For any of the three older audited adapters, `migrate-undici.mjs <stage>`
+input/output hashes for the transformed metadata file and verifies the
+other 112 against their original bytes. Refresh refuses modified package
+files. For any of the four older audited adapters, `migrate-undici.mjs <stage>`
 performs a read-only preflight. With `--apply`, it restores the exact checked
 source files and removes the matching adapter record before refresh. The
 remaining manifest bytes retain their original ordering and values.

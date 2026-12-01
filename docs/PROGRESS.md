@@ -21157,3 +21157,22 @@ the body of a real Undici Response. The 369-page site and 28,412 local links,
 resources and fragments passed, along with focused source style and the
 pristine Ladybird pin check. Packaged Workbench and hosted platform
 acceptance remain open.
+
+## Expose Mite's real Worker MessagePort to the global realm
+
+The ambient constructor is the builtin's own MessagePort class. Actual
+parent ports use it, direct construction throws and native ports reject
+structured cloning. The global is writable, non-enumerable and configurable.
+Worker events and message ownership still come from the existing transport.
+
+New Code-OSS stages preserve Undici's original WebIDL and runtime feature
+probe bytes. Only the unused Node version metadata still needs adaptation.
+The stage migration verifies and retires all four audited predecessor
+records without rewriting unrelated metadata. Its tests cover drift,
+restoration and canonical refresh. Node 24.15, native macOS ARM64 Mite and
+Firefly-as-Node each ran the original Undici WebIDL assertion against a
+genuine worker parent port and read a real Response body. All 172 standalone
+Release tests and 28,413 documentation link/resource checks passed. No
+visible desktop test was run for this change. MessageChannel, port transfer,
+Web-style port events, hosted platform tests and the packaged Workbench
+validation remain open.

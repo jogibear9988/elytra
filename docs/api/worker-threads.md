@@ -67,9 +67,11 @@ wire per message. Each native direction queues at most 64 messages and 16 MiB.
 Queue exhaustion fails explicitly. No JavaScript object or GC handle crosses a
 thread: native queues own bytes and each receiving VM materializes its own values.
 
-The genuine parentPort supports EventEmitter message listeners, postMessage,
-start, close, ref/unref and hasRef. MessageChannel, transferred ports, shared
-memory, Atomics coordination, Web-style MessagePort event APIs and advanced Worker
-profiling/resource operations remain unsupported. This is not full Node structured
-clone or worker_threads parity. The public baseline is the
+The global `MessagePort` constructor is the same export as
+`node:worker_threads.MessagePort`. A Worker's `parentPort` is an instance,
+and direct construction throws `TypeError`. The real parent port supports
+EventEmitter message listeners, `postMessage`, `start`, `close`, `ref`,
+`unref` and `hasRef`. MessageChannel, transferred ports, shared memory,
+Atomics coordination, Web-style MessagePort event APIs and advanced Worker
+profiling remain unsupported. The public baseline is the
 [Node 24 worker reference](https://nodejs.org/download/release/v24.15.0/docs/api/worker_threads.html).

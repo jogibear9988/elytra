@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { verifiedRefresh } from './compile-refresh.mjs';
 import { verifyPackageAdditions } from './package-adaptations.mjs';
-import { transformUndici, transformUndiciWebIDL } from './undici.mjs';
+import { transformUndici } from './undici.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const pin = JSON.parse(fs.readFileSync(path.join(repository, 'vendor/undici/manifest.json')));
@@ -45,6 +45,27 @@ export function transformLegacyUndiciFeatures(bytes) {
 }
 
 const webidlPath = 'lib/web/webidl/index.js';
+const webidlSha256 = pin.runtimeFiles.find((file) => file.path === webidlPath).sha256;
+const webidlProbe = 'webidl.is.MessagePort = webidl.util.MakeTypeAssertion(MessagePort)';
+
+export function transformLegacyUndiciWebIDL(bytes) {
+  if (hash(bytes) !== webidlSha256 || bytes.toString('utf8').split(webidlProbe).length !== 2) {
+    throw Error('Undici7.29.1 ambient MessagePort assertion drift');
+  }
+  return Buffer.from(
+    bytes.toString('utf8').replace(
+      webidlProbe,
+      `const __elytraMiteNoMessagePort = typeof process.versions.mite === 'string' && process.versions.node === undefined && process.versions.electron === undefined && typeof MessagePort === 'undefined'
+webidl.is.MessagePort = __elytraMiteNoMessagePort ? () => false : webidl.util.MakeTypeAssertion(MessagePort)
+if (__elytraMiteNoMessagePort) {
+  const key = '_vscodeLibJSUndiciWebIDLStatus'
+  if (Object.hasOwn(process,key)) throw Object.assign(new Error('Conflicting undici WebIDL status'),{code:'ERR_CODE_OSS_UNDICI_WEBIDL'})
+  Object.defineProperty(process,key,{value:Object.freeze({package:'undici',version:'7.29.1',feature:'ambient-MessagePort',available:false,reason:'Mite has no ambient MessagePort constructor; the optional type assertion cannot match'}),enumerable:false,writable:false,configurable:false})
+}`
+    )
+  );
+}
+
 const revisions = new Map([
   [
     'fbb6d56a91df533cb8c2e2d3a83aba66ec6ce33dbecdc22e263f02a75c41443a',
@@ -64,8 +85,15 @@ const revisions = new Map([
         'undefined-node-metadata-native-optional-feature-query-and-ambient-messageport-trait',
       transforms: [
         [featurePath, transformLegacyUndiciFeatures],
-        [webidlPath, transformUndiciWebIDL]
+        [webidlPath, transformLegacyUndiciWebIDL]
       ]
+    }
+  ],
+  [
+    '2981caef2dec9698eec39776e6954270119221cdb8b878f58ebafd3297aeff59',
+    {
+      adaptation: 'undefined-node-metadata-and-ambient-messageport-trait',
+      transforms: [[webidlPath, transformLegacyUndiciWebIDL]]
     }
   ]
 ]);
