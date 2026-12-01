@@ -9,7 +9,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND
             "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_file_access.py"
             --probe "$<TARGET_FILE:firefly-file-access-probe>" --check-direct-removal
-            --check-private-move --check-native-move --check-native-removal --check-large-drop --check-null-write
+            --check-private-move --check-native-move --check-native-removal --check-large-drop
+            --check-null-write
         DEPENDS firefly-file-access-probe
         VERBATIM)
 endif()

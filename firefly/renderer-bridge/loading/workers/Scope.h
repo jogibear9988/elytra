@@ -34,7 +34,7 @@ struct Descriptor {
     std::string creator_environment;
 };
 
-// Keep these exports on their first declarations, before the friend declarations.
+// Keep the export attributes on the namespace and friend declarations for clang-cl.
 class WEB_API Admission;
 class WEB_API Scope;
 
@@ -71,9 +71,9 @@ public:
 private:
     friend class AgentScope;
     friend class Admission;
-    friend ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
+    friend WEB_API ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
 
-    friend GC::Ptr<Web::DOM::Document> owner_document(Scope const&);
+    friend WEB_API GC::Ptr<Web::DOM::Document> owner_document(Scope const&);
 
     struct Impl;
     explicit Scope(std::shared_ptr<Impl>);
@@ -92,7 +92,7 @@ public:
     void commit();
 
 private:
-    friend ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
+    friend WEB_API ErrorOr<Admission> admit(Web::Page&, Web::HTML::WorkerAgentStartRequest const&);
 
     explicit Admission(std::shared_ptr<Scope>);
 

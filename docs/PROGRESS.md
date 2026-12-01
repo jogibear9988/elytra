@@ -19772,6 +19772,24 @@ include 42 quota errors and differences in mixed synchronous lock modes. An earl
 intermittent snapshot denials; their cause remains unconfirmed.
 Complete release acceptance of this revision is pending.
 
+## Match DLL attributes on worker admission friends
+
+Hosted Windows compiled the actual LibWeb graph through
+`WorkerPageClient.cpp`. clang-cl then rejected the `admit` and
+`owner_document` friend declarations because their namespace
+declarations carry `dllimport`. The friends now use the same
+`WEB_API` attribute. A targeted Clang compile for the MSVC ABI
+accepts the declarations for import and export. Removing the
+attribute from the friends reproduces the hosted diagnostic.
+
+The candidate also formats its file-access acceptance command with
+the pinned CMake formatter. Full native Windows acceptance remains
+pending. The hosted Linux Mite suites passed. Linux renderer CI
+stopped while downloading PDF.js with HTTP 618. Hosted macOS compiled
+the current LibWeb sources and reached runtime tests. The File System
+Access fixture reported `NotAllowedError`, and the GPU process fixture
+timed out while discovering the compositor.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
