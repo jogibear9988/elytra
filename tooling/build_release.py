@@ -86,6 +86,7 @@ def verify_extracted_macos_apps(archives, revision):
             "tooling/tests/test_code_oss_workbench.py",
             "--bundle",
             code_oss,
+            "--default-title-bar",
             "--workspace-switch",
             "--timeout",
             "150",

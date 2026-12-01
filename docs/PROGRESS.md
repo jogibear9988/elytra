@@ -20246,6 +20246,25 @@ or retaining the exclusive lock. The corresponding upstream fixtures
 remain intact. Service Workers still account for two of the differences.
 The `d0555f431` full renderer build and hosted verification are pending.
 
+## Require the default Code-OSS title bar in macOS release archives
+
+The extracted-release workbench gate now uses the normal Code-OSS
+title bar. The optional native-title profile stays available for
+diagnosing older packages. The release driver keeps its signed launcher,
+same-window workspace change, editor readback, owned terminal and
+parent-liveness requirements. Command routing, release artifact metadata,
+and bounded startup diagnostics passed their non-GUI checks. Isolated
+title-bar profile controls passed in Node and native Mite. The earlier real
+Cocoa default-title run remains the runtime evidence until hosted acceptance.
+
+Ladybird `d0555f431` still limits Service Worker registration to HTTP(S)
+and rejects new workers after fetching their scripts, before installation.
+The same startup gap blocks OPFS inside ordinary Service Workers.
+Code-OSS's `vscode-webview` scheme additionally needs registration and
+session-scoped worker request/message routing after creator teardown.
+The guide and adaptation inventory now record these dependencies alongside
+the accepted default-title workflow.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

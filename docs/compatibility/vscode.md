@@ -1,24 +1,25 @@
 # VS Code / Code-OSS compatibility target
 
-Status: **experimental**. The signed macOS ARM64 candidate with Ladybird
-`f9acbe91` passes controlled same-window folder switching, CommonJS extension
-activation, editor save, terminal exit and parent-liveness checks. In a separate
-manual run, **File → Open Folder…** opens the Cocoa sheet and the selected folder
-becomes the active Explorer workspace in the same window. Both runs use a native
-title-bar profile. General desktop and broad extension/platform compatibility
-remain unaccepted. See the [packaging and launch guide](../guides/code-oss-packaging.md)
-for the required profile and the temporary package startup settings.
+Status: **experimental**. The signed macOS ARM64 preview with Ladybird
+`d9e818f874` passed the workbench fixture with the default Code-OSS title bar
+after Firefly implemented `BrowserWindow.setSheetOffset()`. A separate
+native-title-bar run also passed. Broad desktop, extension and other-platform
+compatibility remains open. See the [packaging and launch guide](../guides/code-oss-packaging.md).
 
 ## Local macOS launch on the refreshed Ladybird pin
 
-The signed macOS ARM64 preview at Ladybird `d9e818f874` passed the
-bundled Cocoa launcher fixture with the native-title-bar profile.
-The fixture switched folders in the same window, started its new
-CommonJS extension host, saved and read back an edit, exercised
-parent liveness and ran a real terminal shell through exit 17.
-Firefly exited normally with zero harness cleanup signals. The
-preview uses the pinned `6531648f` sample payload. Hosted release
-and broad interactive or extension acceptance remain open.
+The fixture used the pinned `6531648f` sample payload through the packaged
+Cocoa Launcher. It switched folders in the same window, started the new
+CommonJS extension host, saved and read back an edit, exercised parent
+liveness and ran a real Bash terminal through exit status 17. Firefly exited
+normally with zero harness cleanup signals. The macOS release gate now tests
+the default title bar from the extracted archive.
+
+On an earlier signed preview at `f9acbe91`, the native menu's
+**File → Open Folder…** action opened the Cocoa picker and made the selected
+folder the active Explorer workspace. That manual check used the native
+title-bar profile. The latest default-title fixture changes folders through
+the public VS Code API.
 
 ## Visible macOS launch checkpoint (2026-11-17)
 
@@ -353,11 +354,14 @@ the current first startup blocker. Running Monaco in Designer is separate eviden
 
 Updated 2026-11-09. Without the new local desktop opt-in, the real prepared entry
 passes the simple custom-protocol CORS privilege and stops at allowServiceWorkers. This is not just a missing flag:
-Ladybird at Elytra's pinned revision refuses non-HTTP(S) service-worker registration
-in ServiceWorkerContainer::start_register; Job.cpp also rejects the unimplemented
-Run Service Worker step after fetching a new script. Firefly's current file channel
-intentionally refuses worker/frame clients. Both engine execution and secure worker
-resource routing would need implementation before advertising this privilege.
+At Ladybird `d0555f431`, `ServiceWorkerContainer::start_register()` still
+requires HTTP(S). For an eligible script, `Job.cpp` fetches it and then rejects
+the unimplemented **Run Service Worker** step before installation. This
+blocks the HTTP(S) OPFS worker tests independently of Code-OSS's custom
+scheme. The `vscode-webview` case additionally needs registration for that
+scheme and session-scoped routing of requests and messages from its worker.
+The worker must be able to receive events after the creator document exits.
+[Service Workers lifecycle](https://w3c.github.io/ServiceWorker/#service-worker-lifetime)
 
 The Code-OSS main registration requests allowServiceWorkers specifically for
 vscode-webview, codeCache for vscode-webview and vscode-file, and secure/fetch/CORS

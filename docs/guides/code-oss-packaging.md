@@ -4,14 +4,11 @@ This is an experimental macOS ARM64 sample pipeline, not a full Electron or VS C
 release. The application runs on Firefly/Mite with LibWeb/LibJS. Node, pnpm and
 esbuild are build tools only; there is no packaged Node/V8/Electron engine fallback.
 
-The signed macOS ARM64 candidate at Ladybird `f9acbe91` passes a same-window
-folder change, CommonJS extension activation, editor save and terminal exit
-through the bundled launcher. A separate native-menu check opened a folder
-through the Cocoa picker and saw it become the active Explorer workspace.
-These checks use a native-title-bar profile. The signed local
-`d9e818f874` preview also passed the folder switch, extension,
-editor and terminal launcher fixture with that profile. Release
-archive CI is pending.
+The signed macOS ARM64 preview at Ladybird `d9e818f874` passed the same-window
+folder switch, CommonJS extension activation, file save and Bash terminal
+through the bundled launcher with Code-OSS's default title bar. An earlier
+native-title-bar preview also passed **File → Open Folder…** through the
+Cocoa picker. Hosted release archive acceptance is pending.
 
 The [Code-OSS compatibility record](../compatibility/vscode.md) distinguishes earlier
 controlled editor/terminal workflows, a visible macOS Welcome workbench and the
@@ -100,17 +97,18 @@ installer and update support remain unverified.
 
 ## Open the macOS preview
 
-Use an isolated profile with the native title bar. On the verified preview
-bundle, the default profile requests the unsupported `titleBarOverlay` option.
+Use an isolated profile. Builds with `BrowserWindow.setSheetOffset()` can use
+Code-OSS's default title bar. For an older preview, set
+`"window.titleBarStyle": "native"` in the preview profile's settings.
 Run the following from the package directory, or set `app` to the absolute path
 of your unpacked bundle.
 
 ```sh
 app="$PWD/Code-OSS.app"
-state="$(mktemp -d "${TMPDIR:-/tmp}/elytra-code-oss.XXXXXXXX")"
+state="$(mktemp -d /tmp/ef-codeoss.XXXXXX)"
 mkdir -p "$state/profile/User" "$state/extensions" "$state/shared" \
   "$state/agent-plugins" "$state/agents-data" "$state/agents-extensions" "$state/xdg"
-printf '%s\n' '{"window.titleBarStyle":"native","workbench.startupEditor":"welcomePage"}' > "$state/profile/User/settings.json"
+printf '%s\n' '{"workbench.startupEditor":"welcomePage"}' > "$state/profile/User/settings.json"
 (
   cd "$app/Contents/Resources/app" || exit
   QT_QPA_PLATFORM=cocoa XDG_CONFIG_HOME="$state/xdg" \
@@ -182,6 +180,7 @@ For an explicitly selected native acceptance run, the same fixture is:
 ```sh
 python3 tooling/tests/test_code_oss_workbench.py \
   --bundle '/relocated/Code-OSS.app' \
+  --default-title-bar --workspace-switch \
   --extension-format commonjs --terminal --parent-liveness \
   --state-directory /tmp/ef-release-codeoss
 ```
@@ -198,9 +197,9 @@ failed ownership/cleanup retains private evidence instead of declaring success.
 
 The temporary relocated copy is removed only after successful acceptance. Failure
 retains the sole owned copy for investigation rather than deleting potentially
-live executable/resources. Local Cocoa acceptance passed on the preceding
-macOS SDK with all 16 observed processes stopping naturally. The current SDK
-still needs to pass this gate in the release pipeline.
+live executable/resources. Local Cocoa acceptance with the default title
+bar passed on the scoped `d9e818f874` build and exited without forced cleanup.
+The hosted release SDK still needs to pass this gate.
 
 ## Artifacts and remaining support
 
