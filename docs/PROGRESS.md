@@ -19790,6 +19790,19 @@ the current LibWeb sources and reached runtime tests. The File System
 Access fixture reported `NotAllowedError`, and the GPU process fixture
 timed out while discovering the compositor.
 
+## Package Windows dependencies with reproducible timestamps
+
+The hosted standalone Mite Windows gate reached ZIP creation, where
+Python rejected a staged file with a timestamp before 1980. The
+Windows archive writer now clamps timestamps outside the ZIP range.
+It retains supported timestamps and leaves the staged files alone.
+
+A local archive test covered a file dated at the Unix epoch, an
+ordinary timestamp, byte preservation and source metadata. The
+Windows PE package fixture now checks epoch normalization before
+extracting and relocating the Code-OSS sample. Hosted extraction and
+runtime acceptance remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

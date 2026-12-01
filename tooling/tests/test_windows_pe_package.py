@@ -268,8 +268,10 @@ int main(void) {
         assert source.read_bytes() == renderer.read_bytes()
         relocated_code_oss = root / "Relocated Code-OSS Grüße 中文"
         archive = root / "code-oss-windows-x64.zip"
+        os.utime(source, (0, 0))
         write_archive(code_oss_package, archive)
         with zipfile.ZipFile(archive) as bundled:
+            assert bundled.getinfo("app/src/main.js").date_time == (1980, 1, 1, 0, 0, 0)
             assert bundled.testzip() is None
             bundled.extractall(relocated_code_oss)
         shutil.rmtree(code_oss_package)

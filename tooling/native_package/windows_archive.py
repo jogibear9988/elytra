@@ -42,7 +42,10 @@ def write_archive(package, archive):
     files = package_files(package)
     with tempfile.TemporaryDirectory(prefix=".windows-zip-", dir=archive.parent) as scratch:
         temporary = Path(scratch) / "package.zip"
-        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as output:
+        # Reproducible dependency builds can set dates earlier than the ZIP epoch.
+        with zipfile.ZipFile(
+            temporary, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False
+        ) as output:
             for path in files:
                 output.write(path, path.relative_to(package).as_posix())
         # On Windows a rename fails if the destination appeared while compressing.
