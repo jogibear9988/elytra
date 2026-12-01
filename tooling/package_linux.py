@@ -21,13 +21,35 @@ from native_package.system_notices import distribution_notices
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def stage_plugins(build, output, binaries):
-    """Copy dynamic Qt plugins if this SDK uses them; static plugin archives stay linked."""
+def sdk_triplet_directory(build):
     installed = Path(cache_value(build, "VCPKG_INSTALLED_DIR", str(build / "vcpkg_installed")))
     triplet = cache_value(build, "VCPKG_TARGET_TRIPLET")
     if not triplet or "/" in triplet or "\\" in triplet or triplet in (".", ".."):
         raise ValueError("Missing/invalid native SDK triplet")
-    source = installed / triplet / "Qt6/plugins"
+    return (installed / triplet).resolve(strict=True)
+
+
+def bundled_codecs(build):
+    """Read the exact SDK DSOs from the CMake inventory used by LibMediaCodecs."""
+    sdk_lib = sdk_triplet_directory(build) / "lib"
+    inventory = (build / "firefly-linux-codecs.txt").read_text().splitlines()
+    codecs = [Path(path) for path in inventory]
+    expected = ("avcodec", "swresample")
+    if len(codecs) != len(expected):
+        raise ValueError("Missing or unexpected Linux bundled codec inventory")
+    for path, name in zip(codecs, expected):
+        if (
+            path.parent != sdk_lib
+            or path.resolve(strict=True) != path
+            or not re.fullmatch(rf"lib{name}-ladybird\.so\.\d+(?:\.\d+)*", path.name)
+        ):
+            raise ValueError(f"Invalid Linux bundled codec path: {path}")
+    return codecs
+
+
+def stage_plugins(build, output, binaries):
+    """Copy dynamic Qt plugins if this SDK uses them; static plugin archives stay linked."""
+    source = sdk_triplet_directory(build) / "Qt6/plugins"
     count = 0
     if source.is_dir():
         for file in sorted(source.rglob("*.so")):
@@ -110,6 +132,7 @@ def stage(
         from native_package.runtime_options import verify_electron_compat
 
         verify_electron_compat(build / "bin/firefly")
+    codecs = bundled_codecs(build)
     output.mkdir(parents=True)
     payload = copy_application(application, output / "app", dependencies)
     shutil.copytree(source_runtime / "share", output / "firefly-runtime/share", symlinks=False)
@@ -154,7 +177,9 @@ def stage(
         dbus = "libdbus-1.so.3"
         if dbus not in frontend:
             raise ValueError("Review Linux frontend DBus provider after SDK change")
-        closure = elf.stage(output, binaries, preferred_providers={dbus: frontend[dbus]})
+        closure = elf.stage(
+            output, binaries, preferred_providers={dbus: frontend[dbus]}, runtime_libraries=codecs
+        )
     if (
         any(name.startswith("libQt6") for name in closure["libraries"])
         and not (output / "plugins/platforms/libqxcb.so").is_file()

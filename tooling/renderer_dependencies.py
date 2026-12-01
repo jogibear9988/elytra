@@ -1,9 +1,31 @@
 """Supply pinned Linux Qt in an owned renderer build manifest, leaving upstream bytes intact."""
 
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
 from upstream_dependencies import upstream_manifest_data, write_json
+
+
+def prepare_linux_ffmpeg(root: Path, build: Path):
+    """Reuse Ladybird's exact FFmpeg overlay with dynamic linkage for Linux."""
+    source = root / "vendor/ladybird/Meta/CMake/vcpkg/overlay-ports/ffmpeg"
+    recipe = (source / "portfile.cmake").read_bytes()
+    if hashlib.sha256(recipe).hexdigest() != (
+        "03dd6945c72583a5f4caff09501c6515233c9b3250da75339f538c5d89a24acf"
+    ):
+        raise ValueError("Review dynamic linkage against the new Ladybird FFmpeg port")
+    destination = build / "linux-ports/ffmpeg"
+    # Refresh the snapshot exactly, including any removed upstream patch files.
+    if destination.exists():
+        shutil.rmtree(destination)
+    shutil.copytree(source, destination)
+    (destination / "portfile.cmake").write_bytes(
+        b"# Upstream loads its bundled Linux FFmpeg with RTLD_LOCAL.\n"
+        b"vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)\n\n" + recipe
+    )
+    return destination
 
 
 def manifest_data(root: Path, services=False):

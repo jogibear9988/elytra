@@ -50,10 +50,12 @@ def native_tools():
             raise RuntimeError(f"Missing native packaging tool: {name}")
 
 
-def command(*args):
+def command(*args, library_directory=None):
     # Loader environment overrides would make a successful dependency check
     # depend on the caller's shell instead of the package's recorded RUNPATH.
     env = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
+    if library_directory is not None:
+        env["LD_LIBRARY_PATH"] = str(library_directory)
     return subprocess.check_output(
         list(map(str, args)),
         env={**env, "LC_ALL": "C"},
@@ -107,7 +109,7 @@ def parse_dependencies(output):
     return result
 
 
-def dependencies(path):
+def dependencies(path, *, library_directory=None):
     elf_x64(path)
     try:
         needed = command("patchelf", "--print-needed", path).splitlines()
@@ -123,7 +125,7 @@ def dependencies(path):
             raise ValueError(f"Dependency-free ELF must be a shared object with SONAME: {path}")
         return {}
     try:
-        return parse_dependencies(command("ldd", path))
+        return parse_dependencies(command("ldd", path, library_directory=library_directory))
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
 
@@ -171,7 +173,7 @@ def verify(root, binaries):
     return sorted(external)
 
 
-def stage(root, binaries, *, preferred_providers=None):
+def stage(root, binaries, *, preferred_providers=None, runtime_libraries=()):
     """Stage destination-to-original mappings and independently verify the closure.
 
     Inspect originals before copying libraries so both absolute and $ORIGIN build
@@ -179,6 +181,7 @@ def stage(root, binaries, *, preferred_providers=None):
     lib/ must be absent, avoiding accidental modification of a build tree or
     silent resumption of a partially staged library set. Name collisions are
     checked against original file hashes before any copy or RUNPATH mutation.
+    Runtime libraries are also staged by SONAME even without a DT_NEEDED edge.
     """
     native_tools()
     if not isinstance(binaries, dict):
@@ -203,10 +206,26 @@ def stage(root, binaries, *, preferred_providers=None):
     sources = {}
     candidates = {}
     hashes = {}
-    for binary in binaries:
-        # Inspect the original location: build RUNPATHs can already use $ORIGIN
-        # and cannot resolve before the staged package's lib/ exists.
-        for name, dependency in dependencies(originals[binary]).items():
+    # Inspect the original location: build RUNPATHs can already use $ORIGIN
+    # and cannot resolve before the staged package's lib/ exists.
+    graphs = [dependencies(originals[binary]) for binary in binaries]
+    for path in runtime_libraries:
+        source = Path(path).resolve(strict=True)
+        elf_x64(source)
+        name = command("patchelf", "--print-soname", source).strip()
+        if (
+            source.is_relative_to(root)
+            or name in HOST_ABI | {".", ".."}
+            or not re.fullmatch(r"[^\s/\\]+", name)
+            or (source.parent / name).resolve() != source
+        ):
+            raise ValueError(f"Invalid staged runtime library SONAME or source: {source}")
+        # A dlopened SDK library can rely on the caller's RPATH. Search its
+        # pinned SDK directory only while collecting the original dependencies.
+        graphs.append(dependencies(source, library_directory=source.parent))
+        graphs.append({name: source})
+    for graph in graphs:
+        for name, dependency in graph.items():
             if name in HOST_ABI:
                 continue
             elf_x64(dependency)

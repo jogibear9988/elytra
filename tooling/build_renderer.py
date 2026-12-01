@@ -12,6 +12,7 @@ import sys
 from ladybird_patches import prepare as prepare_ladybird
 from firefly_dependencies import prepare
 from renderer_dependencies import prepare as prepare_linux_renderer
+from renderer_dependencies import prepare_linux_ffmpeg
 import compiler_cache
 from windows_renderer_dependencies import prepare_dav1d
 
@@ -164,6 +165,9 @@ def main():
                 f"-DVCPKG_OVERLAY_PORTS={dav1d_port or ''}",
             ]
         )
+    elif sys.platform == "linux":
+        codec_port = prepare_linux_ffmpeg(ROOT, build)
+        command.append(f"-DVCPKG_OVERLAY_PORTS={codec_port}")
     command.append(
         f"-DFIREFLY_EXPERIMENTAL_WINDOWS_RUNTIME={'ON' if args.experimental_windows_runtime else 'OFF'}"
     )

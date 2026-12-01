@@ -21042,3 +21042,17 @@ runner and produced no packages. The latest local macOS ARM64 Designer
 measurement remains 283.53 MiB uncompressed with the optional size profile
 disabled. Hosted checks on the final candidate and alpha publication remain
 open.
+
+## Stage Ladybird's locally loaded Linux codec providers
+
+The Linux renderer uses shared FFmpeg from the pinned upstream overlay and
+records the two codec entry points' physical SDK paths at configure time.
+The owned CMake adapter provides a build-time search path while preserving
+Ladybird's local symbol scope. Linux packaging follows the recorded runtime
+dependencies by SONAME, includes their checked ELF closure and verifies
+relative loader paths after staging.
+
+The local port-composition, Python format/lint, 17 package-related tests and
+pristine Ladybird pin checks passed. The Linux workflow includes a native
+load, symbol visibility and relocation fixture. Hosted renderer compilation
+and package acceptance on the refreshed pin remain open.
