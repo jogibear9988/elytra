@@ -19966,6 +19966,34 @@ staging and source-contract checks passed. This leaves native Windows
 network confinement acceptance open. The `d9e818f874` Firefly build and
 other platform acceptance jobs continue independently.
 
+## Reserve origin-private paths while worker mutations are queued
+
+The file-system patch now reserves worker OPFS source and destination
+paths until a queued move completes. Direct removal reserves its entry
+and directory removal reserves the named child. Overlap includes
+ancestor and descendant paths. Another synchronous handle or writer
+opened in that worker sees `NoModificationAllowedError` while the
+reservation is active. The reservation is released before the promise
+settles, and the browser continues to validate the actual operation and
+enforce its existing open-file locks. This reservation is local to the
+worker environment.
+
+An exact macOS ARM64 relink at `6ac468845` passed seven operation-order
+controls. The test for alternate handles to the source and destination
+failed before the change and passed afterwards. The same test verified
+an unaffected sibling, an open after settlement and a descendant of a
+pending recursive removal. Those assertions now run in the current
+browser fixture when private move support is required.
+
+The imported tentative worker WPT now finishes. It passed 61 of 90
+cases on that relink. All 29 remaining failures hit the active
+provider's 256-grant limit in `reopen_private`, confirmed by an
+instrumented rerun. Leases need to become reclaimable without changing
+the observable lifetime of live writers, sync handles, snapshots or
+directory cursors. The updated file-system patch applies after the
+unchanged GeometryUtils patch on `d9e818f874`. Full builds and platform
+acceptance for this patch revision are pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

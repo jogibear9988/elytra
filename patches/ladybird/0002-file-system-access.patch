@@ -3745,10 +3745,10 @@ index 0000000000000000000000000000000000000000..d9b2235fdc8cfae36870a7abd8bbee69
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..34e190b5ad33aaf54e03ad740697a0921012c53c
+index 0000000000000000000000000000000000000000..cdb11830aeb044d5f380a7b6fd441e86f94c455a
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/FileSystemHandle.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,90 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -3819,9 +3819,13 @@ index 0000000000000000000000000000000000000000..34e190b5ad33aaf54e03ad740697a092
 +    void with_native_token(TokenCallback);
 +    void request_handle(JsonObject, Completion, FileSystemHandle* other = nullptr);
 +
++    bool has_pending_private_modification() const;
 +    void notify_permission_observers(JsonObject const&);
 +
 +private:
++    void request_modification(JsonObject, Completion, GC::Ref<WebIDL::Promise>,
++        FileSystemHandle* destination = nullptr, Optional<String> const& name = {});
++
 +    void permission_operation(StringView, bool writable, GC::Ref<WebIDL::Promise>);
 +
 +    GC::Ref<HTML::EnvironmentSettingsObject> m_environment;
@@ -3922,16 +3926,15 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8141fbc82
+index 0000000000000000000000000000000000000000..dd6013f3fac0862f6e8c3f8decdc5060bdad204e
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
-@@ -0,0 +1,756 @@
+@@ -0,0 +1,863 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
 +
 +#include <AK/JsonArray.h>
-+#include <LibCore/EventLoop.h>
 +#include <LibCore/EventLoop.h>
 +#include <LibCore/ImmutableBytes.h>
 +#include <LibGC/Heap.h>
@@ -4461,6 +4464,113 @@ index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8
 +    return {};
 +}
 +
++// The worker provider performs synchronous IPC. Hold the affected paths while
++// the request is queued so a subsequent open in this realm sees the lock.
++class PendingPrivateModification {
++    AK_ALLOC_WITH_KMALLOC;
++    AK_MAKE_NONCOPYABLE(PendingPrivateModification);
++    AK_MAKE_NONMOVABLE(PendingPrivateModification);
++
++public:
++    PendingPrivateModification(HTML::EnvironmentSettingsObject const& environment,
++        JsonArray path, Optional<JsonArray> destination)
++        : m_environment(environment)
++        , m_path(move(path))
++        , m_destination(move(destination))
++        , m_next(exchange(s_first, this))
++    {
++        if (m_next)
++            m_next->m_previous = this;
++    }
++
++    ~PendingPrivateModification()
++    {
++        if (m_previous)
++            m_previous->m_next = m_next;
++        else
++            s_first = m_next;
++        if (m_next)
++            m_next->m_previous = m_previous;
++    }
++
++    static bool conflicts(HTML::EnvironmentSettingsObject const& environment, JsonArray const& path)
++    {
++        for (auto* entry = s_first; entry; entry = entry->m_next) {
++            if (&entry->m_environment == &environment
++                && (overlap(entry->m_path, path)
++                    || (entry->m_destination.has_value() && overlap(*entry->m_destination, path))))
++                return true;
++        }
++        return false;
++    }
++
++private:
++    static bool overlap(JsonArray const& left, JsonArray const& right)
++    {
++        for (size_t i = 0; i < min(left.size(), right.size()); ++i) {
++            if (left[i].as_string() != right[i].as_string())
++                return false;
++        }
++        return true;
++    }
++
++    static thread_local PendingPrivateModification* s_first;
++    HTML::EnvironmentSettingsObject const& m_environment;
++    JsonArray m_path;
++    Optional<JsonArray> m_destination;
++    PendingPrivateModification* m_previous { nullptr };
++    PendingPrivateModification* m_next { nullptr };
++};
++
++thread_local PendingPrivateModification* PendingPrivateModification::s_first = nullptr;
++
++bool FileSystemHandle::has_pending_private_modification() const
++{
++    return m_private_path.has_value()
++        && PendingPrivateModification::conflicts(environment(), *m_private_path);
++}
++
++void FileSystemHandle::request_modification(JsonObject options, Completion complete,
++    GC::Ref<WebIDL::Promise> promise, FileSystemHandle* destination, Optional<String> const& name)
++{
++    if (!is_origin_private() || HTML::window_from_global_object(environment().global_object())) {
++        request_handle(move(options), move(complete), destination);
++        return;
++    }
++
++    auto source = *m_private_path;
++    Optional<JsonArray> target;
++    auto operation = options.get_string("operation"sv);
++    if (operation == "remove"sv) {
++        source.must_append(*name);
++    } else if (operation == "movePrivateEntry"sv && !source.is_empty()) {
++        target.emplace(destination ? *destination->m_private_path : source);
++        if (!destination)
++            (void)target->take(target->size() - 1);
++        target->must_append(name.value_or(source[source.size() - 1].as_string()));
++    }
++
++    auto& settings = environment();
++    if (PendingPrivateModification::conflicts(settings, source)
++        || (target.has_value() && PendingPrivateModification::conflicts(settings, *target))) {
++        reject(*promise, "NoModificationAllowedError"sv);
++        return;
++    }
++
++    Core::deferred_invoke([self = GC::Root { *this }, other = GC::Root { destination },
++                              pending = make<PendingPrivateModification>(settings, move(source), move(target)),
++                              options = move(options), complete = move(complete)]() mutable {
++        self->request_handle(move(options),
++            [pending = OwnPtr<PendingPrivateModification> { move(pending) }, complete = move(complete)](
++                JsonObject result, ByteBuffer bytes) mutable {
++                // A reaction to the result may start the next operation immediately.
++                pending.clear();
++                complete(move(result), move(bytes));
++            },
++            other.ptr());
++    });
++}
++
 +void FileSystemHandle::move_entry(
 +    FileSystemHandle* destination, Optional<String> name, GC::Ref<WebIDL::Promise> promise)
 +{
@@ -4474,8 +4584,8 @@ index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8
 +    JsonObject options;
 +    options.set("operation"sv, origin_private ? "movePrivateEntry"sv : "moveNativeEntry"sv);
 +    if (name.has_value())
-+        options.set("name"sv, name.release_value());
-+    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }, origin_private](
++        options.set("name"sv, *name);
++    request_modification(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }, origin_private](
 +                                      JsonObject result, ByteBuffer) {
 +        if (reject_if_failed(*promise, result))
 +            return;
@@ -4496,7 +4606,7 @@ index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8
 +            self->m_native_reference.clear();
 +        }
 +        WebIDL::resolve_promise(*promise);
-+    }, destination);
++    }, promise, destination, name);
 +}
 +
 +void FileSystemHandle::remove_entry(bool recursive, GC::Ref<WebIDL::Promise> promise)
@@ -4504,14 +4614,14 @@ index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8
 +    JsonObject options;
 +    options.set("operation"sv, is_origin_private() ? "removePrivateEntry"sv : "removeNativeEntry"sv);
 +    options.set("recursive"sv, recursive);
-+    request_handle(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
++    request_modification(move(options), [self = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
 +        self->notify_permission_observers(result);
 +        if (reject_if_failed(*promise, result))
 +            return;
 +
 +        self->m_native_reference.clear();
 +        WebIDL::resolve_promise(*promise);
-+    });
++    }, promise);
 +}
 +
 +WebIDL::ExceptionOr<void> FileSystemHandle::is_same_entry(
@@ -4632,15 +4742,16 @@ index 0000000000000000000000000000000000000000..3d8c909f76ef5f7af8bfc9798058dbe8
 +    bool recursive, GC::Ref<WebIDL::Promise> promise)
 +{
 +    JsonObject metadata;
++    auto basename = name.to_well_formed_utf8();
 +    metadata.set("operation"sv, "remove"sv);
-+    metadata.set("name"sv, name.to_well_formed_utf8());
++    metadata.set("name"sv, basename);
 +    metadata.set("recursive"sv, recursive);
-+    request_handle(move(metadata),
++    request_modification(move(metadata),
 +        [directory = GC::Root { *this }, promise = GC::Root { promise }](JsonObject result, ByteBuffer) {
 +            directory->notify_permission_observers(result);
 +            if (!reject_if_failed(*promise, result))
 +                WebIDL::resolve_promise(*promise);
-+        });
++        }, promise, nullptr, basename);
 +    return {};
 +}
 +
@@ -5097,10 +5208,10 @@ index 0000000000000000000000000000000000000000..436b7af64bf283204c394275f2f87fe9
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d66406133c
+index 0000000000000000000000000000000000000000..ebaefeed6226cc293b32b12e951573b011916263
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,268 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -5341,6 +5452,8 @@ index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d6
 +    static constexpr Array modes { "readwrite"sv, "read-only"sv, "readwrite-unsafe"sv };
 +    if (mode >= modes.size() || !is_origin_private())
 +        return error("InvalidStateError"sv);
++    if (has_pending_private_modification())
++        return error("NoModificationAllowedError"sv);
 +
 +    JsonObject metadata;
 +    metadata.set("operation"sv, "syncOpen"sv);
@@ -5369,10 +5482,10 @@ index 0000000000000000000000000000000000000000..e522dfa27b042968fdb106914b50e8d6
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Writable.cpp b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..56c17ac28aa9dbc3fff844181fba9bb7ab0959ea
+index 0000000000000000000000000000000000000000..ae7e8a2772bb2e5eb541a855239bf86dc072441b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Writable.cpp
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,357 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -5700,6 +5813,11 @@ index 0000000000000000000000000000000000000000..56c17ac28aa9dbc3fff844181fba9bb7
 +WebIDL::ExceptionOr<void> FileSystemFileHandle::create_writable(
 +    bool keep_existing_data, bool siloed, GC::Ref<WebIDL::Promise> promise)
 +{
++    if (has_pending_private_modification()) {
++        reject(*promise, "NoModificationAllowedError"sv);
++        return {};
++    }
++
 +    JsonObject metadata;
 +    metadata.set("operation"sv, "beginWrite"sv);
 +    metadata.set("keepExistingData"sv, keep_existing_data);

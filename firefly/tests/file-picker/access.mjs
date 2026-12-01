@@ -114,6 +114,38 @@ try {
     'worker can write a file-backed Blob after its source is removed');
   await directory.removeEntry(copy.name);
 
+  if (checkPrivateMove) {
+    const parent = await directory.getDirectoryHandle('pending-mutations', { create: true });
+    const moved = await parent.getFileHandle('source.txt', { create: true });
+    const sourceAlias = await parent.getFileHandle('source.txt');
+    const destinationAlias = await parent.getFileHandle('target.txt', { create: true });
+    const sibling = await parent.getFileHandle('sibling.txt', { create: true });
+    const outcomes = await Promise.allSettled([
+      moved.move('target.txt'),
+      sourceAlias.createSyncAccessHandle(),
+      destinationAlias.createWritable(),
+      sibling.createSyncAccessHandle(),
+    ]);
+    if (outcomes[3].status === 'fulfilled') outcomes[3].value.close();
+    check(outcomes[0].status === 'fulfilled' && outcomes[3].status === 'fulfilled',
+      'pending move succeeds without blocking its unaffected sibling');
+    check(outcomes.slice(1, 3).every(outcome =>
+      outcome.status === 'rejected' && outcome.reason.name === 'NoModificationAllowedError'),
+      'pending move excludes opens through both source and destination aliases');
+    (await destinationAlias.createSyncAccessHandle()).close();
+
+    const childDirectory = await parent.getDirectoryHandle('child', { create: true });
+    const child = await childDirectory.getFileHandle('item.txt', { create: true });
+    const [removal, competing] = await Promise.allSettled([
+      parent.removeEntry('child', { recursive: true }),
+      child.createSyncAccessHandle(),
+    ]);
+    check(removal.status === 'fulfilled' && competing.status === 'rejected' &&
+      competing.reason.name === 'NoModificationAllowedError',
+      'pending recursive removal excludes opens through descendant handles');
+    await directory.removeEntry('pending-mutations', { recursive: true });
+  }
+
   globalThis.retainedAccess = await file.createSyncAccessHandle();
   postMessage({ ok: true });
 } catch (error) {
@@ -1328,7 +1360,10 @@ const server = createServer((request, response) => {
   }
   if (request.url === '/worker.js' || request.url === '/clone-worker.js') {
     response.setHeader('content-type', 'text/javascript');
-    response.end(request.url === '/worker.js' ? workerSource : cloneWorker);
+    const checkPrivateMove = Boolean(process.env.ELYTRA_TEST_PRIVATE_MOVE);
+    response.end(request.url === '/worker.js'
+      ? `const checkPrivateMove = ${checkPrivateMove};\n${workerSource}`
+      : cloneWorker);
     return;
   }
   if (request.url === '/reopen-profile-worker.js') {
