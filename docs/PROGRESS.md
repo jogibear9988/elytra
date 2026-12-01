@@ -20155,3 +20155,27 @@ creation FIXME.
 1. Read this file, the specification, and `git status` / recent commits.
 2. Initialize dependencies with `git submodule update --init --recursive`.
 3. Follow the README build/test instructions, then take the next unchecked slice.
+
+## Refresh candidate to d0555f431
+
+The pristine Ladybird gitlink and manifest now point to
+`d0555f43105e54f10861de6090e89f7b6b404e99`, fetched from the official
+repository. Both existing patches apply unchanged in order
+(`34bd7a02f87ab54aaae291afb2dfd5985bc11af3`). The Hub lifecycle adapter
+preserves the new settings-portal font notifications and the file-input
+adapter preserves the new input-type assertions. The Rust routing retains
+the existing autoplay and port compositions and sends the new
+`form_submission` module to its upstream implementation.
+
+The pristine-source guard, 136-package Mite Rust lock check, exact Hub
+and file-origin byte reversals and missing/duplicate seam controls pass.
+The macOS ARM64 Mite and Firefly Release configurations succeeded,
+including the reviewed WebAudio module routing and renderer adapter
+guards. Compilation and native File System Access acceptance for
+this pin are still pending.
+
+A separate Code-OSS startup run with the default macOS title-bar profile
+on the `d9e818f874` preview exited before renderer startup.
+The main-process log identifies the missing
+`BrowserWindow.setSheetOffset()` method on the custom-title path.
+The earlier native-title profile remains the tested configuration.

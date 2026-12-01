@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Services/Hub/Application.cpp"
-DIGEST = "c2baf1579f12cd59b268ea4883a0100dde1e773d21873ec50de3cb2dfeb0462b"
+DIGEST = "22f66c2de3cc0976d5f0415a436239571d09ed84aa99bedf2b029cb24fa2566d"
 PREFIX = '#include "native/qt/hub/Lifecycle.h"\n'
 CONSTRUCTOR = "Application::Application(ApplicationHost* host)\n    : m_host(host)\n"
 OWNED_CONSTRUCTOR = (

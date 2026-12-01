@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/ladybird/Libraries/LibWeb/HTML/HTMLInputElement.cpp"
 # The layout classification moved out of HTMLInputElement before 2ac1a9e62.
 EXPECTED = (
+    "8fde2ffcefb8b155cc515893814d7fa8b9dd70d9284ff5f1aa806f46be4d5d6f",
     "02d84a384bd732c29e47fd9e950ceea05ebd4bcfb1351ecca6055ca8009e5fb3",
     "83967abda8906ba4e48541c259dfe5729805bd68b9b631202a4ae8c6f0cc7428",
     "32ac92a5527514e5b274bb64ca0fe59d7d12e4b6b90e3c9df45ed57ec60bbacf",

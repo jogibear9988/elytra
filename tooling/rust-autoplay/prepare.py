@@ -58,6 +58,7 @@ HTML_FORM_ROOT = "0af80b51b7b7dffe670d17fc3aef6e1300a93e2af57615abcb9fe8a7ae5ac1
 HTML_LABEL_ROOT = "91d53bc4c902be64990d138094df110ccd31c199b0c955f1a3991c7dfd4d38b3"
 MATH_ML_ROOT = "50e111325de4bd0841440144b8f4887015697ef33e04fc76bddc8347b70ea011"
 HTML_SELECTION_ROOT = "950b685f4f1fbac5056655f9ec31cf8f6bb38228e59b185c1409fe29930178d1"
+HTML_FORM_SUBMISSION_ROOT = "52f1874c0776eace168f38a8d1833e272c2322b86ac8fcbac039b256a69828e7"
 PINS = {
     "lib.rs": (PREVIOUS_ROOT, FILESYSTEM_ROOT, MATH_ML_ROOT),
     "web_audio/mod.rs": "bfcbe81444c74d578d7861d711486534fe3c043e32b7895d51849e4084963b0e",
@@ -72,6 +73,7 @@ PINS = {
         HTML_FORM_ROOT,
         HTML_LABEL_ROOT,
         HTML_SELECTION_ROOT,
+        HTML_FORM_SUBMISSION_ROOT,
     ),
     **_permissions.PINS,
     **_events.PINS,
@@ -162,8 +164,11 @@ def routed_modules(name, source_digest):
         if source_digest == MATH_ML_ROOT:
             return ROOT_MODULES | {"file_system", "math_ml"}
         return ROOT_MODULES | ({"file_system"} if source_digest == FILESYSTEM_ROOT else set())
-    if source_digest == HTML_SELECTION_ROOT:
-        return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | HTML_SELECTION_MODULES
+    if source_digest in {HTML_SELECTION_ROOT, HTML_FORM_SUBMISSION_ROOT}:
+        modules = HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | HTML_SELECTION_MODULES
+        return modules | (
+            {"form_submission"} if source_digest == HTML_FORM_SUBMISSION_ROOT else set()
+        )
     if source_digest == HTML_LABEL_ROOT:
         return HTML_MODULES | HTML_ELEMENT_MODULES | HTML_FORM_MODULES | {"html_label_element"}
     if source_digest == HTML_FORM_ROOT:
