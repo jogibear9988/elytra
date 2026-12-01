@@ -46,6 +46,10 @@ CASES = {
         10,
         ["PASS terminate re-references an unref worker until joined exit settles"],
     ),
+    "views.mjs": (
+        15,
+        ["PASS worker typed arrays and DataView preserve bounds, exact kinds and backing aliases"],
+    ),
 }
 
 

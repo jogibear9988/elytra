@@ -68,18 +68,20 @@ child stay local to it and are visible to workers that child creates later.
 ## Messages and limits
 
 Messages are independent snapshots of plain objects, arrays, strings, numbers,
-bigints, ArrayBuffers, Uint8Arrays/Buffers, maps and sets. Cycles and repeated
-references are preserved within the supported graph. Buffer values arrive as
-Uint8Arrays. Maps and sets preserve entry order and identity relationships.
-They arrive as base `Map` and `Set` instances without custom properties.
-Shared memory, transfer/detachment, other typed-array classes, custom prototypes
-and unsupported object kinds reject rather than silently changing their semantics.
+bigints, fixed-length ArrayBuffers, typed arrays, DataViews, maps and sets.
+Cycles and repeated references are preserved within the supported graph.
+Typed arrays and DataViews keep their kind, offsets and lengths, including
+when several views refer to the same copied backing buffer. Buffer values
+arrive as Uint8Arrays. Maps and sets preserve entry order and identity
+relationships and arrive as base `Map` and `Set` instances without custom
+properties. Shared backing, resizable or detached buffers, transfer lists,
+unsupported object kinds and custom plain-object prototypes are rejected.
 
 `markAsUncloneable(value)` marks an object by identity in its own JavaScript
 realm. Worker messages and `structuredClone()` reject a marked plain object
 with `DataCloneError`, including when the object is nested. Marking adds no
 visible properties. Primitive values are ignored and Proxies throw `TypeError`.
-Marking an array, ArrayBuffer, byte view, map or set keeps that value
+Marking an array, ArrayBuffer, typed array, DataView, map or set keeps that value
 cloneable. Nested objects still follow their own marks.
 
 Limits are depth 128, 65,536 graph nodes, 131,072 properties, 4,194,304 UTF-16 string

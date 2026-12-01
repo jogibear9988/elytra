@@ -29,9 +29,65 @@ function createCollectionSnapshots() {
   return { mapEntries, setValues };
 }
 
+// mite/runtime/bootstrap/clone/views.mjs
+function createViewSnapshots(isDataView) {
+  const descriptor = Object.getOwnPropertyDescriptor;
+  const apply = Reflect.apply;
+  const typed = Object.getPrototypeOf(Uint8Array.prototype);
+  const typedBuffer = descriptor(typed, "buffer").get;
+  const typedOffset = descriptor(typed, "byteOffset").get;
+  const typedLength = descriptor(typed, "length").get;
+  const typedName = descriptor(typed, Symbol.toStringTag).get;
+  const viewBuffer = descriptor(DataView.prototype, "buffer").get;
+  const viewOffset = descriptor(DataView.prototype, "byteOffset").get;
+  const viewLength = descriptor(DataView.prototype, "byteLength").get;
+  const constructors = /* @__PURE__ */ Object.create(null);
+  for (const name of [
+    "DataView",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
+  ]) {
+    if (typeof globalThis[name] === "function") {
+      constructors[name] = globalThis[name];
+    }
+  }
+  function describeView(source) {
+    if (isDataView(source)) {
+      return [
+        "DataView",
+        apply(viewBuffer, source, []),
+        apply(viewOffset, source, []),
+        apply(viewLength, source, [])
+      ];
+    }
+    return [
+      apply(typedName, source, []),
+      apply(typedBuffer, source, []),
+      apply(typedOffset, source, []),
+      apply(typedLength, source, [])
+    ];
+  }
+  function restoreView(name, backing, offset, length) {
+    const Type = constructors[name];
+    return Type && new Type(backing, offset, length);
+  }
+  return { describeView, restoreView };
+}
+
 // mite/modules/workers/clone.mjs
 function createClone(types, isMarkedUncloneable) {
   const { mapEntries, setValues } = createCollectionSnapshots();
+  const { describeView, restoreView } = createViewSnapshots(types.isDataView);
   const apply = Reflect.apply;
   const MapCtor = Map;
   const SetCtor = Set;
@@ -40,10 +96,7 @@ function createClone(types, isMarkedUncloneable) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const arrayBufferBytes = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
-  const typedPrototype = Object.getPrototypeOf(Uint8Array.prototype);
-  const typedBuffer = Object.getOwnPropertyDescriptor(typedPrototype, "buffer").get;
-  const typedOffset = Object.getOwnPropertyDescriptor(typedPrototype, "byteOffset").get;
-  const typedBytes = Object.getOwnPropertyDescriptor(typedPrototype, "byteLength").get;
+  const resizable = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "resizable")?.get;
   const keys = Object.keys;
   const isArray = Array.isArray;
   const proto = Object.getPrototypeOf;
@@ -121,33 +174,30 @@ function createClone(types, isMarkedUncloneable) {
           values[i] = visit(values[i], depth + 1);
         }
         nodes[id] = ["s", values];
-      } else if (types.isArrayBuffer(value2) || types.isUint8Array(value2)) {
-        if (types.isUint8Array(value2)) {
-          const backing = typedBuffer.call(value2);
-          if (types.isSharedArrayBuffer(backing)) {
-            fail("Shared worker buffers are unsupported");
-          }
-          const offset = typedOffset.call(value2);
-          const length = typedBytes.call(value2);
-          try {
-            new Uint8Array(backing, offset, length);
-          } catch {
-            fail("Detached worker buffer");
-          }
-          nodes[id] = ["v", visit(backing, depth + 1), offset, length];
-        } else {
-          let bytes2;
-          try {
-            bytes2 = new Uint8Array(value2, 0, arrayBufferBytes.call(value2));
-          } catch {
-            fail("Detached worker message buffer");
-          }
-          binaryBytes += bytes2.byteLength;
-          if (binaryBytes > 1024 * 1024) {
-            fail("Worker binary snapshot exceeds 1 MiB");
-          }
-          nodes[id] = ["b", Array.from(bytes2)];
+      } else if (types.isArrayBuffer(value2)) {
+        if (resizable && apply(resizable, value2, [])) {
+          fail("Resizable worker buffers are unsupported");
         }
+        let bytes2;
+        try {
+          bytes2 = new Uint8Array(value2, 0, apply(arrayBufferBytes, value2, []));
+        } catch {
+          fail("Detached worker message buffer");
+        }
+        binaryBytes += bytes2.byteLength;
+        if (binaryBytes > 1024 * 1024) {
+          fail("Worker binary snapshot exceeds 1 MiB");
+        }
+        nodes[id] = ["b", Array.from(bytes2)];
+      } else if (types.isTypedArray(value2) || types.isDataView(value2)) {
+        let view;
+        try {
+          view = describeView(value2);
+        } catch {
+          fail("Detached worker view");
+        }
+        const [name, backing, offset, length] = view;
+        nodes[id] = ["v", name, visit(backing, depth + 1), offset, length];
       } else {
         const array = isArray(value2);
         if (!array) {
@@ -245,15 +295,21 @@ function createClone(types, isMarkedUncloneable) {
       if (node[0] !== "v") {
         continue;
       }
-      const backing = unpack(node[1]);
-      if (!types.isArrayBuffer(backing) || !Number.isInteger(node[2]) || !Number.isInteger(node[3]) || node[2] < 0 || node[3] < 0) {
+      const [, name, reference, offset, length] = node;
+      const backing = unpack(reference);
+      if (node.length !== 5 || typeof name !== "string" || !types.isArrayBuffer(backing) || !Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0) {
         fail("Invalid worker view");
       }
+      let view;
       try {
-        objects[id] = new Uint8Array(backing, node[2], node[3]);
+        view = restoreView(name, backing, offset, length);
       } catch {
         fail("Invalid worker view bounds");
       }
+      if (!view) {
+        fail("Unsupported worker view kind");
+      }
+      objects[id] = view;
     }
     let properties = 0;
     for (let id = 0; id < nodes.length; id++) {

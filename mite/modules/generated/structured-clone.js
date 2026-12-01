@@ -29,6 +29,61 @@ function createCollectionSnapshots() {
   return { mapEntries, setValues };
 }
 
+// mite/runtime/bootstrap/clone/views.mjs
+function createViewSnapshots(isDataView) {
+  const descriptor = Object.getOwnPropertyDescriptor;
+  const apply = Reflect.apply;
+  const typed = Object.getPrototypeOf(Uint8Array.prototype);
+  const typedBuffer = descriptor(typed, "buffer").get;
+  const typedOffset = descriptor(typed, "byteOffset").get;
+  const typedLength = descriptor(typed, "length").get;
+  const typedName = descriptor(typed, Symbol.toStringTag).get;
+  const viewBuffer = descriptor(DataView.prototype, "buffer").get;
+  const viewOffset = descriptor(DataView.prototype, "byteOffset").get;
+  const viewLength = descriptor(DataView.prototype, "byteLength").get;
+  const constructors = /* @__PURE__ */ Object.create(null);
+  for (const name of [
+    "DataView",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
+  ]) {
+    if (typeof globalThis[name] === "function") {
+      constructors[name] = globalThis[name];
+    }
+  }
+  function describeView(source) {
+    if (isDataView(source)) {
+      return [
+        "DataView",
+        apply(viewBuffer, source, []),
+        apply(viewOffset, source, []),
+        apply(viewLength, source, [])
+      ];
+    }
+    return [
+      apply(typedName, source, []),
+      apply(typedBuffer, source, []),
+      apply(typedOffset, source, []),
+      apply(typedLength, source, [])
+    ];
+  }
+  function restoreView(name, backing, offset, length) {
+    const Type = constructors[name];
+    return Type && new Type(backing, offset, length);
+  }
+  return { describeView, restoreView };
+}
+
 // mite/runtime/bootstrap/clone/structured-clone.mjs
 function createStructuredClone(host) {
   const { mapEntries, setValues } = createCollectionSnapshots();
@@ -48,7 +103,6 @@ function createStructuredClone(host) {
   const RegExpCtor = RegExp;
   const BufferCtor = ArrayBuffer;
   const BytesCtor = Uint8Array;
-  const ViewCtor = DataView;
   const TypeErrorCtor = TypeError;
   const ErrorCtor = Error;
   const Exception = host.DOMException;
@@ -73,34 +127,8 @@ function createStructuredClone(host) {
   const bigintString = BigInt.prototype.toString;
   const bufferSize = descriptor(ArrayBuffer.prototype, "byteLength").get;
   const resizable = descriptor(ArrayBuffer.prototype, "resizable")?.get;
-  const typed = prototype(Uint8Array.prototype);
-  const typedBuffer = descriptor(typed, "buffer").get;
-  const typedOffset = descriptor(typed, "byteOffset").get;
-  const typedLength = descriptor(typed, "length").get;
-  const typedName = descriptor(typed, Symbol.toStringTag).get;
   const bytesSet = Uint8Array.prototype.set;
-  const viewBuffer = descriptor(DataView.prototype, "buffer").get;
-  const viewOffset = descriptor(DataView.prototype, "byteOffset").get;
-  const viewLength = descriptor(DataView.prototype, "byteLength").get;
-  const constructors = new MapCtor();
-  for (const name of [
-    "Int8Array",
-    "Uint8Array",
-    "Uint8ClampedArray",
-    "Int16Array",
-    "Uint16Array",
-    "Int32Array",
-    "Uint32Array",
-    "Float16Array",
-    "Float32Array",
-    "Float64Array",
-    "BigInt64Array",
-    "BigUint64Array"
-  ]) {
-    if (typeof globalThis[name] === "function") {
-      apply(mapSet, constructors, [name, globalThis[name]]);
-    }
-  }
+  const { describeView, restoreView } = createViewSnapshots(isDataView);
   const flags = [];
   for (const [name, flag] of [
     ["hasIndices", "d"],
@@ -283,29 +311,18 @@ function createStructuredClone(host) {
         return remember(source, result2);
       }
       if (isTypedArray(source) || isDataView(source)) {
-        let backing;
-        let offset;
-        let length2;
-        let ctor;
+        let view;
         try {
-          if (isDataView(source)) {
-            backing = apply(viewBuffer, source, []);
-            offset = apply(viewOffset, source, []);
-            length2 = apply(viewLength, source, []);
-            ctor = ViewCtor;
-          } else {
-            backing = apply(typedBuffer, source, []);
-            offset = apply(typedOffset, source, []);
-            length2 = apply(typedLength, source, []);
-            ctor = apply(mapGet, constructors, [apply(typedName, source, [])]);
-          }
+          view = describeView(source);
         } catch {
           fail("Detached view cannot be cloned");
         }
-        if (!ctor) {
+        const [name, backing, offset, length2] = view;
+        const result2 = restoreView(name, visit(backing, depth + 1), offset, length2);
+        if (!result2) {
           fail("Typed array kind is unsupported");
         }
-        return remember(source, new ctor(visit(backing, depth + 1), offset, length2));
+        return remember(source, result2);
       }
       const date = brand(dateTime, source);
       if (date) {

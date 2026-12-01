@@ -21260,3 +21260,21 @@ rejected a map over the property budget without delivering a partial
 message. All 172 standalone Release tests and 28,420 documentation links
 and resources passed. Worker transfer lists, additional wire types and
 hosted platform acceptance remain open.
+
+## Carry typed arrays and DataView through native Worker snapshots
+
+Worker startup data, native messages and local MessagePort messages now
+preserve typed-array and DataView kinds, element counts and byte offsets.
+One copied fixed-length backing ArrayBuffer supplies every alias in the
+receiving realm. Both clone paths share the captured built-in view
+constructors and internal-slot getters. Resizable and detached backing
+buffers fail explicitly, and the one MiB aggregate backing limit still
+counts the whole underlying buffer.
+
+Node 24.15, macOS ARM64 Mite and Firefly-as-Node passed native startup
+and round trips, synchronous local port and standalone clone checks.
+Tests cover the built-in view types available in each runtime, Buffer,
+zero-length views, overridden accessors, detached backing and mutation
+isolation. All 172 standalone Release tests and 28,421 documentation
+links and resources passed. Transfer lists and hosted platform acceptance
+remain open.
