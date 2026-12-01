@@ -19846,6 +19846,29 @@ The embedded module parsed, and an injected rejection during
 This improves the hosted failure report. The cause of the prior
 intermittent denial still needs native runtime evidence.
 
+## Keep the snapshot continuation token alive across IPC
+
+The local macOS ARM64 Release build at `6ac468845` compiled and
+linked. It reproduced the hosted denial during `getFile()` on a
+retained origin-private alias. A traced run reached a later failure:
+the follow-up request for a large snapshot carried an invalid token
+and received `TypeError`. The bridge had assigned a short-lived
+snapshot result to the borrowed reference returned by
+`JsonObject::get_string()`.
+
+The bridge owns the continuation string before replacing it. The
+native session probe passed with refreshed production provider
+objects. The production renderer probe also passed with the updated
+bridge, provider and LibWeb writable object linked into the
+`6ac468845` graph. It exercised the alias read, chunked snapshots,
+native open, directory and save pickers, large drops, null writable
+chunks, permission changes and named partition isolation.
+
+The hosted Windows physical package gate passed at `142de456`,
+including relocation of a ZIP with an epoch-dated file. Fresh hosted
+renderer, product packaging and release acceptance of the snapshot
+fix remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

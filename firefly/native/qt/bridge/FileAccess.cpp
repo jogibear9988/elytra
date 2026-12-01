@@ -653,18 +653,21 @@ namespace {
         if (!operation.is_one_of("beginSnapshot"sv, "prepareSnapshot"sv, "closeSnapshot"sv))
             return false;
 
-        auto token = options.get_string("token"sv);
-        if (!token.has_value() || token->byte_count() != 36) {
+        auto requested_token = options.get_string("token"sv);
+        if (!requested_token.has_value() || requested_token->byte_count() != 36) {
             reply.fail("TypeError"sv);
             return true;
         }
 
         if (operation == "closeSnapshot"sv) {
-            grants.close_snapshot(reply.document, *token);
+            grants.close_snapshot(reply.document, *requested_token);
             reply.send({});
             return true;
         }
 
+        // JsonObject::get_string borrows its value. Own the continuation token
+        // after the begin result and its metadata leave this scope.
+        String token = *requested_token;
         JsonObject metadata;
         if (operation == "beginSnapshot"sv) {
             auto profile = session_file_storage->profile_for(session, canonical_profile_path());
@@ -675,7 +678,7 @@ namespace {
 
             auto const& path = profile.value();
             auto snapshot = grants.begin_snapshot(
-                reply.document, *token, StringView(path.constData(), path.size()));
+                reply.document, token, StringView(path.constData(), path.size()));
             if (snapshot.is_error()) {
                 reply.fail(snapshot.error());
                 return true;
@@ -692,7 +695,7 @@ namespace {
             }
         }
 
-        auto result = grants.prepare_snapshot(reply.document, *token);
+        auto result = grants.prepare_snapshot(reply.document, token);
         if (result.is_error()) {
             auto const& error = result.error();
             if (error.is_errno() && error.code() == EAGAIN)
@@ -706,7 +709,7 @@ namespace {
         if (result.value())
             file = IPC::File::adopt_file(result.release_value().release_nonnull());
         else
-            metadata.set("snapshot"sv, *token);
+            metadata.set("snapshot"sv, token);
         reply.send(move(metadata), {}, move(file));
         return true;
     }
