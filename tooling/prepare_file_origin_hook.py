@@ -14,6 +14,7 @@ EXPECTED = (
     "83967abda8906ba4e48541c259dfe5729805bd68b9b631202a4ae8c6f0cc7428",
     "32ac92a5527514e5b274bb64ca0fe59d7d12e4b6b90e3c9df45ed57ec60bbacf",
     "ab32c69282ce90830d88e1cfcd0ca67b7f84385a0fc160a038a68fa4b1cb6551",
+    "aef9c4181c99f2c75198dae6509f510181f1160886ea575e1c29316df9a5fba9",
 )
 INCLUDE = '#include "files/Origins.h"\n#include <LibGC/Root.h>\n'
 LIST = "    auto files = FileAPI::FileList::create();"

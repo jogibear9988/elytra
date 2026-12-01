@@ -11,9 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PINS = {
-    "LibIPC/HandleBroker.h": "6fcf295551aff8acef7137b46ec11355b7beb3d511227d2f1159933ef0b69128",
-    "HandleBroker.cpp": "1f7671d38bb3fa46f71c9ae5e3cc383785eff9c840f2138aa4d7de08b1a2b8e1",
-    "HandleBrokerServer.cpp": "d9534bdbd4b09050b54aea46ca71140778b28e65d3e414b1c8fd8f68a9198051",
+    "LibIPC/HandleBroker.h": "4425df418111e5a18a51eb549ed6aaf77c4c670affb493fff1e4fd04df3ec215",
+    "HandleBroker.cpp": "42f1be2272f66d65c63faf0d3beb300d3241fe76ed3395a3aba6d9f615a1f9c2",
+    "HandleBrokerServer.cpp": "cb7f146034413f59787261ded6c329561877e49e5ecf81227a2ef1873a73923f",
 }
 PREFIX = '#include "native/sandbox/windows/helper/BrokerPolicy.h"\n'
 

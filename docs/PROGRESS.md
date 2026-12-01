@@ -20837,3 +20837,22 @@ order and GC together in a genuine child. The pinned source reversal
 and all 40 Code-OSS policy cases passed against Node and Mite.
 The refreshed packaged Workbench launch and hosted platform gates
 remain open.
+
+## Refresh Ladybird to 677f1ade2
+
+The pristine checkout, index and manifest agree on the official
+`677f1ade28fa4e7f4a33b90c8299344720f20e80` revision. Both ordered patches
+apply with no edits and produce tree `b78aab5142af20c0ce89be34784c68045595c441`.
+The Rust toolchain and vcpkg baseline are unchanged. The upstream lock adds
+an existing Windows dependency to LibIPC, outside standalone Mite's graph.
+
+Upstream updated file-input label rendering and kept the native File creation
+path intact. The provenance adapter still roots the selected FileList and
+records the File before publication. Its byte-reversal and drift checks passed.
+The Windows broker adapter preserves its admission and disconnect policies
+alongside upstream's Rust transport and owner-scoped token discard. All four
+broker source checks passed. Native Windows acceptance is still required.
+
+macOS ARM64 Release Mite built and reported the exact new LibJS revision.
+Firefly Release configured with both patches. Native renderer, picker, OPFS,
+and hosted workflow results remain to be verified for this candidate.
