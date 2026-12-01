@@ -1,5 +1,7 @@
 /** Ready component context; exact native OS queries, actual Mite transport and real factory. */
 import native from 'net-test';
+import http from 'node:http';
+import https from 'node:https';
 import createNet from '../../core/net/index.mjs';
 import exerciseNet from './transport.mjs';
 
@@ -34,7 +36,21 @@ try {
   native.collect();
   if (process.env.ELYTRA_NET_TEST) {
     const config = JSON.parse(process.env.ELYTRA_NET_TEST);
-    await exerciseNet(component.net, { ...config, label: 'native', strictOrigin: true });
+    const originalHttp = http.globalAgent;
+    const originalHttps = https.globalAgent;
+    const unexpected = {
+      addRequest() {
+        throw Error('Captured Firefly transport used a replacement public Agent');
+      }
+    };
+    http.globalAgent = unexpected;
+    https.globalAgent = unexpected;
+    try {
+      await exerciseNet(component.net, { ...config, label: 'native', strictOrigin: true });
+    } finally {
+      http.globalAgent = originalHttp;
+      https.globalAgent = originalHttps;
+    }
     console.log('PASS actual net factory/exact Host/captured Mite HTTP(S) transport');
   }
   console.log('PASS actual net factory/exact Host read-only native availability/proxy snapshots');

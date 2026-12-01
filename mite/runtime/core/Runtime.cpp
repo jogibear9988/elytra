@@ -128,7 +128,8 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     }
 
     if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) {
-        puts("Usage: mite [--expose-gc] <script.js> [arguments...]\n       mite [--expose-gc] -e "
+        puts("Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n       mite "
+             "[--expose-gc] -e "
              "<source>\n       mite [--expose-gc] -p "
              "<source>\n       mite "
              "--version");
@@ -165,6 +166,12 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         argv = fork_arguments.data();
     }
 
+    char proxy_environment[2] {};
+    size_t proxy_environment_size = sizeof(proxy_environment);
+    bool use_env_proxy = hooks.use_proxy_environment
+        && uv_os_getenv("NODE_USE_ENV_PROXY", proxy_environment, &proxy_environment_size) == 0
+        && std::string_view(proxy_environment) == "1";
+
     bool expose_gc = false;
     bool eval_mode = false;
     bool eval_source_provided = false;
@@ -182,6 +189,12 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         if (option == "--") {
             ++argument;
             break;
+        }
+
+        if (option == "--use-env-proxy" || option == "--no-use-env-proxy") {
+            use_env_proxy = option == "--use-env-proxy";
+            exec_options.emplace_back(argv[argument++]);
+            continue;
         }
 
         if (option == "--expose-gc") {
@@ -214,7 +227,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         }
 
         if (option == "--help") {
-            puts("Usage: mite [--expose-gc] <script.js> [arguments...]\n"
+            puts("Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n"
                  "       mite [--expose-gc] -e <source>\n"
                  "       mite [--expose-gc] -p <source>\n"
                  "       mite --version");
@@ -308,6 +321,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.expose_gc = expose_gc;
     session.exec_argv = std::move(exec_options);
     session.fork_child = fork_child;
+    session.use_env_proxy = use_env_proxy;
     session.argv.emplace_back(argv[0]);
     if (!session.eval)
         session.argv.push_back(filename);
@@ -449,7 +463,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     ScopeGuard stop_guard(stop_host);
-    auto globals = modules.install_globals(hooks.allow_process_signals, fork_child);
+    auto globals
+        = modules.install_globals(hooks.allow_process_signals, fork_child, session.use_env_proxy);
     if (globals.is_error()) {
         report(globals.error_value());
         vm->pop_execution_context();

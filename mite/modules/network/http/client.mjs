@@ -71,7 +71,7 @@ export default function createHttpClient(host, protocol, messages, agents) {
     const agent = connector
       ? false
       : opts.agent == null
-        ? (transport.globalAgent ?? agents.globalAgent)
+        ? (transport.getGlobalAgent ?? agents.getGlobalAgent)()
         : opts.agent;
     if (agent !== false && (typeof agent !== 'object' || typeof agent.addRequest !== 'function')) {
       throw error(TypeError, 'ERR_INVALID_ARG_TYPE', 'agent must supply addRequest or be false');

@@ -11,6 +11,7 @@ static int run_cli(int argc, char** argv)
 {
     Mite::HostHooks hooks;
     hooks.allow_process_signals = true;
+    hooks.use_proxy_environment = true;
     return Mite::run(argc, argv, hooks);
 }
 

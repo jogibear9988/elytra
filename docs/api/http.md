@@ -148,7 +148,31 @@ proxy can read origin headers because the destination protocol is HTTP.
 
 Use the CONNECT handoff with `agent: false` for a manual tunnel, or an
 [HTTPS Agent](https.md#proxy-configuration) for an HTTPS destination.
-Global proxy opt-in and Fetch proxy routing remain open.
+### Global proxy settings
+
+Call `setGlobalProxyFromEnv([proxyEnv])` to configure the default HTTP and
+HTTPS Agents and Fetch. Omitting the argument reads `process.env`. The
+function returns a restore callback for the previous settings.
+
+```js
+import { setGlobalProxyFromEnv } from 'node:http';
+
+const restore = setGlobalProxyFromEnv();
+try {
+  const response = await fetch('https://example.com/');
+  console.log(response.status);
+  await response.body?.cancel();
+} finally {
+  restore();
+}
+```
+
+The standalone Mite CLI enables the same settings before running the
+entry point when given `--use-env-proxy` or `NODE_USE_ENV_PROXY=1`.
+Explicit Agents and `agent: false` retain their request-level meaning.
+Use the default module object, such as `http.globalAgent`, to read a
+replacement Agent after configuration. The ESM named binding is the
+one captured when the module was imported.
 
 ## Client protocol upgrades
 

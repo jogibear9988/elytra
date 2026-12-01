@@ -1,6 +1,6 @@
 /** Share authoritative HTTP classes/framing while requiring verified native TLS transport. */
 import { getAgentName } from './http/agent.mjs';
-import { proxyConfiguration, proxyError, shouldProxy } from './http/proxy.mjs';
+import { openProxyTunnel, proxyConfiguration, proxyError, shouldProxy } from './http/proxy.mjs';
 
 export default function createHttpsModule(host) {
   const agentProxies = new WeakMap();
@@ -67,103 +67,39 @@ export default function createHttpsModule(host) {
     }
   };
 
-  /** Use the ordinary CONNECT parser and give the Agent only the destination TLS socket. */
   function connectThroughProxy(proxy, config, outer, callback) {
     if (typeof callback !== 'function') {
       throw proxyError('ERR_INVALID_ARG_TYPE', 'Proxy connections require a callback', TypeError);
     }
-    const { hostname, opts } = config;
-    const port = Number(opts.port ?? 443);
-    const family = host.net.isIP(hostname);
-    if (
-      (!family && !/^[a-z0-9._-]+$/i.test(hostname)) ||
-      !Number.isInteger(port) ||
-      port < 1 ||
-      port > 65535
-    ) {
-      throw proxyError('ERR_INVALID_ARG_VALUE', 'Invalid CONNECT destination', TypeError);
-    }
-    const authority = (family === 6 ? '[' + hostname + ']' : hostname) + ':' + port;
-    const headers = { Host: authority };
-    if (proxy.authorization) {
-      headers['Proxy-Authorization'] = proxy.authorization;
-    }
 
-    // Only the CONNECT authority and explicit proxy credentials go to the
-    // proxy. Destination headers, TLS policy and custom roots remain separate.
-    const makeRequest = proxy.protocol === 'https:' ? request : host.httpHooks.requestPlain;
-    const tunnel = makeRequest({
-      host: proxy.hostname,
-      port: proxy.port,
-      path: authority,
-      method: 'CONNECT',
-      headers,
-      timeout: opts.timeout,
-      agent: false
-    });
-    let completed = false;
-
-    const finish = (error, socket) => {
-      if (completed) {
-        socket?.destroy();
-        return;
-      }
-      completed = true;
-      outer?.removeListener('close', cancel);
-      if (error) {
-        tunnel.destroy();
-      }
-      callback(error, socket);
-    };
-
-    const cancel = () =>
-      finish(proxyError('ECONNRESET', 'Request closed before CONNECT completed'));
-
-    outer?.once('close', cancel);
-
-    tunnel.once('error', finish);
-
-    tunnel.once('close', () => {
-      if (!completed) {
-        finish(proxyError('ERR_PROXY_TUNNEL', 'Proxy closed before CONNECT completed'));
-      }
-    });
-
-    tunnel.once('timeout', () => {
-      const error = proxyError('ERR_PROXY_TUNNEL', 'CONNECT timed out');
-      error.proxyTunnelTimeout = opts.timeout;
-      finish(error);
-    });
-
-    tunnel.once('connect', (response, socket, head) => {
-      if (completed || outer?.destroyed) {
-        socket.destroy();
-        cancel();
-        return;
-      }
-      if (response.statusCode !== 200) {
-        socket.destroy();
-        const error = proxyError('ERR_PROXY_TUNNEL', 'Proxy rejected CONNECT');
-        error.statusCode = response.statusCode;
-        finish(error);
-        return;
-      }
-      let wrapped;
-      try {
-        if (head.length) {
-          socket.unshift(head);
+    openProxyTunnel(
+      proxy,
+      {
+        hostname: config.hostname,
+        port: config.opts.port ?? 443,
+        timeout: config.opts.timeout,
+        request: host.httpHooks.requestPlain,
+        requestSecure: request,
+        owner: outer,
+        isIP: host.net.isIP
+      },
+      (failure, socket) => {
+        if (failure) {
+          callback(failure);
+          return;
+        }
+        let wrapped;
+        try {
+          wrapped = host.tlsHooks.connect({ ...tlsOptions(config, outer), socket });
+        } catch (error) {
+          socket.destroy();
+          callback(error);
+          return;
         }
         // The outer request takes ownership while this TLS handshake is pending.
-        wrapped = host.tlsHooks.connect({ ...tlsOptions(config, outer), socket });
-      } catch (error) {
-        socket.destroy();
-        finish(error);
-        return;
+        callback(null, wrapped);
       }
-      finish(null, wrapped);
-    });
-
-    tunnel.end();
+    );
   }
 
   /** HTTPS admission shares real HTTP Agent lifecycle and uses verified TLS. */
@@ -219,8 +155,10 @@ export default function createHttpsModule(host) {
     }
   }
 
-  const globalAgent = new Agent();
-  transport.globalAgent = globalAgent;
+  let globalAgent = new Agent();
+
+  transport.getGlobalAgent = () => globalAgent;
+
   Object.freeze(transport);
 
   function request(input, options, callback) {
@@ -239,11 +177,33 @@ export default function createHttpsModule(host) {
     }
   }
 
+  const shared = {
+    Agent,
+    request,
+
+    get globalAgent() {
+      return globalAgent;
+    },
+
+    set globalAgent(value) {
+      globalAgent = value;
+    }
+  };
+  Object.defineProperty(host.httpHooks, 'https', { value: shared });
+
   return {
     request,
     get,
     Agent,
-    globalAgent,
+
+    get globalAgent() {
+      return shared.globalAgent;
+    },
+
+    set globalAgent(value) {
+      shared.globalAgent = value;
+    },
+
     Server,
 
     createServer() {

@@ -35,6 +35,8 @@ struct HostHooks {
     bool terminate_pending_work_on_stop { false };
     // Process-global OS handlers require explicit, coordinated host ownership.
     bool allow_process_signals { false };
+    // Only the standalone launcher opts in to ambient proxy startup settings.
+    bool use_proxy_environment { false };
     // An explicit host status wins over process.exitCode and pending entry TLA.
     std::optional<int> exit_code;
     // Called on this VM owner thread; no value may escape into another heap.
@@ -54,6 +56,7 @@ struct OwnerSession {
     // Explicit owner-session capability; exec_argv is reported metadata, not parsed code.
     bool expose_gc {};
     bool fork_child {};
+    bool use_env_proxy {};
     bool worker {};
 };
 

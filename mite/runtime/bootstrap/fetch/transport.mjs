@@ -30,7 +30,7 @@ export default function createTransport(host, headers, bodies, objects) {
     return url;
   }
 
-  function exchange(entry, url, redirected) {
+  function exchange(entry, url, redirected, agents) {
     return new Promise((resolve, reject) => {
       const api = host.require(url.protocol === 'https:' ? 'node:https' : 'node:http');
       const stream = host.require('node:stream');
@@ -130,7 +130,11 @@ export default function createTransport(host, headers, bodies, objects) {
         ) {
           fields.set('content-length', '0');
         }
-        request = api.request(url, { method: entry.method, headers: [...fields].flat() });
+        request = api.request(url, {
+          agent: url.protocol === 'https:' ? agents.https : agents.http,
+          method: entry.method,
+          headers: [...fields].flat()
+        });
         request.on('error', fail);
 
         request.on('response', (reply) => {
@@ -298,6 +302,7 @@ export default function createTransport(host, headers, bodies, objects) {
       throw host.unsupported('Fetch custom dispatcher/agent');
     }
     let entry = objects.requestState(new objects.Request(input, init));
+    const agents = host.fetchAgents();
     for (let redirects = 0; ; redirects++) {
       if (entry.signal.aborted) {
         const reason = host.abort.reason(entry.signal);
@@ -305,7 +310,7 @@ export default function createTransport(host, headers, bodies, objects) {
         throw reason;
       }
       const url = urlFor(entry.url);
-      const result = await exchange(entry, url, redirects > 0);
+      const result = await exchange(entry, url, redirects > 0, agents);
       if (result.response) {
         return result.response;
       }

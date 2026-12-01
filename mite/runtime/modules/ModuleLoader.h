@@ -35,7 +35,7 @@ public:
     ~ModuleLoader();
 
     JS::ThrowCompletionOr<void> install_globals(
-        bool allow_process_signals = false, bool fork_child = false);
+        bool allow_process_signals = false, bool fork_child = false, bool use_env_proxy = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Object>> builtin_exports(std::string const& name)
     {

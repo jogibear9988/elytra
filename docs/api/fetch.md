@@ -30,7 +30,7 @@ Only HTTP and HTTPS are supported. HTTPS uses the existing verified native
 Fetch ports reject. No relative base URL is supplied in this server-side runtime.
 Fragments are omitted from transport and network Response.url.
 
-Each request uses one native connection, without Agents/pooling. Default request
+Each exchange uses one native connection without pooling. Default request
 headers include Accept `*/*`, Accept-Language `*`, User-Agent `mite`, Sec-Fetch-Mode
 and Accept-Encoding `gzip, deflate`, unless explicitly supplied. Native incremental
 [gzip/deflate decoding](decompression.md) reverses content-coding stacks while
@@ -61,6 +61,15 @@ get an exact byte Content-Length; a supplied length must match the normalized
 decimal length. Streaming uploads use the HTTP adapter's incremental framing and
 pressure handling. A Uint8Array chunk is required even though ordinary Node writable
 streams also accept strings. A failed upload destroys the request.
+
+## Proxy routing
+
+Fetch uses the settings applied by [`http.setGlobalProxyFromEnv()`](http.md#global-proxy-settings)
+or the standalone CLI startup opt-in. It sends CONNECT before making an
+HTTP or HTTPS request through a proxy. HTTPS Fetch falls back to
+`HTTP_PROXY` when `HTTPS_PROXY` is absent, and `NO_PROXY` can bypass either
+route. Each Fetch call keeps its proxy settings across redirects. Changes
+to `http.globalAgent` or `https.globalAgent` apply to those modules' clients.
 
 ## Redirects and cancellation
 

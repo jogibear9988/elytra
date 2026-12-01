@@ -20800,3 +20800,21 @@ an untrusted HTTPS proxy before receiving an HTTP request. The
 macOS ARM64 Release suite at Ladybird `8a5257c5c` passed all 172 tests
 in 52.37 seconds, and Firefly rebuilt. Global proxy enablement,
 Fetch proxy routing, and hosted platform coverage remain open.
+
+## Enable global proxy settings and Fetch tunnels
+
+`http.setGlobalProxyFromEnv()` replaces the configured HTTP and HTTPS
+default Agents and creates separate Fetch routes. It returns a callback
+that restores the prior state. The standalone Mite CLI applies the
+same settings with `--use-env-proxy` or `NODE_USE_ENV_PROXY=1`.
+Fetch opens a CONNECT tunnel for either destination scheme, uses
+HTTP_PROXY as the HTTPS Fetch fallback, and holds one proxy snapshot
+through redirects. Explicit request Agents keep their own routing.
+
+The Node 24.15 comparison checked both startup inputs, environment
+opt-out by default, replacement and restoration, invalid configuration
+atomicity, NO_PROXY, Fetch fallback and cross-scheme redirect routing.
+The macOS ARM64 Release suite at Ladybird `8a5257c5c` passed all
+172 cases in 50.31 seconds. Firefly rebuilt and its main, utility and
+captured native networking tests passed, including a replacement public
+Agent control. Native Linux/Windows acceptance remains open.

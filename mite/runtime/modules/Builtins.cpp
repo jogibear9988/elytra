@@ -130,9 +130,10 @@ static constexpr std::string_view dns_exports[] = { "lookup", "promises", "setDe
     "getDefaultResultOrder", "ADDRCONFIG", "V4MAPPED", "ALL" };
 static constexpr std::string_view dns_promises_exports[]
     = { "lookup", "setDefaultResultOrder", "getDefaultResultOrder" };
-static constexpr std::string_view http_exports[] = { "Server", "ServerResponse", "OutgoingMessage",
-    "IncomingMessage", "ClientRequest", "request", "get", "createServer", "METHODS", "STATUS_CODES",
-    "validateHeaderName", "validateHeaderValue", "maxHeaderSize", "Agent", "globalAgent" };
+static constexpr std::string_view http_exports[]
+    = { "Server", "ServerResponse", "OutgoingMessage", "IncomingMessage", "ClientRequest",
+          "request", "get", "createServer", "METHODS", "STATUS_CODES", "validateHeaderName",
+          "validateHeaderValue", "maxHeaderSize", "Agent", "globalAgent", "setGlobalProxyFromEnv" };
 static constexpr std::string_view inspector_exports[]
     = { "url", "open", "close", "waitForDebugger", "Session" };
 static constexpr std::string_view os_exports[] = { "arch", "availableParallelism", "endianness",
@@ -476,6 +477,13 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         m_http_client_hooks = JS::Object::create(m_realm, nullptr);
         host->define_direct_property(
             "clientHooks"_utf16, m_http_client_hooks.ptr(), JS::default_attributes);
+        host->define_native_function(m_realm, "loadHttps"_utf16,
+            GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
+                [](auto& captured_self, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                    TRY(captured_self.get().builtin("https"));
+                    return JS::js_undefined();
+                }),
+            0, JS::default_attributes);
         host->define_direct_property("abort"_utf16, m_abort_hooks.ptr(), JS::default_attributes);
         auto url = TRY(builtin("url"));
         host->define_direct_property(
@@ -662,7 +670,7 @@ JS::ThrowCompletionOr<void> ModuleLoader::register_host_filesystem(std::string c
 }
 
 JS::ThrowCompletionOr<void> ModuleLoader::install_globals(
-    bool allow_process_signals, bool fork_child)
+    bool allow_process_signals, bool fork_child, bool use_env_proxy)
 {
     m_fork_child = fork_child;
     // Portable EventTarget plus authored cancellation state; no LibWeb/Node host.
@@ -828,6 +836,15 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(
         JS::Attribute::Writable | JS::Attribute::Configurable);
     fetch_host->define_direct_property(
         "decompression"_utf16, decoder.ptr(), JS::default_attributes);
+    fetch_host->define_native_function(m_realm, "fetchAgents"_utf16,
+        GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
+            [](auto& captured_self, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& self = captured_self.get();
+                TRY(self.builtin("http"));
+                auto function = TRY(self.m_http_client_hooks->get("fetchAgents"_utf16));
+                return JS::call(vm, function, JS::js_undefined());
+            }),
+        0, JS::default_attributes);
     // Transport modules stay lazy: Headers/Response-only programs need no sockets.
     fetch_host->define_native_function(m_realm, "require"_utf16,
         GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
@@ -919,6 +936,12 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(
         JS::Attribute::Writable | JS::Attribute::Configurable);
     if (m_fork_child)
         TRY(builtin("child_process"));
+
+    if (use_env_proxy) {
+        auto http = TRY(builtin("http"));
+        auto configure = TRY(http->get("setGlobalProxyFromEnv"_utf16));
+        TRY(JS::call(m_vm, configure, JS::js_undefined()));
+    }
 
     TRY(install_policy_watcher());
     TRY(install_storage_and_keyboard());

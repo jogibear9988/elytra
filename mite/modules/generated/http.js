@@ -675,6 +675,76 @@ function forwardTarget(hostname, port, path, URL, isIP) {
     TypeError
   );
 }
+function openProxyTunnel(proxy, { hostname, port, timeout, request, requestSecure, owner, isIP }, callback) {
+  if (typeof callback !== "function") {
+    throw proxyError("ERR_INVALID_ARG_TYPE", "Proxy connections require a callback", TypeError);
+  }
+  port = Number(port);
+  const family = isIP(hostname);
+  if (!family && !/^[a-z0-9._-]+$/i.test(hostname) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw proxyError("ERR_INVALID_ARG_VALUE", "Invalid CONNECT destination", TypeError);
+  }
+  const authority = (family === 6 ? "[" + hostname + "]" : hostname) + ":" + port;
+  const headers = { Host: authority };
+  if (proxy.authorization) {
+    headers["Proxy-Authorization"] = proxy.authorization;
+  }
+  const makeRequest = proxy.protocol === "https:" ? requestSecure : request;
+  const tunnel = makeRequest({
+    host: proxy.hostname,
+    port: proxy.port,
+    path: authority,
+    method: "CONNECT",
+    headers,
+    timeout,
+    agent: false
+  });
+  let completed = false;
+  const finish = (error, socket) => {
+    if (completed) {
+      socket?.destroy();
+      return;
+    }
+    completed = true;
+    owner?.removeListener("close", cancel);
+    if (error) {
+      tunnel.destroy();
+    }
+    callback(error, socket);
+  };
+  const cancel = () => finish(proxyError("ECONNRESET", "Request closed before CONNECT completed"));
+  owner?.once("close", cancel);
+  tunnel.once("error", finish);
+  tunnel.once("close", () => {
+    if (!completed) {
+      finish(proxyError("ERR_PROXY_TUNNEL", "Proxy closed before CONNECT completed"));
+    }
+  });
+  tunnel.once("timeout", () => {
+    const error = proxyError("ERR_PROXY_TUNNEL", "CONNECT timed out");
+    error.proxyTunnelTimeout = timeout;
+    finish(error);
+  });
+  tunnel.once("connect", (response, socket, head) => {
+    if (completed || owner?.destroyed) {
+      socket.destroy();
+      cancel();
+      return;
+    }
+    if (response.statusCode !== 200) {
+      socket.destroy();
+      const error = proxyError("ERR_PROXY_TUNNEL", "Proxy rejected CONNECT");
+      error.statusCode = response.statusCode;
+      finish(error);
+      return;
+    }
+    if (head.length) {
+      socket.unshift(head);
+    }
+    finish(null, socket);
+  });
+  tunnel.end();
+}
 
 // mite/modules/network/http/client.mjs
 function createHttpClient(host, protocol, messages, agents) {
@@ -732,7 +802,7 @@ function createHttpClient(host, protocol, messages, agents) {
       throw error(TypeError, "ERR_INVALID_PROTOCOL", `Expected ${transport.protocol} protocol`);
     }
     const connector = opts.agent == null && typeof opts.createConnection === "function" ? opts.createConnection : void 0;
-    const agent = connector ? false : opts.agent == null ? transport.globalAgent ?? agents.globalAgent : opts.agent;
+    const agent = connector ? false : opts.agent == null ? (transport.getGlobalAgent ?? agents.getGlobalAgent)() : opts.agent;
     if (agent !== false && (typeof agent !== "object" || typeof agent.addRequest !== "function")) {
       throw error(TypeError, "ERR_INVALID_ARG_TYPE", "agent must supply addRequest or be false");
     }
@@ -2389,7 +2459,12 @@ function createHttpModule(host) {
       highWaterMark: options.highWaterMark
     });
   });
-  const client = createHttpClient(host, protocol, messages, agents);
+  let globalAgent = agents.globalAgent;
+  let fetchAgents = { http: false, https: false };
+  const client = createHttpClient(host, protocol, messages, {
+    ...agents,
+    getGlobalAgent: () => globalAgent
+  });
   const server = createHttpServer(host, protocol, messages);
   Object.defineProperty(host.clientHooks, "request", { value: client.requestWithTransport });
   Object.defineProperty(host.clientHooks, "Agent", { value: agents.Agent });
@@ -2397,9 +2472,81 @@ function createHttpModule(host) {
   Object.defineProperty(host.clientHooks, "requestForConnection", {
     value: agents.requestForConnection
   });
+  Object.defineProperty(host.clientHooks, "fetchAgents", { value: () => fetchAgents });
+  class FetchHttpAgent extends agents.Agent {
+    #proxy;
+    constructor(proxy) {
+      super();
+      this.#proxy = proxy;
+    }
+    createConnection(options, callback) {
+      if (!shouldProxy(this.#proxy, options.host, options.port, host.net.isIP)) {
+        return super.createConnection(options, callback);
+      }
+      openProxyTunnel(
+        this.#proxy,
+        {
+          hostname: options.host,
+          port: options.port,
+          timeout: options.timeout,
+          request: client.request,
+          requestSecure: host.clientHooks.https.request,
+          owner: agents.requestForConnection(options),
+          isIP: host.net.isIP
+        },
+        callback
+      );
+    }
+  }
+  function setGlobalProxyFromEnv(env = host.process.env) {
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
+      throw proxyError("ERR_INVALID_ARG_TYPE", "proxyEnv must be an object", TypeError);
+    }
+    const settings = {
+      HTTP_PROXY: env.http_proxy || env.HTTP_PROXY,
+      HTTPS_PROXY: env.https_proxy || env.HTTPS_PROXY,
+      NO_PROXY: env.no_proxy || env.NO_PROXY
+    };
+    if (!settings.HTTP_PROXY && !settings.HTTPS_PROXY) {
+      return () => {
+      };
+    }
+    host.loadHttps();
+    const secure = host.clientHooks.https;
+    const httpProxy = proxyConfiguration(settings, "http:", host);
+    const previousHttp = globalAgent;
+    const previousHttps = secure.globalAgent;
+    const previousFetch = fetchAgents;
+    const nextHttp = settings.HTTP_PROXY ? new agents.Agent({ proxyEnv: settings }) : previousHttp;
+    const nextHttps = settings.HTTPS_PROXY ? new secure.Agent({ proxyEnv: settings }) : previousHttps;
+    const nextFetch = {
+      http: httpProxy ? new FetchHttpAgent(httpProxy) : false,
+      https: new secure.Agent({
+        proxyEnv: { ...settings, HTTPS_PROXY: settings.HTTPS_PROXY || settings.HTTP_PROXY }
+      })
+    };
+    globalAgent = nextHttp;
+    secure.globalAgent = nextHttps;
+    fetchAgents = nextFetch;
+    return function restore() {
+      if (settings.HTTP_PROXY) {
+        globalAgent = previousHttp;
+      }
+      if (settings.HTTPS_PROXY) {
+        secure.globalAgent = previousHttps;
+      }
+      fetchAgents = previousFetch;
+    };
+  }
   return {
     Agent: agents.Agent,
-    globalAgent: agents.globalAgent,
+    get globalAgent() {
+      return globalAgent;
+    },
+    set globalAgent(value) {
+      globalAgent = value;
+    },
+    setGlobalProxyFromEnv,
     Server: server.Server,
     ServerResponse: messages.ServerResponse,
     OutgoingMessage: messages.OutgoingMessage,

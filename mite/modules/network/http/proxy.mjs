@@ -123,3 +123,95 @@ export function forwardTarget(hostname, port, path, URL, isIP) {
     TypeError
   );
 }
+
+/** Establish a CONNECT tunnel using the ordinary HTTP parser and socket handoff. */
+export function openProxyTunnel(
+  proxy,
+  { hostname, port, timeout, request, requestSecure, owner, isIP },
+  callback
+) {
+  if (typeof callback !== 'function') {
+    throw proxyError('ERR_INVALID_ARG_TYPE', 'Proxy connections require a callback', TypeError);
+  }
+  port = Number(port);
+  const family = isIP(hostname);
+  if (
+    (!family && !/^[a-z0-9._-]+$/i.test(hostname)) ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  ) {
+    throw proxyError('ERR_INVALID_ARG_VALUE', 'Invalid CONNECT destination', TypeError);
+  }
+  const authority = (family === 6 ? '[' + hostname + ']' : hostname) + ':' + port;
+  const headers = { Host: authority };
+  if (proxy.authorization) {
+    headers['Proxy-Authorization'] = proxy.authorization;
+  }
+
+  // Only the CONNECT authority and explicit proxy credentials go to the
+  // proxy. Destination headers, TLS policy and custom roots remain separate.
+  const makeRequest = proxy.protocol === 'https:' ? requestSecure : request;
+  const tunnel = makeRequest({
+    host: proxy.hostname,
+    port: proxy.port,
+    path: authority,
+    method: 'CONNECT',
+    headers,
+    timeout,
+    agent: false
+  });
+  let completed = false;
+
+  const finish = (error, socket) => {
+    if (completed) {
+      socket?.destroy();
+      return;
+    }
+    completed = true;
+    owner?.removeListener('close', cancel);
+    if (error) {
+      tunnel.destroy();
+    }
+    callback(error, socket);
+  };
+
+  const cancel = () => finish(proxyError('ECONNRESET', 'Request closed before CONNECT completed'));
+
+  owner?.once('close', cancel);
+
+  tunnel.once('error', finish);
+
+  tunnel.once('close', () => {
+    if (!completed) {
+      finish(proxyError('ERR_PROXY_TUNNEL', 'Proxy closed before CONNECT completed'));
+    }
+  });
+
+  tunnel.once('timeout', () => {
+    const error = proxyError('ERR_PROXY_TUNNEL', 'CONNECT timed out');
+    error.proxyTunnelTimeout = timeout;
+    finish(error);
+  });
+
+  tunnel.once('connect', (response, socket, head) => {
+    if (completed || owner?.destroyed) {
+      socket.destroy();
+      cancel();
+      return;
+    }
+    if (response.statusCode !== 200) {
+      socket.destroy();
+      const error = proxyError('ERR_PROXY_TUNNEL', 'Proxy rejected CONNECT');
+      error.statusCode = response.statusCode;
+      finish(error);
+      return;
+    }
+    if (head.length) {
+      socket.unshift(head);
+    }
+    finish(null, socket);
+  });
+
+  tunnel.end();
+}

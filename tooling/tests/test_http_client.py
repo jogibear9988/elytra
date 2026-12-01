@@ -227,6 +227,17 @@ def main():
         check=True,
         timeout=90,
     )
+    subprocess.run(
+        [
+            args.node,
+            str(fixtures / "http-proxy/global-peer.mjs"),
+            args.node,
+            args.mite,
+            str(fixtures / "tls/fixtures"),
+        ],
+        check=True,
+        timeout=120,
+    )
     with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Peer) as server:
         server.daemon_threads = True
         thread = threading.Thread(target=server.serve_forever, daemon=True)

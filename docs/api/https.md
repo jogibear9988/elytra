@@ -79,7 +79,8 @@ The Agent fails an unsuccessful or timed-out CONNECT with
 `ERR_PROXY_TUNNEL`. A rejection exposes the proxy's `statusCode`. A CONNECT
 timeout exposes `proxyTunnelTimeout`. This configuration is local to the
 explicit HTTPS Agent. Use an [HTTP Agent](http.md#proxy-configuration) for HTTP
-destinations. Global proxy enablement and `fetch()` proxy routing remain open.
+destinations. [Global proxy settings](http.md#global-proxy-settings) also cover HTTPS
+and `fetch()`.
 
 ## TLS options and activation
 
