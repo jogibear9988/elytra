@@ -20073,6 +20073,20 @@ inventory checks. Packaged launcher smoke coverage on this SDK is
 pending, as is hosted platform acceptance of the current review
 branch.
 
+## Bind macOS Code-OSS staging to the verified inventory
+
+The macOS packager carries the metadata from its initial Code-OSS
+source verification into bundle staging. It verifies the copy and
+requires that metadata to match before signing, including the
+inventory and compilation digests. The extra source inventory scan
+inside staging is removed. An independently valid resealed replacement
+now fails when it differs from the payload originally selected.
+
+The synthetic source-seal control passed with a resealed replacement,
+along with 12 Designer shell checks and five native payload checks.
+The in-flight `d9e818f874` previews use the preceding packager. Their
+native launcher acceptance is still pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

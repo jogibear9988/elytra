@@ -15,11 +15,15 @@ must fail rather than certify an incomplete desktop, so no complete macOS + Wind
 release can yet publish. There are no skip/continue-on-error success paths for a
 required native platform.
 
-Historical macOS packages passed at their recorded sources below. The current
-four-product pipeline and latest Ladybird candidate are **not** a new native/package
-CI pass. Candidate `9803f2d5d888e2afd23d69d1da920f78f4279918` has local standalone
-CLI coverage (165 gates); renderer/SDK, relocated Code-OSS and fresh platform/package
-acceptance remain separate and pending. No new release is published by this source change.
+Historical macOS packages passed at their recorded sources below. The
+`d9e818f874bb57ed3ee501bbe937cfe310c2305c` Ladybird candidate passed
+172 standalone Mite tests on macOS ARM64. The locally linked Firefly
+SDK at that pin passed the native File System Access session probe
+and the browser probe, which includes native pickers, save,
+permissions, partition isolation and 90 imported OPFS worker tests.
+The matching Linux and Windows development jobs passed for
+`8ee287da`. The current macOS preview launcher checks and hosted
+renderer and release jobs remain pending.
 
 ## Current four-product pipeline
 

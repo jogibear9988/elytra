@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from unittest.mock import patch
 
+from package_macos import stage_bundle
 from build_code_oss import (
     ADAPTERS,
     ENTRY,
@@ -70,6 +71,49 @@ def fixture(root, *, physical=False):
     }
     (root / "BUILD.json").write_text(json.dumps(metadata))
     return metadata
+
+
+def check_macos_package_seal(root):
+    source = root / "app"
+    source.mkdir(parents=True)
+    metadata = fixture(source)
+    assert verify_sample(source) == metadata
+
+    # Simulate another valid stage replacing the sample after initial verification.
+    (source / "src/main.js").write_text("// A different, resealed sample.\n")
+    (source / INVENTORY).write_text(json.dumps(inventory(source)))
+    replacement = metadata | {"inventorySha256": digest(source / INVENTORY)}
+    (source / "BUILD.json").write_text(json.dumps(replacement))
+    assert verify_sample(source) == replacement
+
+    sdk = root / "sdk"
+    helper = sdk / "FireflyRuntimeHelper.app/Contents/MacOS/WebContent"
+    helper.parent.mkdir(parents=True)
+    helper.touch()
+    (sdk / "bin/Ladybird.app/Contents/Resources").mkdir(parents=True)
+    with (
+        patch("native_package.runtime_options.verify_electron_compat"),
+        patch("package_macos.helper_inventory", return_value={"WebContent": helper.name}),
+        patch("package_macos.stage_runtime_icu_data"),
+    ):
+        try:
+            stage_bundle(
+                sdk,
+                source,
+                root / "Code-OSS.app",
+                "Code-OSS",
+                "org.elytra.CodeOSS",
+                "0.1.0",
+                root / "licenses",
+                "production",
+                True,
+                electron_compat=True,
+                code_oss_metadata=metadata,
+            )
+        except ValueError as error:
+            assert "differs from the verified source metadata" in str(error), error
+        else:
+            raise AssertionError("Package accepted a resealed replacement Code-OSS sample")
 
 
 def check_default_entry(root):
@@ -134,6 +178,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="code-oss-sample-control-") as directory:
         root = Path(directory).resolve()
         check_default_entry(root / "entry")
+        check_macos_package_seal(root / "macos-package-seal")
         pruning = root / "prebuilds"
         pruning.mkdir()
         check_prebuild_pruning(pruning)

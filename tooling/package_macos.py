@@ -71,10 +71,10 @@ def stage_bundle(
     dependencies_mode,
     strip_symbols,
     electron_compat=False,
-    code_oss=False,
+    code_oss_metadata=None,
 ):
+    code_oss = code_oss_metadata is not None
     if code_oss:
-        verify_code_oss_sample(application)
         if not electron_compat:
             raise ValueError("Code-OSS requires the verified limited Electron module alias")
     else:
@@ -116,8 +116,8 @@ def stage_bundle(
     # pnpm and the compiler's out -> src alias use relative internal links.
     # Dereferencing them would change the sealed graph and can duplicate cycles.
     shutil.copytree(application, resources / "app", ignore=omit_dependencies, symlinks=code_oss)
-    if code_oss:
-        verify_code_oss_sample(resources / "app")
+    if code_oss and verify_code_oss_sample(resources / "app") != code_oss_metadata:
+        raise ValueError("Staged Code-OSS sample differs from the verified source metadata")
     if dependency_lock.is_file() and not bundled:
         metadata = json.loads((application / "BUILD.json").read_text())
         if (
@@ -302,7 +302,7 @@ def main():
             args.dependencies,
             args.symbols == "stripped",
             args.electron_compat or app == code_oss,
-            code_oss=app == code_oss,
+            code_oss_metadata=code_oss_metadata if app == code_oss else None,
         )
         icu_data[name] = stage_runtime_icu_data(renderer, bundle / "Contents/Resources/icu", stage)
     shutil.rmtree(hello)
