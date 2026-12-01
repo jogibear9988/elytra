@@ -1,4 +1,5 @@
 /** Non-reusing connection admission. Actual sockets, rather than public bookkeeping, return credit. */
+import { proxyConfiguration, shouldProxy } from './proxy.mjs';
 
 /** Node-compatible origin keys; HTTPS may borrow this without an HTTPS constructor brand. */
 export function getAgentName(options = {}, secure = false) {
@@ -54,6 +55,8 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
   const states = new WeakMap();
   const socketOwners = new WeakMap();
   const connectionRequests = new WeakMap();
+  const forwardedRequests = new WeakMap();
+  const proxySockets = new WeakMap();
 
   function error(code, message, Type = Error) {
     return Object.assign(new Type(message), { code });
@@ -321,10 +324,9 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
       if (options.keepAlive !== undefined && typeof options.keepAlive !== 'boolean') {
         throw error('ERR_INVALID_ARG_TYPE', 'keepAlive must be boolean', TypeError);
       }
-      if (options.proxyEnv !== undefined) {
-        unsupported('Agent proxyEnv is not implemented');
-      }
-      this.options = { ...options, path: null };
+      const { proxyEnv, ...connectionOptions } = options;
+      const proxy = proxyConfiguration(proxyEnv, protocol, host);
+      this.options = { ...connectionOptions, path: null };
       this.options.noDelay ??= true;
       this.defaultPort = options.defaultPort ?? (protocol === 'https:' ? 443 : 80);
       this.protocol = options.protocol ?? protocol;
@@ -342,6 +344,7 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
         throw error('ERR_INVALID_ARG_VALUE', 'Invalid Agent scheduling');
       }
       states.set(this, {
+        proxy,
         entries: new Set(),
         byRequest: new WeakMap(),
         queue: [],
@@ -356,8 +359,19 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
     }
 
     createConnection(options, callback) {
-      stateFor(this);
-      return defaultConnect(options, callback);
+      const { proxy } = stateFor(this);
+      const request = connectionRequests.get(options);
+      const hostname = options.host ?? options.hostname ?? 'localhost';
+      const route = request
+        ? forwardedRequests.get(request)
+        : shouldProxy(proxy, hostname, options.port ?? this.defaultPort, net.isIP)
+          ? proxy
+          : undefined;
+      const socket = defaultConnect(options, callback, route);
+      if (route) {
+        proxySockets.set(socket, route);
+      }
+      return socket;
     }
 
     createSocket(req, options, callback) {
@@ -493,6 +507,16 @@ export default function createHttpAgent(host, protocol, defaultConnect) {
     Agent,
     globalAgent: new Agent(),
 
-    requestForConnection: (options) => connectionRequests.get(options)
+    requestForConnection: (options) => connectionRequests.get(options),
+
+    isForwardProxySocket: (socket, proxy) => proxySockets.get(socket) === proxy,
+
+    forwardProxy(agent, request, config) {
+      const proxy = states.get(agent)?.proxy;
+      if (shouldProxy(proxy, config.hostname, config.port, net.isIP)) {
+        forwardedRequests.set(request, proxy);
+        return proxy;
+      }
+    }
   };
 }

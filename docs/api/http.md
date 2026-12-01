@@ -101,8 +101,7 @@ subsequently admit new requests. Cancelling pending requests is a deliberate
 stronger cleanup policy than Node's socket-only Agent destruction.
 
 This implementation does not reuse sockets: requests send `Connection: close`.
-`keepAlive: true` and `reuseSocket` fail explicitly. Plain HTTP Agents reject `proxyEnv`;
-[HTTPS Agents accept it](https.md#proxy-configuration).
+`keepAlive: true` and `reuseSocket` fail explicitly.
 `keepSocketAlive` returns false. Unlike modern Node, Mite's `globalAgent` also
 defaults to no reuse. Manual proxy tunnels use the CONNECT handoff below.
 Start [TLS to the destination](tls.md#tls-through-a-connect-tunnel) over the
@@ -122,6 +121,34 @@ and [Windows](https://github.com/jogibear9988/elytra/actions/runs/43956881539/jo
 CLI runs at f52fcb5; the overall Windows run still has separate reference/API
 failures. The staged agent-base cases remain locally verified only. See
 [ADR 0197](../architecture/0197-native-http-agent-admission.md).
+
+## Proxy configuration
+
+Pass `proxyEnv` to an HTTP Agent to select a forwarding proxy for HTTP
+requests. The Agent snapshots the settings when constructed.
+
+```js
+import { Agent, get } from 'node:http';
+
+const agent = new Agent({ proxyEnv: process.env });
+get('http://example.test/', { agent }, (response) => response.resume());
+```
+
+`http_proxy` takes precedence over `HTTP_PROXY`, and `no_proxy` takes
+precedence over `NO_PROXY`. The [HTTPS proxy reference](https.md#proxy-configuration)
+describes the bypass patterns. Either proxy scheme is accepted. An HTTPS proxy
+must pass TLS verification before the request is sent.
+
+The proxy receives an absolute HTTP request target built from the destination
+host, port and path. An explicitly supplied absolute path must match the
+configured origin and contain no userinfo or fragment. Basic proxy credentials
+from the URL are added only to the proxied request. A bypassed request goes
+directly to the destination with its original path and headers. A forwarding
+proxy can read origin headers because the destination protocol is HTTP.
+
+Use the CONNECT handoff with `agent: false` for a manual tunnel, or an
+[HTTPS Agent](https.md#proxy-configuration) for an HTTPS destination.
+Global proxy opt-in and Fetch proxy routing remain open.
 
 ## Client protocol upgrades
 

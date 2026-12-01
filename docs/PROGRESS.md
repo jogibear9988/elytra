@@ -20779,3 +20779,24 @@ CONNECT handoff also passed hosted Linux run `46647159701`.
 
 Plain HTTP and Fetch proxy routing, global proxy opt-in, and native
 Linux/Windows coverage of the new Agent path remain open.
+
+## Forward HTTP requests through configured Agents
+
+`http.Agent({ proxyEnv })` selects an HTTP or HTTPS forwarding proxy
+from the shared environment parser. The HTTP client serializes an
+absolute request target while preserving the original origin-form
+bytes and streams the body over the Agent-owned socket. The selected
+HTTPS proxy must finish TLS verification before application writes.
+
+Proxy URL credentials are confined to requests sent over the Agent's
+verified proxy route. Native guards reject an absolute target for a
+different origin and a custom connector that returns a direct socket
+for a proxied request. A bypass opens the origin connection with its
+usual framing and headers.
+
+The Node 24.15 comparison forwarded streamed requests through owned
+HTTP and HTTPS proxies, verified port-specific bypass, and rejected
+an untrusted HTTPS proxy before receiving an HTTP request. The
+macOS ARM64 Release suite at Ladybird `8a5257c5c` passed all 172 tests
+in 52.37 seconds, and Firefly rebuilt. Global proxy enablement,
+Fetch proxy routing, and hosted platform coverage remain open.

@@ -1,50 +1,6 @@
 /* Generated from mite/modules/network/https.mjs; edit the ESM source. */
 (function () {
 'use strict';
-// mite/modules/network/http/agent.mjs
-function getAgentName(options = {}, secure = false) {
-  let key = `${options.host || "localhost"}:${options.port || ""}:${options.localAddress || ""}`;
-  if (options.family === 4 || options.family === 6) {
-    key += `:${options.family}`;
-  }
-  if (options.socketPath) {
-    key += `:${options.socketPath}`;
-  }
-  if (!secure) {
-    return key;
-  }
-  for (const field of [
-    "ca",
-    "cert",
-    "clientCertEngine",
-    "ciphers",
-    "key",
-    "pfx",
-    "rejectUnauthorized",
-    "servername",
-    "minVersion",
-    "maxVersion",
-    "secureProtocol",
-    "crl",
-    "honorCipherOrder",
-    "ecdhCurve",
-    "dhparam",
-    "secureOptions",
-    "sessionIdContext",
-    "sigalgs",
-    "privateKeyIdentifier",
-    "privateKeyEngine"
-  ]) {
-    const value = options[field];
-    const present = ["rejectUnauthorized", "honorCipherOrder", "secureOptions"].includes(field) ? value !== void 0 : !!value;
-    key += ":";
-    if (present && !(field === "servername" && value === options.host)) {
-      key += field === "sigalgs" ? JSON.stringify(value) : String(value);
-    }
-  }
-  return key;
-}
-
 // mite/modules/network/http/proxy.mjs
 function proxyError(code, message, Type = Error) {
   return Object.assign(new Type(message), { code });
@@ -118,6 +74,50 @@ function shouldProxy(proxy, hostname, port, isIP) {
     }
     return false;
   });
+}
+
+// mite/modules/network/http/agent.mjs
+function getAgentName(options = {}, secure = false) {
+  let key = `${options.host || "localhost"}:${options.port || ""}:${options.localAddress || ""}`;
+  if (options.family === 4 || options.family === 6) {
+    key += `:${options.family}`;
+  }
+  if (options.socketPath) {
+    key += `:${options.socketPath}`;
+  }
+  if (!secure) {
+    return key;
+  }
+  for (const field of [
+    "ca",
+    "cert",
+    "clientCertEngine",
+    "ciphers",
+    "key",
+    "pfx",
+    "rejectUnauthorized",
+    "servername",
+    "minVersion",
+    "maxVersion",
+    "secureProtocol",
+    "crl",
+    "honorCipherOrder",
+    "ecdhCurve",
+    "dhparam",
+    "secureOptions",
+    "sessionIdContext",
+    "sigalgs",
+    "privateKeyIdentifier",
+    "privateKeyEngine"
+  ]) {
+    const value = options[field];
+    const present = ["rejectUnauthorized", "honorCipherOrder", "secureOptions"].includes(field) ? value !== void 0 : !!value;
+    key += ":";
+    if (present && !(field === "servername" && value === options.host)) {
+      key += field === "sigalgs" ? JSON.stringify(value) : String(value);
+    }
+  }
+  return key;
 }
 
 // mite/modules/network/https.mjs

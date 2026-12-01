@@ -3,6 +3,8 @@
  * parser/backpressure/cancellation state, and release sockets on completion.
  * HTTPS selects its validated transport through the private embedding hook only.
  */
+import { forwardTarget } from './proxy.mjs';
+
 export default function createHttpClient(host, protocol, messages, agents) {
   const Buffer = host.Buffer;
   const URL = host.URL;
@@ -419,9 +421,14 @@ export default function createHttpClient(host, protocol, messages, agents) {
       // Validate transport security before parser/Agent admission can acquire resources.
       const transportOptions = transport.agentOptions?.(config, this);
       const parser = responseParser(config.maximum, this.method);
+      const proxy =
+        transport === plainTransport ? agents.forwardProxy(config.agent, this, config) : undefined;
+      const secureProxy = proxy?.protocol === 'https:';
       const c = {
         socket: null,
         transport,
+        proxy,
+        secureProxy,
         config,
         method: this.method,
         socketDone: false,
@@ -547,14 +554,26 @@ export default function createHttpClient(host, protocol, messages, agents) {
 
         return;
       }
-      if (c.transport.isSocket && !c.transport.isSocket(socket)) {
+      const verifySocket = c.secureProxy ? host.tlsHooks.isSocket : c.transport.isSocket;
+      const wrongProxy = c.proxy && !agents.isForwardProxySocket(socket, c.proxy);
+      if (wrongProxy || (verifySocket && !verifySocket(socket))) {
         if (!assignedSockets.has(socket)) {
           socket.destroy();
         }
 
         tick(() =>
           this.destroy(
-            error(Error, 'ERR_MITE_UNSUPPORTED_API', 'HTTPS requires a native TLS socket')
+            wrongProxy
+              ? error(
+                  Error,
+                  'ERR_MITE_UNSUPPORTED_API',
+                  'HTTP proxy requires its configured connection'
+                )
+              : error(
+                  Error,
+                  'ERR_MITE_UNSUPPORTED_API',
+                  'HTTPS transport requires a native TLS socket'
+                )
           )
         );
 
@@ -654,7 +673,7 @@ export default function createHttpClient(host, protocol, messages, agents) {
       socket.setEncoding = c.noEncoding;
 
       listen(
-        c.transport.readyEvent,
+        c.secureProxy ? 'secureConnect' : c.transport.readyEvent,
         () => {
           if (!this.destroyed) {
             c.ready = true;
@@ -678,7 +697,10 @@ export default function createHttpClient(host, protocol, messages, agents) {
 
       const direct = directToken === clientToken;
       if (!direct) {
-        c.ready = c.transport.protocol === 'https:' ? !socket.secureConnecting : !socket.connecting;
+        c.ready =
+          c.secureProxy || c.transport.protocol === 'https:'
+            ? !socket.secureConnecting
+            : !socket.connecting;
       }
 
       tick(() => {
@@ -768,7 +790,21 @@ export default function createHttpClient(host, protocol, messages, agents) {
         c.method = this.method;
         c.parser = responseParser(c.config.maximum, c.method);
       }
-      s.block = `${this.method} ${this.path} HTTP/1.1\r\n${headerLines(headers)}\r\n`;
+      let target = this.path;
+      if (c.proxy) {
+        if (this.method === 'CONNECT') {
+          unsupported('HTTP proxyEnv for a manual CONNECT');
+        }
+        target = forwardTarget(c.config.hostname, c.config.port, target, URL, host.net.isIP);
+        headers.set('proxy-connection', { name: 'Proxy-Connection', value: 'close' });
+        if (c.proxy.authorization) {
+          headers.set('proxy-authorization', {
+            name: 'Proxy-Authorization',
+            value: c.proxy.authorization
+          });
+        }
+      }
+      s.block = `${this.method} ${target} HTTP/1.1\r\n${headerLines(headers)}\r\n`;
       s.prepared = true;
     }
 

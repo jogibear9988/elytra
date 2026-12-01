@@ -483,6 +483,9 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         host->define_direct_property(
             "native"_utf16, create_http_host(m_realm), JS::default_attributes);
         host->define_direct_property("net"_utf16, TRY(builtin("net")), JS::default_attributes);
+        TRY(builtin("tls"));
+        host->define_direct_property(
+            "tlsHooks"_utf16, m_tls_client_hooks.ptr(), JS::default_attributes);
         host->define_direct_property(
             "stream"_utf16, TRY(builtin("stream")), JS::default_attributes);
         auto buffer = TRY(builtin("buffer"));

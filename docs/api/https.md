@@ -78,8 +78,8 @@ hostnames. Domain suffixes match at label boundaries.
 The Agent fails an unsuccessful or timed-out CONNECT with
 `ERR_PROXY_TUNNEL`. A rejection exposes the proxy's `statusCode`. A CONNECT
 timeout exposes `proxyTunnelTimeout`. This configuration is local to the
-explicit HTTPS Agent. Global proxy enablement and proxy routing for
-`node:http` and `fetch()` remain open.
+explicit HTTPS Agent. Use an [HTTP Agent](http.md#proxy-configuration) for HTTP
+destinations. Global proxy enablement and `fetch()` proxy routing remain open.
 
 ## TLS options and activation
 

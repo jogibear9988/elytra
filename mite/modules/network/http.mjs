@@ -12,7 +12,7 @@ import createHttpAgent from './http/agent.mjs';
 export default function createHttpModule(host) {
   const protocol = createHttpProtocol(host.native);
   const messages = createHttpMessages(host, protocol);
-  const agents = createHttpAgent(host, 'http:', (options) => {
+  const agents = createHttpAgent(host, 'http:', (options, callback, proxy) => {
     for (const key of ['socketPath', 'localAddress', 'localPort', 'proxyEnv']) {
       if (options[key] !== undefined) {
         protocol.unsupported(`HTTP connection option ${key}`);
@@ -20,6 +20,20 @@ export default function createHttpModule(host) {
     }
     if (options.path != null) {
       protocol.unsupported('HTTP Unix-domain connections');
+    }
+    if (proxy) {
+      const connection = { host: proxy.hostname, port: proxy.port };
+      if (proxy.protocol === 'https:') {
+        return host.tlsHooks.connect(
+          {
+            ...connection,
+            servername: host.net.isIP(proxy.hostname) ? '' : proxy.hostname,
+            ALPNProtocols: ['http/1.1']
+          },
+          callback
+        );
+      }
+      return host.net.createConnection(connection, callback);
     }
     // HTTP's request path is not a Unix-domain socket path. Forward only
     // connection fields to the genuine TCP connector.

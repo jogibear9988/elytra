@@ -85,3 +85,41 @@ export function shouldProxy(proxy, hostname, port, isIP) {
     return false;
   });
 }
+
+export function forwardTarget(hostname, port, path, URL, isIP) {
+  const family = isIP(hostname);
+  if (!family && !/^[a-z0-9._-]+$/i.test(hostname)) {
+    throw proxyError('ERR_INVALID_ARG_VALUE', 'Invalid HTTP proxy destination', TypeError);
+  }
+  const authority =
+    (family === 6 ? '[' + hostname + ']' : hostname) + (port === 80 ? '' : ':' + port);
+  const origin = 'http://' + authority;
+  if (path === '*') {
+    return origin;
+  }
+  if (path.startsWith('/') && !/[#\\]/.test(path)) {
+    // Prefix the literal origin-form target, including double slashes and escaped octets.
+    return origin + path;
+  }
+  if (/^http:\/\//i.test(path)) {
+    let target;
+    try {
+      target = new URL(path);
+    } catch {
+      throw proxyError('ERR_INVALID_ARG_VALUE', 'Invalid absolute proxy request target', TypeError);
+    }
+    if (
+      !target.username &&
+      !target.password &&
+      !target.hash &&
+      target.origin === new URL(origin).origin
+    ) {
+      return target.href;
+    }
+  }
+  throw proxyError(
+    'ERR_INVALID_ARG_VALUE',
+    'Proxy request target must use the configured HTTP origin',
+    TypeError
+  );
+}

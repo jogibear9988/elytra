@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Exercise HTTP clients against an independent raw TCP peer, with Node as reference."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 import json
 from pathlib import Path
@@ -217,6 +215,18 @@ def main():
     args = parser.parse_args()
     if not args.node:
         parser.error("Node is required")
+    fixtures = Path(__file__).resolve().parents[2] / "mite/tests"
+    subprocess.run(
+        [
+            args.node,
+            str(fixtures / "http-proxy/peer.mjs"),
+            args.node,
+            args.mite,
+            str(fixtures / "tls/fixtures"),
+        ],
+        check=True,
+        timeout=90,
+    )
     with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Peer) as server:
         server.daemon_threads = True
         thread = threading.Thread(target=server.serve_forever, daemon=True)
