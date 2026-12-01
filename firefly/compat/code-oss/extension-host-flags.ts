@@ -1,4 +1,4 @@
-/** Local application defaults only; no V8 inspector, DNS-order or network-inspection implementation. */
+/** Pass supported extension-host flags through the local LibJS startup policy. */
 import { isLocalDesktop, localDesktopStatus } from './elytraLocalDesktop.js';
 type Options = {
   args: Record<string, unknown>;
@@ -164,15 +164,14 @@ export function libJSExtensionHostPolicy(
         scope: 'code-oss-local-implicit-extension-host-options-only',
         inspectorAvailable: false,
         networkInspectionAvailable: false,
-        dnsOrderingApplied: false,
-        supportedNativeFlags: Object.freeze(['--expose-gc']),
+        dnsResultOrder: 'ipv4first',
+        supportedNativeFlags: Object.freeze(['--dns-result-order=ipv4first', '--expose-gc']),
         omitted: Object.freeze([
           'implicit-inspector-configuration',
-          '--dns-result-order=ipv4first',
           '--experimental-network-inspection'
         ]),
         reason:
-          'Implicit development/runtime defaults are omitted; test GC is passed to native LibJS, with no inspector, network inspection or requested IPv4-first ordering'
+          'IPv4-first ordering and test GC are passed to Mite. Inspector and network inspection are unavailable.'
       });
       Object.defineProperty(globals, '_vscodeLibJSExtensionHostFlagsStatus', {
         value: published,
@@ -181,6 +180,9 @@ export function libJSExtensionHostPolicy(
         enumerable: false
       });
     }
-    return options.tests !== undefined ? ['--expose-gc'] : [];
+    return [
+      '--dns-result-order=ipv4first',
+      ...(options.tests !== undefined ? ['--expose-gc'] : [])
+    ];
   };
 }

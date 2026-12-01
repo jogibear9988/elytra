@@ -23,6 +23,30 @@ def main():
         parser.error("Node is required")
     root = Path(__file__).resolve().parents[2] / "mite/tests/dns"
     failures = 0
+    for order, flags in (
+        ("verbatim", []),
+        ("ipv4first", ["--dns-result-order=ipv4first"]),
+        ("ipv6first", ["--dns-result-order", "ipv6first"]),
+        ("verbatim", ["--dns-result-order=ipv4first", "--dns-result-order=verbatim"]),
+    ):
+        for exe in (args.node, args.mite):
+            result = subprocess.run(
+                [exe, *flags, str(root / "startup-order.mjs"), order, *flags],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert result.returncode == 0 and not result.stderr, result
+            assert result.stdout == f"PASS DNS startup order {order}\n", result
+    for exe in (args.node, args.mite):
+        result = subprocess.run(
+            [exe, "--dns-result-order=invalid", "-e", "console.log('unexpected entry')"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode and not result.stdout and "ERR_INVALID_ARG_VALUE" in result.stderr, result
+
     for name in ["lookup.mjs", "net.mjs", "custom.mjs", "cancel.mjs", "refused.mjs", "errors.mjs"]:
         try:
             results = [

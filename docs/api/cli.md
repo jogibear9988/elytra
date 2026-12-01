@@ -4,6 +4,15 @@ Status: implemented source CLI, tested on macOS ARM64 and in the scoped
 [Linux baseline](../development/linux-build.md). Windows native bring-up remains
 incomplete. This describes Mite's flags, not Node's CLI.
 
+## DNS result order
+
+Use `--dns-result-order=ipv4first`, `ipv6first` or `verbatim` before the
+entrypoint. The separate argument form also works. The last occurrence
+sets the initial `node:dns` and `node:dns/promises` lookup order for the
+process. An explicit lookup order or later `dns.setDefaultResultOrder()`
+overrides the startup setting. Arguments after the entrypoint remain in
+`process.argv`.
+
 ## Invocation
 
 ```sh

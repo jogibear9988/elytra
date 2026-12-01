@@ -73,8 +73,16 @@ export default function createUtilityProcesses(
     }
     const inputFlags = options.execArgv;
     const execArgv = inputFlags === undefined ? [] : strings(inputFlags, 'execArgv');
-    if (execArgv.length > 1 || execArgv.some((flag) => flag !== '--expose-gc')) {
-      unsupported('utilityProcess engine command-line flags');
+    let exposeGC = false;
+    let dnsOrder = false;
+    for (const flag of execArgv) {
+      if (flag === '--expose-gc' && !exposeGC) {
+        exposeGC = true;
+      } else if (!dnsOrder && /^--dns-result-order=(verbatim|ipv4first|ipv6first)$/.test(flag)) {
+        dnsOrder = true;
+      } else {
+        unsupported('utilityProcess engine command-line flags');
+      }
     }
     for (const key of ['allowLoadingUnsignedLibraries', 'respondToAuthRequestsFromMainProcess']) {
       if (options[key] !== undefined && options[key] !== false) {

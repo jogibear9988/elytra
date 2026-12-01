@@ -669,8 +669,8 @@ JS::ThrowCompletionOr<void> ModuleLoader::register_host_filesystem(std::string c
     return register_host_module(name, *exports, std::move(names));
 }
 
-JS::ThrowCompletionOr<void> ModuleLoader::install_globals(
-    bool allow_process_signals, bool fork_child, bool use_env_proxy)
+JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_signals,
+    bool fork_child, bool use_env_proxy, std::string_view dns_result_order)
 {
     m_fork_child = fork_child;
     // Portable EventTarget plus authored cancellation state; no LibWeb/Node host.
@@ -936,6 +936,14 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(
         JS::Attribute::Writable | JS::Attribute::Configurable);
     if (m_fork_child)
         TRY(builtin("child_process"));
+
+    if (!dns_result_order.empty()) {
+        auto dns = TRY(builtin("dns"));
+        auto configure = TRY(dns->get("setDefaultResultOrder"_utf16));
+        auto order = JS::PrimitiveString::create(m_vm,
+            Utf16String::from_utf8(StringView(dns_result_order.data(), dns_result_order.size())));
+        TRY(JS::call(m_vm, configure, JS::js_undefined(), order));
+    }
 
     if (use_env_proxy) {
         auto http = TRY(builtin("http"));

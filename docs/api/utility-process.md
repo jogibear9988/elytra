@@ -50,7 +50,7 @@ and full Electron lifecycle parity remain unverified.
 | cwd | Optional child working directory. |
 | stdio | inherit by default; pipe and ignore also supported. A three-element array may independently select stdout/stderr, with stdin fixed to ignore. |
 | serviceName | Bounded UTF-8 label retained by the native child owner; defaults to Node Utility Process. Abnormal exits emit app child-process-gone with the actual PID and this name. App process metrics remain unsupported. |
-| execArgv | Omitted or [] selects no engine flags; exactly ['--expose-gc'] opts into the real Mite gc function. Other flags and duplicates fail before fork. |
+| execArgv | Accepts one `--expose-gc` and one `--dns-result-order=<order>` flag. Omit or pass an empty list for the default child settings. |
 | allowLoadingUnsignedLibraries | Omitted/false accepted; enabling explicitly refused. |
 | respondToAuthRequestsFromMainProcess | Omitted/false accepted; enabling explicitly refused. |
 
@@ -89,6 +89,11 @@ actual `--expose-gc` argument; the utility bootstrap preserves Mite's value inst
 of overwriting it with an empty array. process.argv still contains only the
 executable, entry module and application arguments; the private utility-mode switch
 and engine flag do not become script arguments.
+
+The launcher also accepts a single `--dns-result-order` assignment. It sets
+the child's callback and Promise DNS lookup order before the entry module
+runs. For example, `execArgv: ['--dns-result-order=ipv4first', '--expose-gc']`
+enables both options.
 
 Only one exact `--expose-gc` entry is accepted. `--inspect`, V8 tuning flags,
 `--expose-gc=1`, duplicate flags and other engine options remain explicitly refused

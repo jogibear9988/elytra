@@ -251,6 +251,8 @@ app
         { execArgv: ['--inspect'] },
         { execArgv: ['--expose-gc=1'] },
         { execArgv: ['--expose-gc', '--expose-gc'] },
+        { execArgv: ['--dns-result-order=bad'] },
+        { execArgv: ['--dns-result-order=ipv4first', '--dns-result-order=ipv6first'] },
         { allowLoadingUnsignedLibraries: true },
         { respondToAuthRequestsFromMainProcess: true }
       ]) {
@@ -291,7 +293,7 @@ app
     const gcChild = own(
       utilityProcess.fork(entry, gcArgs, {
         stdio: 'ignore',
-        execArgv: ['--expose-gc']
+        execArgv: ['--dns-result-order=ipv4first', '--expose-gc']
       })
     );
     const gcExit = new Promise((resolve) => gcChild.once('exit', resolve));
@@ -303,8 +305,10 @@ app
       })
     );
     check(gcBoot.gcType === 'function' && gcBoot.collected, 'genuine utility native gc invoked');
+    check(gcBoot.dnsOrder === 'ipv4first', 'DNS ordering configured inside the utility process');
     check(
-      JSON.stringify(gcBoot.execArgv) === JSON.stringify(['--expose-gc']),
+      JSON.stringify(gcBoot.execArgv) ===
+        JSON.stringify(['--dns-result-order=ipv4first', '--expose-gc']),
       'real utility execArgv opt-in'
     );
     check(

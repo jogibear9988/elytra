@@ -4,6 +4,7 @@
  */
 #include "Host.h"
 #include "../platform/GCIncludes.h"
+#include "core/DnsResultOrder.h"
 #include "core/EventLoop.h"
 #include "platform/UV.h"
 #include "ports/Fragments.h"
@@ -863,21 +864,29 @@ GC::Ref<JS::Object> create_host(
                         return vm.throw_completion<JS::TypeError>("Invalid utility execArgv"_utf16);
                     auto& array = flags.as_object();
                     auto length = TRY(TRY(array.get("length"_utf16)).to_u32(vm));
-                    auto flag = length == 1 ? TRY(array.get(0)) : JS::js_undefined();
-                    if (length > 1
-                        || (length == 1
-                            && (!flag.is_string()
-                                || flag.as_string().utf16_string_view() != "--expose-gc"_utf16))) {
-                        GC::Root error { JS::Error::create(
-                            realm, "Unsupported utility engine command-line flag"_utf16) };
-                        error->define_direct_property("code"_utf16,
-                            JS::PrimitiveString::create(vm, "ERR_FIREFLY_UNSUPPORTED_API"_utf16),
-                            JS::default_attributes);
-                        return JS::throw_completion(error);
-                    }
+                    bool expose_gc = false;
+                    bool dns_order = false;
+                    for (u32 index = 0; index < length; ++index) {
+                        auto value = TRY(array.get(index));
+                        auto flag = value.is_string() ? TRY(string(vm, value)) : std::string {};
+                        if (flag == "--expose-gc" && !expose_gc) {
+                            expose_gc = true;
+                        } else if (!dns_order && flag.starts_with("--dns-result-order=")
+                            && Mite::valid_dns_result_order(std::string_view(flag).substr(
+                                Mite::dns_result_order_option.size() + 1))) {
+                            dns_order = true;
+                        } else {
+                            GC::Root error { JS::Error::create(
+                                realm, "Unsupported utility engine command-line flag"_utf16) };
+                            error->define_direct_property("code"_utf16,
+                                JS::PrimitiveString::create(
+                                    vm, "ERR_FIREFLY_UNSUPPORTED_API"_utf16),
+                                JS::default_attributes);
+                            return JS::throw_completion(error);
+                        }
 
-                    if (length)
-                        exec_argv.emplace_back("--expose-gc");
+                        exec_argv.push_back(std::move(flag));
+                    }
                 }
 
                 auto env = TRY(strings(vm, TRY(spec->get("env"_utf16))));

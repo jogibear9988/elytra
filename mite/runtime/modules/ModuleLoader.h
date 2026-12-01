@@ -34,8 +34,9 @@ public:
 
     ~ModuleLoader();
 
-    JS::ThrowCompletionOr<void> install_globals(
-        bool allow_process_signals = false, bool fork_child = false, bool use_env_proxy = false);
+    JS::ThrowCompletionOr<void> install_globals(bool allow_process_signals = false,
+        bool fork_child = false, bool use_env_proxy = false,
+        std::string_view dns_result_order = {});
 
     JS::ThrowCompletionOr<GC::Ref<JS::Object>> builtin_exports(std::string const& name)
     {

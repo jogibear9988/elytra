@@ -1,4 +1,6 @@
 /** A real utility entrypoint: identity, stdio and parentPort snapshots are not simulated. */
+import { getDefaultResultOrder } from 'node:dns';
+
 const parent = process.parentPort;
 const mode = process.argv[2];
 const watchdog = setTimeout(() => process.exit(23), 8000);
@@ -17,6 +19,7 @@ parent.postMessage({
   argv: process.argv,
   execPath: process.execPath,
   execArgv: process.execArgv,
+  dnsOrder: getDefaultResultOrder(),
   gcType: typeof globalThis.gc,
   collected,
   cwd: process.cwd(),

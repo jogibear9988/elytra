@@ -50,6 +50,7 @@ struct OwnerSession {
     std::string source;
     std::vector<std::string> argv;
     std::vector<std::string> exec_argv;
+    std::string dns_result_order;
     std::unordered_map<std::string, std::string> environment;
     bool eval {};
     bool print_completion {};

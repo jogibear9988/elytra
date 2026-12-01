@@ -4,6 +4,7 @@
  */
 
 #include "core/Runtime.h"
+#include "core/DnsResultOrder.h"
 #include "core/EventLoop.h"
 #include "core/console/Formatting.h"
 #include "core/errors/StackTrace.h"
@@ -177,6 +178,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     bool eval_source_provided = false;
     bool print_completion = false;
     std::vector<std::string> exec_options;
+    std::string dns_result_order;
     std::string filename;
     std::filesystem::path native_filename;
     std::string source;
@@ -194,6 +196,32 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         if (option == "--use-env-proxy" || option == "--no-use-env-proxy") {
             use_env_proxy = option == "--use-env-proxy";
             exec_options.emplace_back(argv[argument++]);
+            continue;
+        }
+
+        if (option == dns_result_order_option || option.starts_with("--dns-result-order=")) {
+            exec_options.emplace_back(argv[argument++]);
+            std::string_view value;
+            if (option == dns_result_order_option) {
+                if (argument == argc || std::string_view(argv[argument]).starts_with("-")) {
+                    fputs("mite: --dns-result-order requires an order\n", stderr);
+                    return 9;
+                }
+
+                value = argv[argument];
+                exec_options.emplace_back(argv[argument++]);
+            } else {
+                value = option.substr(dns_result_order_option.size() + 1);
+            }
+
+            if (!valid_dns_result_order(value)) {
+                fputs("mite: ERR_INVALID_ARG_VALUE: --dns-result-order requires verbatim, "
+                      "ipv4first, or ipv6first\n",
+                    stderr);
+                return 1;
+            }
+
+            dns_result_order = value;
             continue;
         }
 
@@ -320,6 +348,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.print_completion = print_completion;
     session.expose_gc = expose_gc;
     session.exec_argv = std::move(exec_options);
+    session.dns_result_order = std::move(dns_result_order);
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
     session.argv.emplace_back(argv[0]);
@@ -463,8 +492,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     ScopeGuard stop_guard(stop_host);
-    auto globals
-        = modules.install_globals(hooks.allow_process_signals, fork_child, session.use_env_proxy);
+    auto globals = modules.install_globals(
+        hooks.allow_process_signals, fork_child, session.use_env_proxy, session.dns_result_order);
     if (globals.is_error()) {
         report(globals.error_value());
         vm->pop_execution_context();

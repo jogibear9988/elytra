@@ -717,20 +717,22 @@ readiness; use the actual application's handshake as the acceptance criterion.
 
 ## Implicit extension-host engine defaults
 
-The pinned localProcessExtensionHost adapter validates the explicit local LibJS
-profile before creating a host or probing a debugger port. Extension development,
-explicit inspect/break settings, extension tests and V8 profiling remain errors.
-Ordinary Node/Electron retains the original flag construction and does not read
-the adapter's policy inputs. Local mode omits only the exact generated default
-array: IPv4-first DNS ordering, experimental network inspection, and either the
-implicit localhost inspector/nolazy pair or inspect-port=0 fallback. It does not
-claim those DNS or inspector settings were applied. Unexpected flags fail.
+The pinned localProcessExtensionHost adapter checks the local LibJS
+profile before creating an extension host. Validated local extension
+development and test paths are supported. Explicit inspector and V8
+profiling requests still fail. Ordinary Node/Electron runs the original
+flag construction.
 
-The sandbox uses its genuine firefly/libjs process identity and the owned local
-profile record, without inventing a Mite version or main-only engine status.
-An immutable renderer-global _vscodeLibJSExtensionHostFlagsStatus reports
-inspectorAvailable:false, networkInspectionAvailable:false and
-dnsOrderingApplied:false. Separately, the main utility adapter replaces the
+The adapter retains `--dns-result-order=ipv4first` and passes it to
+Firefly's utility launcher. Mite applies it before the child entrypoint.
+Test launches also retain `--expose-gc`. Local mode omits the audited
+experimental network inspection and the implicit inspector options.
+Unexpected flags fail.
+
+The immutable renderer status `_vscodeLibJSExtensionHostFlagsStatus`
+records the requested DNS order and the unavailable inspector and
+network inspection. The child DNS test verifies the actual result order.
+Separately, the main utility adapter replaces the
 pinned allowLoadingUnsignedLibraries:true opt-in with false after its verified
 local check; process._vscodeLibJSUtilityUnsignedLibrariesStatus discloses that
 unsigned-library relaxation is unavailable. This neither loads NAPI addons nor

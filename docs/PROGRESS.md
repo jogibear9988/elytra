@@ -20818,3 +20818,22 @@ The macOS ARM64 Release suite at Ladybird `8a5257c5c` passed all
 172 cases in 50.31 seconds. Firefly rebuilt and its main, utility and
 captured native networking tests passed, including a replacement public
 Agent control. Native Linux/Windows acceptance remains open.
+
+## Keep the Code-OSS extension host's DNS flag
+
+Mite applies `--dns-result-order` to the actual DNS module before the
+entrypoint. Both CLI argument forms are supported, and the last
+occurrence wins. The callback and Promise DNS interfaces share the
+configured order. Firefly utility processes admit one validated DNS
+flag alongside the existing native GC flag. The Code-OSS policy passes
+through the pinned IPv4-first argument and continues to omit the
+unsupported implicit inspector and network-inspection options.
+
+The Node 24.15 differential checked all three orders, exact execArgv,
+an invalid value, and live lookup against an explicit order. The
+macOS ARM64 Release suite on Ladybird `8a5257c5c` passed all 172 tests
+in 50.35 seconds. The no-window Firefly utility suite verified the DNS
+order and GC together in a genuine child. The pinned source reversal
+and all 40 Code-OSS policy cases passed against Node and Mite.
+The refreshed packaged Workbench launch and hosted platform gates
+remain open.

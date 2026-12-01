@@ -138,9 +138,9 @@ else {
  if(JSON.stringify(flags)!==original)fail();
  if(late){if(failure?.code!=='ERR_CODE_OSS_LIBJS_ENGINE_OPTION')fail();}
  else {
-  if(failure||JSON.stringify(result)!==JSON.stringify(tests?['--expose-gc']:[]))fail();
+  if(failure||JSON.stringify(result)!==JSON.stringify(['--dns-result-order=ipv4first',...(tests?['--expose-gc']:[])]))fail();
   const d=Object.getOwnPropertyDescriptor(globalThis,'_vscodeLibJSExtensionHostFlagsStatus'),s=d.value;
-  if(d.writable||d.configurable||!Object.isFrozen(s)||!Object.isFrozen(s.omitted)||!Object.isFrozen(s.supportedNativeFlags)||s.inspectorAvailable!==false||s.networkInspectionAvailable!==false||s.dnsOrderingApplied!==false||JSON.stringify(s.supportedNativeFlags)!=='["--expose-gc"]')fail();
+  if(d.writable||d.configurable||!Object.isFrozen(s)||!Object.isFrozen(s.omitted)||!Object.isFrozen(s.supportedNativeFlags)||s.inspectorAvailable!==false||s.networkInspectionAvailable!==false||s.dnsResultOrder!=='ipv4first'||JSON.stringify(s.supportedNativeFlags)!=='["--dns-result-order=ipv4first","--expose-gc"]'||s.omitted.includes('--dns-result-order=ipv4first'))fail();
   if(JSON.stringify(s).includes('/owned/'))fail();
  }
 }
