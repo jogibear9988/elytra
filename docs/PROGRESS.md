@@ -20368,6 +20368,21 @@ vcpkg's existing extraction and verification. The live download,
 cache reuse, digest mismatch and redirect refusal passed locally.
 The new hosted run must still verify the complete Release pipeline.
 
+## Bootstrap the pinned Linux x64 vcpkg tool through the asset API
+
+Native Linux run `46632523105` failed before configuration. The
+upstream bootstrap's direct download of `vcpkg-glibc` returned HTTP 618.
+On glibc x64, bootstrap now obtains the matching executable through
+the official GitHub release-asset API. It checks the release tag and
+SHA-512 against the checked-out vcpkg metadata, verifies the downloaded
+bytes before installation, and runs the pinned tool's version command.
+
+Local tests passed cache reuse, digest mismatch, bounded redirects,
+atomic replacement and bootstrap tag selection. Both the official
+Linux x64 ELF and PCRE2 assets were fetched and verified against
+their pinned hashes. Executing the Linux tool and completing native
+Mite acceptance require the hosted rerun.
+
 ## Preserve pinned Code-OSS checkout bytes on Windows
 
 Windows run `46625939661` passed the native fixture job and built

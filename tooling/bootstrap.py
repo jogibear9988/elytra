@@ -4,16 +4,53 @@
 import argparse
 from pathlib import Path
 import os
+import platform
 import subprocess
 from check_upstream import check
-from prefetch_native_assets import prefetch
+from prefetch_native_assets import ReleaseAsset, install_release_asset, prefetch
 
 ROOT = Path(__file__).resolve().parents[1]
 VCPKG_REVISION = "944dee83774536dd280cf459f41989584b9ef86a"
+VCPKG_TOOL_TAG = "2026-10-29"
+VCPKG_LINUX_X64 = ReleaseAsset(
+    "vcpkg-glibc",
+    "https://api.github.com/repos/microsoft/vcpkg-tool/releases/assets/690264152",
+    8639624,
+    "f51de3c3191c451c57eb4234322cc10515365c6dbe3e4968793e35cc64c6f101fe02bf52f3d2061e208c2a81dc629cf8b2beffb86b6eb3cae967c813787d611f",
+)
 
 
 def run(*args, cwd=ROOT):
     subprocess.run(list(map(str, args)), cwd=cwd, check=True)
+
+
+def bootstrap_vcpkg(vcpkg):
+    if os.name == "nt":
+        run("cmd", "/c", vcpkg / "bootstrap-vcpkg.bat", "-disableMetrics")
+        return
+
+    if (
+        platform.system() == "Linux"
+        and platform.machine() == "x86_64"
+        and platform.libc_ver()[0] == "glibc"
+    ):
+        metadata = dict(
+            line.split("=", 1)
+            for line in (vcpkg / "scripts/vcpkg-tool-metadata.txt").read_text().splitlines()
+            if line.startswith("VCPKG_")
+        )
+        if metadata["VCPKG_TOOL_RELEASE_TAG"] == VCPKG_TOOL_TAG:
+            if metadata["VCPKG_GLIBC_SHA"] != VCPKG_LINUX_X64.sha512:
+                raise ValueError("Pinned vcpkg Linux tool SHA-512 does not match its release")
+            executable = vcpkg / "vcpkg"
+            install_release_asset(
+                VCPKG_LINUX_X64, executable, executable=True, replace_existing=True
+            )
+            run(executable, "version", "--disable-metrics", cwd=vcpkg)
+            (vcpkg / "vcpkg.disable-metrics").touch()
+            return
+
+    run(vcpkg / "bootstrap-vcpkg.sh", "-disableMetrics")
 
 
 def main():
@@ -37,10 +74,7 @@ def main():
         run("git", "fetch", "--unshallow", "origin", cwd=vcpkg)
     run("git", "fetch", "origin", VCPKG_REVISION, cwd=vcpkg)
     run("git", "checkout", "--detach", VCPKG_REVISION, cwd=vcpkg)
-    if os.name == "nt":
-        run("cmd", "/c", vcpkg / "bootstrap-vcpkg.bat", "-disableMetrics")
-    else:
-        run(vcpkg / "bootstrap-vcpkg.sh", "-disableMetrics")
+    bootstrap_vcpkg(vcpkg)
     if args.prefetch_renderer_assets:
         prefetch(ROOT, vcpkg)
     print("Dependencies pinned. Configure using the README build commands.")

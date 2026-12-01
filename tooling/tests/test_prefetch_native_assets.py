@@ -4,57 +4,113 @@
 import _support  # noqa: F401 - install the shared tooling import path
 
 import hashlib
+import os
 import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 from urllib.request import Request
 
+import bootstrap
 import prefetch_native_assets as asset
 
 
 class PrefetchControls(unittest.TestCase):
     def test_digest_checks_size_and_bytes(self):
         data = b"fixture"
-        with patch.multiple(asset, SIZE=len(data), SHA512=hashlib.sha512(data).hexdigest()):
-            asset.verify(data)
-            for invalid in (b"tamper!", data + b"x", b""):
-                with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
-                    asset.verify(invalid)
+        pinned = asset.ReleaseAsset(
+            "test", asset.PCRE2.api, len(data), hashlib.sha512(data).hexdigest()
+        )
+        pinned.verify(data)
+        for invalid in (b"tamper!", data + b"x", b""):
+            with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
+                pinned.verify(invalid)
 
     def test_reuses_verified_asset_and_rejects_replaced_cache(self):
         data = b"fixture"
+        pinned = asset.ReleaseAsset(
+            "test", asset.PCRE2.api, len(data), hashlib.sha512(data).hexdigest()
+        )
         with tempfile.TemporaryDirectory() as output:
             root = Path(output)
-            with (
-                patch.dict(asset.os.environ, {"VCPKG_DOWNLOADS": output}),
-                patch.object(asset, "uses_pinned_release", return_value=True),
-                patch.object(asset, "fetch", return_value=data) as fetch,
-                patch.multiple(asset, SIZE=len(data), SHA512=hashlib.sha512(data).hexdigest()),
-            ):
-                cache = root / asset.FILENAME
-                asset.prefetch(root, root)
+            cache = root / pinned.filename
+            with patch.object(asset, "fetch", return_value=data) as fetch:
+                asset.install_release_asset(pinned, cache, executable=True)
                 self.assertEqual(cache.read_bytes(), data)
-                asset.prefetch(root, root)
-                fetch.assert_called_once_with()
+                if os.name != "nt":
+                    self.assertTrue(os.access(cache, os.X_OK))
+                asset.install_release_asset(pinned, cache, executable=True)
+                fetch.assert_called_once_with(pinned)
                 cache.write_bytes(b"tamper!")
                 with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
-                    asset.prefetch(root, root)
+                    asset.install_release_asset(pinned, cache, executable=True)
                 self.assertEqual(cache.read_bytes(), b"tamper!")
                 self.assertEqual(list(root.iterdir()), [cache])
 
+                fetch.return_value = b"wrong bytes"
+                with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
+                    asset.install_release_asset(pinned, cache, replace_existing=True)
+                self.assertEqual(cache.read_bytes(), b"tamper!")
+                fetch.return_value = data
+                asset.install_release_asset(pinned, cache, replace_existing=True)
+                self.assertEqual(cache.read_bytes(), data)
+
+    @unittest.skipIf(os.name == "nt", "Linux bootstrap uses POSIX executable permissions")
+    def test_linux_bootstrap_checks_metadata_before_launch(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            metadata = root / "scripts/vcpkg-tool-metadata.txt"
+            metadata.parent.mkdir()
+            original = (
+                f"VCPKG_TOOL_RELEASE_TAG={bootstrap.VCPKG_TOOL_TAG}\n"
+                f"VCPKG_GLIBC_SHA={bootstrap.VCPKG_LINUX_X64.sha512}\n"
+            )
+            metadata.write_text(original)
+            with (
+                patch.multiple(
+                    bootstrap.platform,
+                    system=lambda: "Linux",
+                    machine=lambda: "x86_64",
+                    libc_ver=lambda: ("glibc", ""),
+                ),
+                patch.object(bootstrap, "install_release_asset") as install,
+                patch.object(bootstrap, "run") as run,
+            ):
+                bootstrap.bootstrap_vcpkg(root)
+                install.assert_called_once_with(
+                    bootstrap.VCPKG_LINUX_X64,
+                    root / "vcpkg",
+                    executable=True,
+                    replace_existing=True,
+                )
+                run.assert_called_once_with(
+                    root / "vcpkg", "version", "--disable-metrics", cwd=root
+                )
+                self.assertTrue((root / "vcpkg.disable-metrics").is_file())
+                install.reset_mock()
+                run.reset_mock()
+                metadata.write_text(original.replace(bootstrap.VCPKG_LINUX_X64.sha512, "0" * 128))
+                with self.assertRaisesRegex(ValueError, "Linux tool SHA-512"):
+                    bootstrap.bootstrap_vcpkg(root)
+                install.assert_not_called()
+                run.assert_not_called()
+                metadata.write_text(original.replace(bootstrap.VCPKG_TOOL_TAG, "different-tag"))
+                bootstrap.bootstrap_vcpkg(root)
+                install.assert_not_called()
+                run.assert_called_once_with(root / "bootstrap-vcpkg.sh", "-disableMetrics")
+
     def test_only_first_https_release_cdn_redirect_is_admitted(self):
-        handler = asset.ReleaseRedirect()
+        handler = asset.ReleaseRedirect(asset.PCRE2.api)
         cdn = "https://release-assets.githubusercontent.com/pcre2"
-        request = handler.redirect_request(Request(asset.API), None, 302, "Found", {}, cdn)
+        request = handler.redirect_request(Request(asset.PCRE2.api), None, 302, "Found", {}, cdn)
         self.assertEqual(request.full_url, cdn)
         for start, destination in (
-            (asset.API, cdn.replace("https:", "http:")),
-            (asset.API, "https://other.invalid/file"),
-            (asset.API, "https://release-assets.githubusercontent.com@other.invalid/file"),
+            (asset.PCRE2.api, cdn.replace("https:", "http:")),
+            (asset.PCRE2.api, "https://other.invalid/file"),
+            (asset.PCRE2.api, "https://release-assets.githubusercontent.com@other.invalid/file"),
             (cdn, cdn + "/second-hop"),
         ):
-            with self.assertRaisesRegex(ValueError, "Unexpected PCRE2 release asset redirect"):
+            with self.assertRaisesRegex(ValueError, "Unexpected GitHub release asset redirect"):
                 handler.redirect_request(Request(start), None, 302, "Found", {}, destination)
 
 
