@@ -1,4 +1,4 @@
-"""Verify and install pinned assets from the official GitHub release API."""
+"""Verify and install pinned assets from official GitHub releases."""
 
 from dataclasses import dataclass
 import hashlib
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -22,6 +23,7 @@ class ReleaseAsset:
     size: int
     checksum: str
     algorithm: str = "sha512"
+    direct: str = ""
 
     @property
     def digest_name(self):
@@ -47,16 +49,21 @@ PCRE2 = ReleaseAsset(
     "https://api.github.com/repos/PCRE2Project/pcre2/releases/assets/595404214",
     2880625,
     "6cfd9f824837078bea959ea89c1494950987892ec9b8546691b1aa94fde37c60429c4711c55f9a629c8a6a86bb6ebae738b3a0ebf6e42c70ab008ec6c394aca0",
+    direct=f"https://github.com/PCRE2Project/pcre2/releases/download/pcre2-{VERSION}/pcre2-{VERSION}.tar.gz",
 )
 
 
 class ReleaseRedirect(HTTPRedirectHandler):
-    def __init__(self, api):
-        self.api = api
+    def __init__(self, endpoint):
+        self.endpoint = endpoint
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
-        if req.full_url != self.api or target.scheme != "https" or target.netloc != RELEASE_HOST:
+        if (
+            req.full_url != self.endpoint
+            or target.scheme != "https"
+            or target.netloc != RELEASE_HOST
+        ):
             raise ValueError("Unexpected GitHub release asset redirect")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -90,20 +97,39 @@ def uses_pinned_release(root, vcpkg):
 
 
 def open_release(asset):
-    request = Request(
-        asset.api,
-        headers={
-            "Accept": "application/octet-stream",
-            "User-Agent": "Elytra-native-assets",
-        },
+    failures = []
+    endpoints = [("asset API", asset.api)]
+    if asset.direct:
+        endpoints.append(("release download", asset.direct))
+
+    for name, endpoint in endpoints:
+        request = Request(
+            endpoint,
+            headers={
+                "Accept": "application/octet-stream",
+                "User-Agent": "Elytra-native-assets",
+            },
+        )
+        try:
+            response = build_opener(ReleaseRedirect(endpoint)).open(request, timeout=30)
+        except HTTPError as error:
+            failures.append(f"{name} HTTP {error.code}")
+            error.close()
+        except OSError:
+            failures.append(f"{name} connection failed")
+        except ValueError:
+            failures.append(f"{name} redirect rejected")
+        else:
+            if "json" in response.headers.get_content_type():
+                response.close()
+                failures.append(f"{name} returned metadata")
+                continue
+            return response
+
+    # Redirect URLs can contain time-limited signatures. Report only fixed labels and status codes.
+    raise RuntimeError(
+        f"Unable to download the official {asset.filename} release asset ({'; '.join(failures)})"
     )
-    try:
-        return build_opener(ReleaseRedirect(asset.api)).open(request, timeout=30)
-    except (OSError, ValueError):
-        # A redirect URL may contain a time-limited signature. Keep it out of CI logs.
-        raise RuntimeError(
-            f"Unable to download the official {asset.filename} release asset"
-        ) from None
 
 
 def install_release_asset(asset, target, *, executable=False, replace_existing=False):

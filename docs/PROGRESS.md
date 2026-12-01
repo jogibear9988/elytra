@@ -20657,3 +20657,17 @@ producing tree `b000759bc61b6cb981638218193aa72e2193e82a`. Standalone
 macOS ARM64 Release Mite configuration passes. Native build, picker IPC,
 writable streams, origin-private storage, CSSOM View, and hosted platform
 results are tracked for this pin.
+
+## Fall back to the official PCRE2 release download
+
+The macOS Release check on the new pin, run `46641370580`, failed
+during PCRE2 bootstrap after the pinned vcpkg executable started.
+The prefetcher now tries the official release download URL when
+the release-asset API cannot serve the archive. Failure output reports
+the download route and HTTP status while omitting signed redirect URLs.
+Both downloads still use the pinned vcpkg port's SHA-512 and byte count.
+
+Eight downloader controls passed, including HTTP fallback and
+redaction. Both real endpoints independently supplied identical
+2,880,625-byte archives matching the pinned SHA-512. The hosted
+Release workflow must verify the retry.

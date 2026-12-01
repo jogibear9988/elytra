@@ -3,6 +3,7 @@
 
 import _support  # noqa: F401 - install the shared tooling import path
 
+from email.message import Message
 import hashlib
 from io import BytesIO
 import os
@@ -10,6 +11,7 @@ import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.request import Request
 
 import bootstrap
@@ -154,6 +156,39 @@ class PrefetchControls(unittest.TestCase):
                     bootstrap.bootstrap_vcpkg(root)
                 install.assert_not_called()
                 run.assert_called_once()
+
+    def test_pcre2_falls_back_to_the_official_release_url(self):
+        class Response(BytesIO):
+            headers = Message()
+
+        source = Response(b"archive")
+        source.headers["Content-Type"] = "application/octet-stream"
+        requests = []
+
+        def open_endpoint(request, *, timeout):
+            requests.append((request.full_url, timeout))
+            if request.full_url == asset.PCRE2.api:
+                raise HTTPError(request.full_url, 403, "Unavailable", {}, BytesIO())
+            return source
+
+        with patch.object(asset, "build_opener") as build:
+            build.return_value.open.side_effect = open_endpoint
+            self.assertIs(asset.open_release(asset.PCRE2), source)
+            self.assertEqual(
+                requests,
+                [(asset.PCRE2.api, 30), (asset.PCRE2.direct, 30)],
+            )
+
+    def test_failure_does_not_expose_signed_cdn_url(self):
+        signed = "https://release-assets.githubusercontent.com/releases/file?signature=secret"
+        error = HTTPError(signed, 618, "Unavailable", {}, BytesIO())
+        with patch.object(asset, "build_opener") as build:
+            build.return_value.open.side_effect = error
+            with self.assertRaises(RuntimeError) as failure:
+                asset.open_release(asset.PCRE2)
+        self.assertIn("asset API HTTP 618", str(failure.exception))
+        self.assertIn("release download HTTP 618", str(failure.exception))
+        self.assertNotIn("signature=", str(failure.exception))
 
     def test_only_first_https_release_cdn_redirect_is_admitted(self):
         handler = asset.ReleaseRedirect(asset.PCRE2.api)

@@ -653,9 +653,10 @@ reviewing page/helper initialization and input/compositor zoom transport.
 The vcpkg baseline selects PCRE2 10.49 port revision 3. Its official
 release archive includes the matching SLJIT sources. The direct release URL
 returned HTTP 618 on the hosted macOS runner. Renderer CI now runs
-`tooling/bootstrap.py --prefetch-renderer-assets`, which downloads the
-same archive through GitHub's public release-asset API and checks the
-selected vcpkg port's filename and SHA-512 before writing its download
-cache. vcpkg retains its usual checksum verification. A change to the
+`tooling/bootstrap.py --prefetch-renderer-assets`. It tries GitHub's
+release-asset API first and falls back to the official release download
+URL. Both routes use the selected vcpkg port's filename and SHA-512
+before publishing the verified archive in the cache. vcpkg retains its
+usual checksum verification. A change to the
 selected PCRE2 port returns to vcpkg's normal download until a new
 asset pin is reviewed.
