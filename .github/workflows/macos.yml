@@ -94,7 +94,7 @@ jobs:
             macos-arm64-release-${{ hashFiles('vendor/ladybird.json', 'vcpkg.json') }}-
             macos-arm64-release-
       - name: Bootstrap pinned native dependencies
-        run: python tooling/bootstrap.py
+        run: python tooling/bootstrap.py --prefetch-renderer-assets
       - name: Compile Release, test, package production dependencies and strip native symbols
         env:
           RELEASE_TAG: ${{ inputs.tag }}

@@ -20354,6 +20354,20 @@ before checking its pinned lockfile bytes. The local CRLF-default checkout
 control, Code-OSS source-seal and npm payload tests, CLI validation, and
 workflow formatting passed. The real Windows sample job is pending.
 
+## Use the official PCRE2 release asset to unblock renderer CI
+
+Hosted macOS run `46615176758` on `a47f1313` built native Mite
+and completed its tests. The Firefly configuration then failed
+when the direct PCRE2 release download returned HTTP 618. The
+subsequent CMake compiler messages occurred after that failure.
+
+Renderer and release CI now preseed the official PCRE2 10.49 archive
+through the public GitHub release-asset API. The prefetch checks the
+selected vcpkg port filename, expected size and SHA-512 and keeps
+vcpkg's existing extraction and verification. The live download,
+cache reuse, digest mismatch and redirect refusal passed locally.
+The new hosted run must still verify the complete Release pipeline.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

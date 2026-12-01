@@ -15,6 +15,7 @@ on:
       - 'tooling/firefly_dependencies.py'
       - 'tooling/upstream_dependencies.py'
       - 'tooling/bootstrap.py'
+      - 'tooling/prefetch_native_assets.py'
       - 'tooling/check_upstream.py'
       - 'tooling/tests/test_x11_clipboard.py'
       - 'tooling/tests/test_x11_geometry.py'
@@ -71,7 +72,7 @@ jobs:
             linux-services-clang22-
             linux-renderer-clang22-
       - name: Bootstrap pinned native dependencies
-        run: python tooling/bootstrap.py
+        run: python tooling/bootstrap.py --prefetch-renderer-assets
       - name: Configure and compile standalone native services
         run: |
           set -o pipefail

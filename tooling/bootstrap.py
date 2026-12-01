@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Prepare the pinned native dependency manager; no global packages are installed."""
 
+import argparse
 from pathlib import Path
 import os
 import subprocess
 from check_upstream import check
+from prefetch_native_assets import prefetch
 
 ROOT = Path(__file__).resolve().parents[1]
 VCPKG_REVISION = "944dee83774536dd280cf459f41989584b9ef86a"
@@ -15,6 +17,13 @@ def run(*args, cwd=ROOT):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--prefetch-renderer-assets",
+        action="store_true",
+        help="Preseed verified renderer dependency archives for CI",
+    )
+    args = parser.parse_args()
     run("git", "submodule", "update", "--init", "--recursive")
     check(ROOT)
     vcpkg = ROOT / "build/vcpkg"
@@ -32,6 +41,8 @@ def main():
         run("cmd", "/c", vcpkg / "bootstrap-vcpkg.bat", "-disableMetrics")
     else:
         run(vcpkg / "bootstrap-vcpkg.sh", "-disableMetrics")
+    if args.prefetch_renderer_assets:
+        prefetch(ROOT, vcpkg)
     print("Dependencies pinned. Configure using the README build commands.")
 
 
