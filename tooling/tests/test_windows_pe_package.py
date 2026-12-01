@@ -330,7 +330,9 @@ int main(void) {
         moved = root / "Relocated Grüße 中文"
         stage.parent.rename(moved)
         if args.designer is not None:
-            check_compiled_samples(root, image, [bridge, leaf], args.designer, args.code_oss)
+            samples = root / "samples"
+            samples.mkdir()
+            check_compiled_samples(samples, image, [bridge, leaf], args.designer, args.code_oss)
         inputs.rename(root / "SDK unavailable")
         for name, record in metadata["objects"].items():
             assert pe.digest(moved / "bin" / name) == record["sha256"]

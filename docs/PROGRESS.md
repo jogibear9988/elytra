@@ -20440,6 +20440,19 @@ compiler-test statements. The maintained-source formatter and the
 real physical-output fixture both pass locally with the corrected
 spacing. The hosted style gate must rerun.
 
+## Separate the real Windows samples from the component fixtures
+
+Hosted run `46629180168` compiled and sealed the pinned Designer and
+physical Code-OSS payloads. The Designer then passed relocation and
+launcher execution with the native Windows PE fixture. The Code-OSS
+test stopped because its Unicode destination duplicated a directory
+already occupied by the synthetic Code-OSS fixture.
+
+The compiled samples now use their own staging and relocation root.
+Both keep the Unicode rename, copied-payload verification and actual
+launcher execution. The hosted Code-OSS relocation evidence is
+pending. The PE fixture only certifies the packaging component.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
