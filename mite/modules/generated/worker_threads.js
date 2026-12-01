@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 // mite/modules/workers/clone.mjs
-function createClone(types) {
+function createClone(types, isMarkedUncloneable) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const arrayBufferBytes = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
@@ -11,6 +11,7 @@ function createClone(types) {
   const typedOffset = Object.getOwnPropertyDescriptor(typedPrototype, "byteOffset").get;
   const typedBytes = Object.getOwnPropertyDescriptor(typedPrototype, "byteLength").get;
   const keys = Object.keys;
+  const isArray = Array.isArray;
   const proto = Object.getPrototypeOf;
   const define = Object.defineProperty;
   function fail(message) {
@@ -94,9 +95,14 @@ function createClone(types) {
           nodes[id] = ["b", Array.from(bytes2)];
         }
       } else {
-        const array = Array.isArray(value2);
-        if (!array && proto(value2) !== Object.prototype && proto(value2) !== null) {
-          fail("This worker clone supports plain objects, arrays and byte buffers");
+        const array = isArray(value2);
+        if (!array) {
+          if (isMarkedUncloneable(value2)) {
+            fail("Object is marked as uncloneable");
+          }
+          if (proto(value2) !== Object.prototype && proto(value2) !== null) {
+            fail("This worker clone supports plain objects, arrays and byte buffers");
+          }
         }
         const names = keys(value2);
         properties += names.length;
@@ -216,10 +222,10 @@ function createClone(types) {
 
 // mite/modules/workers/index.mjs
 function createWorkers(host) {
-  const { native, events, types, path, fileURLToPath, URL, process } = host;
+  const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
-  const clone = createClone(types);
+  const clone = createClone(types, clonePolicy.isMarkedUncloneable);
   const workers = /* @__PURE__ */ new WeakMap();
   const ports = /* @__PURE__ */ new WeakMap();
   const secret = {};
@@ -515,6 +521,7 @@ function createWorkers(host) {
   return {
     Worker,
     MessagePort,
+    markAsUncloneable: clonePolicy.markAsUncloneable,
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,

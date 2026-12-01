@@ -54,6 +54,13 @@ preserved within the supported graph; Buffer values arrive as Uint8Arrays.
 Shared memory, transfer/detachment, other typed-array classes, custom prototypes
 and unsupported object kinds reject rather than silently changing their semantics.
 
+`markAsUncloneable(value)` marks an object by identity in its own JavaScript
+realm. Worker messages and `structuredClone()` reject a marked plain object
+with `DataCloneError`, including when the object is nested. Marking adds no
+visible properties. Primitive values are ignored and Proxies throw `TypeError`.
+Marking an array, ArrayBuffer or byte view keeps that value cloneable. Objects
+inside an array still follow their own marks.
+
 Limits are depth 128, 65,536 graph nodes, 131,072 properties, 4,194,304 UTF-16 string
 code units, one MiB of aggregate binary backing storage and eight MiB encoded
 wire per message. Each native direction queues at most 64 messages and 16 MiB.

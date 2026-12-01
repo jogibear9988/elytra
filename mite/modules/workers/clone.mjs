@@ -1,5 +1,5 @@
 /** Bounded independent-heap message snapshots. Never move JavaScript objects between VMs. */
-export default function createClone(types) {
+export default function createClone(types, isMarkedUncloneable) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const arrayBufferBytes = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
@@ -8,6 +8,7 @@ export default function createClone(types) {
   const typedOffset = Object.getOwnPropertyDescriptor(typedPrototype, 'byteOffset').get;
   const typedBytes = Object.getOwnPropertyDescriptor(typedPrototype, 'byteLength').get;
   const keys = Object.keys;
+  const isArray = Array.isArray;
   const proto = Object.getPrototypeOf;
   const define = Object.defineProperty;
 
@@ -95,9 +96,14 @@ export default function createClone(types) {
           nodes[id] = ['b', Array.from(bytes)];
         }
       } else {
-        const array = Array.isArray(value);
-        if (!array && proto(value) !== Object.prototype && proto(value) !== null) {
-          fail('This worker clone supports plain objects, arrays and byte buffers');
+        const array = isArray(value);
+        if (!array) {
+          if (isMarkedUncloneable(value)) {
+            fail('Object is marked as uncloneable');
+          }
+          if (proto(value) !== Object.prototype && proto(value) !== null) {
+            fail('This worker clone supports plain objects, arrays and byte buffers');
+          }
         }
         const names = keys(value);
         properties += names.length;

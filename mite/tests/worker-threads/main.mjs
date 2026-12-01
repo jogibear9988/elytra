@@ -1,7 +1,14 @@
 /** Differential native worker acceptance; no GUI, network, subprocess worker or device use. */
 import assert from 'node:assert/strict';
 import process from 'node:process';
-import { Worker, isMainThread, parentPort, threadId, workerData } from 'node:worker_threads';
+import {
+  Worker,
+  isMainThread,
+  markAsUncloneable,
+  parentPort,
+  threadId,
+  workerData
+} from 'node:worker_threads';
 assert.equal(isMainThread, true);
 assert.equal(parentPort, null);
 assert.equal(threadId, 0);
@@ -83,6 +90,52 @@ try {
   assert.equal(worker.threadId, -1);
   console.log(
     'PASS worker same PID, independent VM/global/environment, real clone snapshots and natural exit'
+  );
+
+  const markingWorker = new Worker(new URL('./child.mjs', import.meta.url));
+  const markingResult = result(markingWorker);
+  const object = Object.freeze({ visible: true });
+  assert.equal(markAsUncloneable(object), undefined);
+  assert.equal(markAsUncloneable(object), undefined);
+  assert.deepEqual(Reflect.ownKeys(object), ['visible']);
+  assert.deepEqual(structuredClone(Object.create(object)), {});
+
+  assert.throws(() => structuredClone({ nested: object }), { name: 'DataCloneError' });
+
+  assert.throws(() => markingWorker.postMessage(object), { name: 'DataCloneError' });
+
+  assert.throws(() => markingWorker.postMessage([object]), { name: 'DataCloneError' });
+
+  assert.throws(
+    () =>
+      markAsUncloneable(
+        new Proxy(
+          {},
+          {
+            defineProperty() {
+              throw new Error('Proxy trap must not run');
+            }
+          }
+        )
+      ),
+    TypeError
+  );
+
+  const buffer = new Uint8Array([9, 8]);
+  const array = [buffer];
+  for (const value of [undefined, 4, 'text', Symbol(), buffer.buffer, buffer, array]) {
+    assert.equal(markAsUncloneable(value), undefined);
+  }
+  assert.deepEqual(structuredClone(array), [new Uint8Array([9, 8])]);
+  markingWorker.postMessage({ op: 'clone-marking', array });
+  assert.deepEqual(await markingResult, {
+    code: 0,
+    messages: [
+      { bytes: [9, 8], workerCloneError: 'DataCloneError', workerSendError: 'DataCloneError' }
+    ]
+  });
+  console.log(
+    'PASS clone marks are private and enforced by both worker directions and structuredClone'
   );
 
   const once = new Worker(new URL('./once.cjs', import.meta.url), { name: 'One shot' });

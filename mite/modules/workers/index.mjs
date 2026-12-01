@@ -2,10 +2,10 @@
 import createClone from './clone.mjs';
 
 export default function createWorkers(host) {
-  const { native, events, types, path, fileURLToPath, URL, process } = host;
+  const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
   const { EventEmitter } = events;
   const tick = process.nextTick.bind(process);
-  const clone = createClone(types);
+  const clone = createClone(types, clonePolicy.isMarkedUncloneable);
   const workers = new WeakMap();
   const ports = new WeakMap();
   const secret = {};
@@ -337,6 +337,7 @@ export default function createWorkers(host) {
   return {
     Worker,
     MessagePort,
+    markAsUncloneable: clonePolicy.markAsUncloneable,
     isMainThread: native.isMainThread,
     isInternalThread: false,
     parentPort,

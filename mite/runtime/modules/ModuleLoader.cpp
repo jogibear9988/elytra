@@ -50,6 +50,7 @@ void ModuleLoader::visit_capture_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_web_stream_state.ptr());
     visitor.visit(m_web_transport.ptr());
     visitor.visit(m_web_crypto.ptr());
+    visitor.visit(m_clone_policy.ptr());
     visitor.visit(m_http_client_hooks.ptr());
     visitor.visit(m_tls_client_hooks.ptr());
     visitor.visit(m_resolve_hook_dispatcher.ptr());

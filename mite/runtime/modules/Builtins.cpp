@@ -155,8 +155,9 @@ static constexpr std::string_view crypto_exports[]
 static constexpr std::string_view child_process_exports[]
     = { "spawn", "execFile", "exec", "fork", "ChildProcess" };
 static constexpr std::string_view tty_exports[] = { "isatty", "ReadStream", "WriteStream" };
-static constexpr std::string_view worker_threads_exports[] = { "Worker", "MessagePort",
-    "isMainThread", "isInternalThread", "parentPort", "workerData", "threadId", "threadName" };
+static constexpr std::string_view worker_threads_exports[]
+    = { "Worker", "MessagePort", "isMainThread", "isInternalThread", "parentPort", "workerData",
+          "threadId", "threadName", "markAsUncloneable" };
 static constexpr std::string_view timers_exports[] = { "setTimeout", "setInterval", "setImmediate",
     "clearTimeout", "clearInterval", "clearImmediate" };
 static constexpr std::string_view timers_promises_exports[] = { "setTimeout", "setImmediate" };
@@ -352,6 +353,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         host->define_direct_property(
             "native"_utf16, create_tty_host(m_realm), JS::default_attributes);
     if (name == "worker_threads") {
+        host->define_direct_property(
+            "clonePolicy"_utf16, m_clone_policy.ptr(), JS::default_attributes);
         host->define_direct_property("native"_utf16,
             create_worker_host(m_vm, m_realm, m_event_loop), JS::default_attributes);
         host->define_direct_property(
@@ -970,7 +973,10 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_sig
         "types"_utf16, create_structured_clone_types_host(m_realm), JS::default_attributes);
     clone_host->define_direct_property("DOMException"_utf16,
         TRY(m_realm.global_object().get("DOMException"_utf16)), JS::default_attributes);
-    auto clone = TRY(JS::call(m_vm, *clone_factory, JS::js_undefined(), clone_host.ptr()));
+    auto clone_policy = TRY(JS::call(m_vm, *clone_factory, JS::js_undefined(), clone_host.ptr()));
+    VERIFY(clone_policy.is_object());
+    m_clone_policy = clone_policy.as_object();
+    auto clone = TRY(m_clone_policy->get("structuredClone"_utf16));
     VERIFY(clone.is_function());
     m_realm.global_object().define_direct_property(
         "structuredClone"_utf16, clone, JS::default_attributes);

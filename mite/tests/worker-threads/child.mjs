@@ -1,5 +1,5 @@
 /** Real worker entry: its heap/global/environment belong only to this native thread. */
-import { parentPort, threadId, isMainThread } from 'node:worker_threads';
+import { parentPort, threadId, isMainThread, markAsUncloneable } from 'node:worker_threads';
 import process from 'node:process';
 if (isMainThread || !parentPort || threadId <= 0) {
   throw new Error('Missing actual worker role');
@@ -19,6 +19,28 @@ parentPort.on('message', (message) => {
   }
   if (message.op === 'throw') {
     throw new Error('owned-worker-failure');
+  }
+  if (message.op === 'clone-marking') {
+    const marked = {};
+    markAsUncloneable(marked);
+    let workerCloneError;
+    let workerSendError;
+    try {
+      structuredClone(marked);
+    } catch (error) {
+      workerCloneError = error.name;
+    }
+    try {
+      parentPort.postMessage({ marked });
+    } catch (error) {
+      workerSendError = error.name;
+    }
+    parentPort.postMessage({
+      bytes: Array.from(message.array[0]),
+      workerCloneError,
+      workerSendError
+    });
+    parentPort.close();
   }
   if (message.op === 'echo') {
     const absent = globalThis.parentSecret === undefined;

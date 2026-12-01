@@ -212,6 +212,7 @@ private:
     GC::Root<JS::Object> m_web_stream_state;
     GC::Root<JS::Object> m_web_transport;
     GC::Root<JS::Object> m_web_crypto;
+    GC::Root<JS::Object> m_clone_policy;
     std::unordered_map<std::string, GC::Root<JS::Object>> m_transport_dependencies;
     bool m_transport_captured {};
     GC::Root<JS::Object> m_http_client_hooks;

@@ -13,6 +13,7 @@ CASES = {
         25,
         [
             "PASS worker same PID, independent VM/global/environment, real clone snapshots and natural exit",
+            "PASS clone marks are private and enforced by both worker directions and structuredClone",
             "PASS CommonJS parentPort one-shot message precedes exit",
             "PASS terminate interrupts a real tight loop and joins before exit",
             "PASS process.exit remains local to worker",

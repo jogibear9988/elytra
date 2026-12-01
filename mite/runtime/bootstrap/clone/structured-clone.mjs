@@ -20,6 +20,9 @@ export default function createStructuredClone(host) {
   const TypeErrorCtor = TypeError;
   const ErrorCtor = Error;
   const Exception = host.DOMException;
+  const uncloneable = new WeakSet();
+  const weakAdd = WeakSet.prototype.add;
+  const weakHas = WeakSet.prototype.has;
   const {
     isProxy,
     isSharedArrayBuffer,
@@ -148,7 +151,21 @@ export default function createStructuredClone(host) {
     }
   }
 
-  return function structuredClone(value, options = undefined) {
+  function markAsUncloneable(value) {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+      return;
+    }
+    if (isProxy(value)) {
+      throw new TypeErrorCtor('Cannot mark a Proxy as uncloneable');
+    }
+    apply(weakAdd, uncloneable, [value]);
+  }
+
+  function isMarkedUncloneable(value) {
+    return apply(weakHas, uncloneable, [value]);
+  }
+
+  function structuredClone(value, options = undefined) {
     if (arguments.length === 0) {
       invalid('ERR_MISSING_ARGS', 'A value is required');
     }
@@ -322,6 +339,9 @@ export default function createStructuredClone(host) {
         fail('Native or host value cannot be cloned');
       }
       if (!isArray) {
+        if (isMarkedUncloneable(source)) {
+          fail('Object is marked as uncloneable');
+        }
         for (let i = 0; i < unsupportedGetters.length; ++i) {
           if (brand(unsupportedGetters[i], source)) {
             fail('Host value cloning is not implemented');
@@ -373,5 +393,7 @@ export default function createStructuredClone(host) {
     }
 
     return visit(value, 0);
-  };
+  }
+
+  return { structuredClone, markAsUncloneable, isMarkedUncloneable };
 }

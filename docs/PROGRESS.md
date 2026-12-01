@@ -21121,3 +21121,22 @@ component. Complete hosted desktop and release acceptance remain open.
 The local site built 369 pages and passed all 28,409 local link, resource and
 fragment checks. Deep strict signature checks also passed on both current local
 Designer and Code-OSS bundles. No desktop launch was needed for this update.
+
+## Implement the worker clone-exclusion marker in Mite
+
+Mite exposes `node:worker_threads.markAsUncloneable()` from the same
+realm-local weak identity state used by its Worker and global structured
+clone encoders. Marked objects fail when encountered directly or nested.
+The mark remains private and does not keep its object alive. Primitives,
+arrays and byte buffers retain Node's observed clone behavior. Proxies
+reject marking without accessing their traps.
+
+Node 24.15 and native macOS ARM64 Mite passed the same Worker and parentPort
+controls. Global structured-clone checks, 172 Release CTests and the
+source-style and runtime-integrity checks passed. The pinned original
+Undici feature probe reports the builtin without its historical fallback.
+The Code-OSS fixture passed for both runtimes. Checkout integrity,
+the built documentation and its 28,411 links and resources also passed.
+The hosted release candidate stays separate. Native Linux/Windows validation
+of this change, removal of the old Undici source rewrite and packaged
+Workbench acceptance remain open.

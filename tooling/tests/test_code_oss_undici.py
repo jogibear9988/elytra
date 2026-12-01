@@ -32,6 +32,7 @@ assert.throws(()=>transformUndici(plan.bytes));
 assert.throws(()=>transformUndiciFeatures(Buffer.concat([fs.readFileSync(path.join(root,'vendor/undici/lib/util/runtime-features.js')),Buffer.from('\n')])));
 assert.throws(()=>transformUndiciFeatures(plan.featureBytes));
 fs.writeFileSync(path.join(work,'features.cjs'),plan.featureBytes);
+fs.copyFileSync(path.join(root,'vendor/undici/lib/util/runtime-features.js'),path.join(work,'original-features.cjs'));
 const webidlOriginal=fs.readFileSync(path.join(root,'vendor/undici/lib/web/webidl/index.js'));
 assert.throws(()=>transformUndiciWebIDL(Buffer.concat([webidlOriginal,Buffer.from('\n')])));
 assert.throws(()=>transformUndiciWebIDL(plan.webidlBytes));
@@ -122,16 +123,18 @@ else{
  assert.equal(Object.isFrozen(d.value),true);assert.equal(d.value.available,false);
  assert.equal(d.value.feature,'node-version-metadata');
 }
-if(process.argv[2]==='feature-conflict')process._vscodeLibJSUndiciFeaturesStatus={};
-const features=require('./features.cjs').runtimeFeatures;
-if(!node&&process.argv[2]==='feature-conflict')assert.throws(()=>features.has('markAsUncloneable'),{code:'ERR_CODE_OSS_UNDICI_FEATURE'});
-else{
- const expected=node?typeof require('node:worker_threads').markAsUncloneable!=='undefined':false;
- assert.equal(features.has('markAsUncloneable'),expected);features.clear();assert.equal(features.has('markAsUncloneable'),expected);
- if(!node){assert.equal(isBuiltin('node:worker_threads'),false);const d=Object.getOwnPropertyDescriptor(process,'_vscodeLibJSUndiciFeaturesStatus');assert.equal(Object.isFrozen(d.value),true);assert.equal(d.writable,false);assert.equal(d.configurable,false);assert.equal(d.value.available,false);assert.equal(d.value.feature,'markAsUncloneable')}
- else assert.equal(process._vscodeLibJSUndiciFeaturesStatus===undefined,process.argv[2]!=='feature-conflict');
- assert.equal(features.has('zstd'),typeof require('node:zlib').createZstdDecompress!=='undefined');
-}
+const featureStatus = process.argv[2] === 'feature-conflict' ? {} : undefined;
+if (featureStatus) process._vscodeLibJSUndiciFeaturesStatus = featureStatus;
+const features = require('./features.cjs').runtimeFeatures;
+const originalFeatures = require('./original-features.cjs').runtimeFeatures;
+assert.equal(isBuiltin('node:worker_threads'), true);
+assert.equal(typeof require('node:worker_threads').markAsUncloneable, 'function');
+assert.equal(features.has('markAsUncloneable'), true);
+assert.equal(originalFeatures.has('markAsUncloneable'), true);
+features.clear();
+assert.equal(features.has('markAsUncloneable'), true);
+assert.equal(process._vscodeLibJSUndiciFeaturesStatus, featureStatus);
+assert.equal(features.has('zstd'), typeof require('node:zlib').createZstdDecompress !== 'undefined');
 if(process.argv[2]==='trait-conflict')process._vscodeLibJSUndiciWebIDLStatus={};
 if(process.argv[2]==='absent-node'&&node)delete globalThis.MessagePort;
 if(!node&&process.argv[2]==='trait-conflict')assert.throws(()=>require('./trait.cjs'),{code:'ERR_CODE_OSS_UNDICI_WEBIDL'});
