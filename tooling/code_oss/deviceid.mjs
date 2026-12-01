@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const sourceSha256 = '0d30d86857783615a35a42e14f3770d4fc956769c9dd0911e054ad390805df72';
 const packageSha256 = '031958ead47834a8069d5da665f729d0965e87e1f91eca7044fd75b617dfafc3';
+const storageSha256 = '518013180a98b70fa922cc3a6a9ef00a9b27f4eed3e39cf37cee93ab44f42e38';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -32,35 +33,6 @@ export function transformDeviceId(bytes) {
   );
 }
 
-export function transformDeviceIdStorage(bytes) {
-  const expected = '518013180a98b70fa922cc3a6a9ef00a9b27f4eed3e39cf37cee93ab44f42e38';
-  if (digest(bytes) !== expected) {
-    throw Error('Deviceid0.1.5 storage drift');
-  }
-  const source = bytes.toString('utf8');
-  const load = 'const fs = __importStar(require("fs-extra"));';
-  const access = 'await fs.promises.access(path);';
-  const directory = 'await fs.ensureDir(getDirectory());';
-  for (const seam of [load, access, directory]) {
-    if (source.split(seam).length !== 2) {
-      throw Error('Unexpected deviceid storage seam');
-    }
-  }
-  return Buffer.from(
-    source
-      .replace(
-        load,
-        `const __elytraMiteStorage = typeof process.versions.mite === 'string' && process.versions.node === undefined && process.versions.electron === undefined;
-const fs = __elytraMiteStorage ? require("node:fs/promises") : __importStar(require("fs-extra"));`
-      )
-      .replace(access, 'await (__elytraMiteStorage ? fs.access(path) : fs.promises.access(path));')
-      .replace(
-        directory,
-        'if (__elytraMiteStorage) { await fs.mkdir(getDirectory(), { recursive: true }); } else { await fs.ensureDir(getDirectory()); }'
-      )
-  );
-}
-
 export function planDeviceId(root) {
   const modules = fs.realpathSync(path.join(root, 'node_modules'));
   const location = fs.realpathSync(path.join(modules, '@vscode/deviceid'));
@@ -80,8 +52,10 @@ export function planDeviceId(root) {
   }
   const source = fs.readFileSync(path.join(location, 'dist/devdeviceid.js'));
   const bytes = transformDeviceId(source);
-  const storage = fs.readFileSync(path.join(location, 'dist/storage.js'));
-  const storageBytes = transformDeviceIdStorage(storage);
+  const storage = path.join(location, 'dist/storage.js');
+  if (digest(fs.readFileSync(storage)) !== storageSha256) {
+    throw Error('Deviceid0.1.5 storage drift');
+  }
   const filename = fileURLToPath(import.meta.url);
   const repository = fileURLToPath(new URL('../../', import.meta.url));
   const record = {
@@ -91,13 +65,9 @@ export function planDeviceId(root) {
     sourceSha256,
     outputSha256: digest(bytes),
     packageSha256,
-    adaptation: 'async-genuine-uuid-import-and-native-fs-promises',
-    additionalFiles: [
-      {
-        path: path.relative(root, path.join(location, 'dist/storage.js')).split(path.sep).join('/'),
-        sourceSha256: digest(storage),
-        outputSha256: digest(storageBytes)
-      }
+    adaptation: 'async-genuine-uuid-import',
+    auditFiles: [
+      { path: path.relative(root, storage).split(path.sep).join('/'), sha256: storageSha256 }
     ],
     condition: 'actual Mite without Node/Electron version markers',
     adapterSource: {
@@ -105,28 +75,29 @@ export function planDeviceId(root) {
       sha256: digest(fs.readFileSync(filename))
     }
   };
-  return { record, bytes, storageBytes };
+  return { record, bytes };
 }
 
 export function applyDeviceId(root, plan) {
-  const changes = [
-    { record: plan.record, bytes: plan.bytes },
-    { record: plan.record.additionalFiles[0], bytes: plan.storageBytes }
-  ];
-  const prepared = changes.map(({ record, bytes }) => {
-    const resolved = fs.realpathSync(path.join(root, record.path));
-    const relative = path.relative(fs.realpathSync(root), resolved);
+  const repository = fs.realpathSync(root);
+
+  function checkedTarget(target, expected) {
+    const resolved = fs.realpathSync(path.join(repository, target));
+    const relative = path.relative(repository, resolved);
     if (
       relative === '..' ||
       relative.startsWith('..' + path.sep) ||
       path.isAbsolute(relative) ||
-      digest(fs.readFileSync(resolved)) !== record.sourceSha256
+      digest(fs.readFileSync(resolved)) !== expected
     ) {
       throw Error('Copied deviceid target escaped or changed before adaptation');
     }
-    return { resolved, bytes };
-  });
-  for (const { resolved, bytes } of prepared) {
-    fs.writeFileSync(resolved, bytes);
+    return resolved;
   }
+
+  const target = checkedTarget(plan.record.path, plan.record.sourceSha256);
+  for (const audit of plan.record.auditFiles) {
+    checkedTarget(audit.path, audit.sha256);
+  }
+  fs.writeFileSync(target, plan.bytes);
 }

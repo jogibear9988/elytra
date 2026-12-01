@@ -21462,3 +21462,23 @@ suites passed, including the checkout integrity rerun after staging the
 regenerated files. Pinned bundle reproduction, source formatting, the
 pristine Ladybird pin and 28,434 documentation links and resources
 passed. Native Linux and Windows verification for this addition is open.
+
+## Restore the original Code-OSS device ID storage
+
+Mite now provides node:constants as a frozen legacy table built from
+the native filesystem and OS providers. CommonJS and ESM share that
+table, and native platform names are available as ESM named exports.
+It includes the filesystem and OS subset supported by those providers.
+
+The pinned deviceid0.1.5 package now uses its original storage.js with
+the actual fs-extra/graceful-fs dependency graph. Its stage manifest
+audits storage.js instead of rewriting it. The adapter only changes
+the synchronous UUID import. An existing stage with the older storage
+rewrite requires a fresh build from original dependencies.
+
+All 172 local standalone suites and the native macOS ARM64 Release
+build passed. Real Node/Mite package tests with isolated HOME directories
+passed UUID persistence across processes, original BOM cleanup and an
+ENOTDIR write failure. Exact storage hash checks, formatting and 28,437
+documentation links and resources passed. Full Code-OSS GUI validation
+for this revision and native Linux/Windows acceptance remain open.

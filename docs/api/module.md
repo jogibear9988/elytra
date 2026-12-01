@@ -232,6 +232,21 @@ The wider list of reserved Node names is not a support inventory. Reassigning a
 facade property cannot change the native resolver's registry or reserved-name
 denial policy.
 
+## Legacy node:constants
+
+The legacy constants module exposes a frozen table of native filesystem flags,
+file type and access masks, libuv copy flags, errno values, signals, scheduling
+priorities and dynamic loader flags. Platform-specific values are present when
+their native provider exposes them. CommonJS constants and node:constants return
+the same object. The ESM default is that object and the available flags also have
+named exports.
+
+Prefer fs.constants and os.constants for new code. The legacy table currently
+omits Node's cryptographic constants and filesystem flags outside Mite's existing
+native inventory. The original fs-extra/graceful-fs storage path used by the
+pinned Code-OSS device identity package passes local macOS checks. See
+[Node's legacy implementation](https://github.com/nodejs/node/blob/v24.15.0/lib/constants.js).
+
 ## registerHooks(options)
 
 Register a synchronous **resolve** hook and return an object with an idempotent

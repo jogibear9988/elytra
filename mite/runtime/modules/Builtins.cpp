@@ -207,7 +207,7 @@ static constexpr BuiltinDefinition definitions[] = {
         querystring_exports },
     { "url", { MITE_URL_SOURCE, sizeof(MITE_URL_SOURCE) - 1 }, url_exports },
     { "fs", { MITE_FS_SOURCE, sizeof(MITE_FS_SOURCE) - 1 }, fs_exports },
-    { "fs/promises", {}, fs_promises_exports },
+    { "fs/promises", {}, fs_promises_exports }, { "constants", {}, {} },
     { "buffer", { MITE_BUFFER_SOURCE, sizeof(MITE_BUFFER_SOURCE) - 1 }, buffer_exports },
     { "assert", { MITE_ASSERT_SOURCE, sizeof(MITE_ASSERT_SOURCE) - 1 }, assert_exports },
     { "assert/strict", {}, assert_exports },
@@ -227,6 +227,32 @@ static BuiltinDefinition const* definition_for(std::string const& name)
     return nullptr;
 }
 
+// The legacy API flattens native constants into a fresh, immutable object.
+// Build from the providers so earlier public fs/os mutations cannot add exports.
+static JS::ThrowCompletionOr<GC::Ref<JS::Object>> legacy_constants(JS::Realm& realm)
+{
+    GC::Root result { JS::Object::create(realm, realm.intrinsics().object_prototype()) };
+    GC::Root filesystem { create_filesystem_constants(realm) };
+    GC::Root os { TRY(create_os_constants(realm)) };
+
+    auto copy = [&](JS::Object const& group) -> JS::ThrowCompletionOr<void> {
+        for (auto const& name : TRY(group.internal_own_property_keys())) {
+            auto key = TRY(JS::PropertyKey::from_value(realm.vm(), name));
+            auto value = group.get_without_side_effects(key);
+            result->define_direct_property(key, value, JS::Attribute::Enumerable);
+        }
+
+        return {};
+    };
+
+    for (auto group : { "dlopen"_utf16, "errno"_utf16, "signals"_utf16, "priority"_utf16 })
+        TRY(copy(TRY(os->get(group)).as_object()));
+
+    TRY(copy(*filesystem));
+    VERIFY(TRY(result->set_integrity_level(JS::Object::IntegrityLevel::Frozen)));
+    return *result;
+}
+
 JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::builtin(std::string const& name)
 {
     if (auto found = m_builtins.find(name); found != m_builtins.end())
@@ -237,6 +263,12 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::builtin(std::string con
     if (!definition)
         return error(
             "ERR_MITE_UNSUPPORTED_BUILTIN", "Builtin module is not implemented: node:" + name);
+    if (name == "constants") {
+        auto result = TRY(legacy_constants(m_realm));
+        m_builtins.emplace(name, GC::Root<JS::Object> { result });
+        return result;
+    }
+
     if (name == "assert/strict") {
         auto root = TRY(builtin("assert"));
         auto strict = TRY(root->get("strict"_utf16));
@@ -1103,7 +1135,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::builtin_module(std::str
         return *found->second;
     // Initialize before defining the fixed ESM export list. Future native modules
     // share this registry and the same object returned by CommonJS require.
-    TRY(builtin(name));
+    auto exports = TRY(builtin(name));
     if (!m_builtin_bridge) {
         auto bridge = JS::NativeFunction::create(m_realm,
             GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
@@ -1131,11 +1163,21 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::builtin_module(std::str
     auto const* definition = definition_for(name);
     VERIFY(definition);
     size_t index = 0;
-    for (auto export_name : definition->exports) {
-        StringView exported { export_name.data(), export_name.size() };
+    auto emit_export = [&](StringView exported) {
         source.appendff(
             "const e{} = value.{}; export {{ e{} as {} }};", index, exported, index, exported);
         ++index;
+    };
+
+    if (name == "constants") {
+        // Platform-specific names exist as named imports only on their host.
+        for (auto const& key : TRY(exports->internal_own_property_keys())) {
+            auto export_name = MUST(key.as_string().utf16_string_view().to_utf8());
+            emit_export(export_name.bytes_as_string_view());
+        }
+    } else {
+        for (auto export_name : definition->exports)
+            emit_export({ export_name.data(), export_name.size() });
     }
 
     GC::Root metadata { m_vm.heap().allocate<ModuleSource>(identity) };

@@ -679,18 +679,18 @@ The actual desktop entry imports @vscode/deviceid0.1.5, whose CommonJS loader
 requires the ESM-only uuid14 package. Use `--mite-deviceid` alongside all existing
 package flags when creating or refreshing the stage. This exact pinned package
 adaptation defers genuine uuid import into its already asynchronous missing-ID
-branch only under Mite. Its storage module uses actual node:fs/promises operations
-and recursive mkdir in that same runtime, avoiding the fs-extra/graceful-fs legacy
-constants dependency. Existing file paths, persisted IDs and error handling remain.
-Node/Electron retain the original synchronous loader and fs-extra branch.
+branch only under Mite. The original storage module now loads fs-extra and
+graceful-fs through Mite's native legacy constants. Node/Electron retain the
+original synchronous UUID loader.
 
-The package version, both changed source files, package manifest and license are
-pinned under vendor/deviceid. Compilation records both input/output hashes; refresh
-checks both staged files and refuses edited sidecars. A focused actual Node/Mite
-fixture generates a real UUID and reads it back from a file in a fresh temporary
-HOME. No replacement ID, entropy source or private user storage is used by that
-fixture. This adaptation does not add general synchronous require(ESM), legacy
-constants or full fs-extra support to Mite.
+The package, original storage and license are pinned under vendor/deviceid.
+Compilation records the changed UUID loader and audits storage.js byte-for-byte.
+For an older stage with the storage rewrite recorded, create a fresh stage from
+the prepared original dependency tree. An additive refresh rejects the changed
+adapter record. Node and Mite tests generate an ID, read it back in a fresh
+process and exercise the original UTF-8 BOM cleanup in isolated HOME directories
+on macOS. General synchronous require(ESM), the Windows registry addon and the
+rest of fs-extra remain outside this acceptance.
 
 ## Agent-host development inspector
 

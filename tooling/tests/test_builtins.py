@@ -19,6 +19,7 @@ def main():
         parser.error("Node is required for differential tests")
     fixtures = Path(__file__).resolve().parents[2] / "mite/tests/builtins"
     cases = [
+        ("constants.mjs", 0, "true true true\ntrue true true true\ntrue true true false\n", None),
         ("process-global.cjs", 0, "true true\n", None),
         (
             "process-info.mjs",

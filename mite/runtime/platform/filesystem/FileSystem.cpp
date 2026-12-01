@@ -532,9 +532,8 @@ namespace {
     }
 }
 
-GC::Ref<JS::Object> create_filesystem_host(JS::VM&, JS::Realm& realm, EventLoop& loop)
+GC::Ref<JS::Object> create_filesystem_constants(JS::Realm& realm)
 {
-    auto host = JS::Object::create(realm, nullptr);
     auto constants = JS::Object::create(realm, nullptr);
 #define CONSTANT(name)                                                                             \
     constants->define_direct_property(#name##_utf16, JS::Value(name), JS::Attribute::Enumerable)
@@ -569,8 +568,18 @@ GC::Ref<JS::Object> create_filesystem_host(JS::VM&, JS::Realm& realm, EventLoop&
 #ifdef S_IFSOCK
     CONSTANT(S_IFSOCK);
 #endif
+#ifdef O_SYMLINK
+    CONSTANT(O_SYMLINK);
+#endif
 #undef CONSTANT
-    host->define_direct_property("constants"_utf16, constants, JS::default_attributes);
+    return constants;
+}
+
+GC::Ref<JS::Object> create_filesystem_host(JS::VM&, JS::Realm& realm, EventLoop& loop)
+{
+    auto host = JS::Object::create(realm, nullptr);
+    host->define_direct_property(
+        "constants"_utf16, create_filesystem_constants(realm), JS::default_attributes);
     host->define_native_function(realm, "own"_utf16,
         GC::create_function(realm.vm().heap(), GC::captures(realm),
             [](auto& realm, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
