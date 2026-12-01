@@ -20,11 +20,26 @@ class ReleaseAsset:
     filename: str
     api: str
     size: int
-    sha512: str
+    checksum: str
+    algorithm: str = "sha512"
 
-    def verify(self, data):
-        if len(data) != self.size or hashlib.sha512(data).hexdigest() != self.sha512:
-            raise ValueError(f"{self.filename} does not match the pinned vcpkg SHA-512")
+    @property
+    def digest_name(self):
+        return {"sha512": "SHA-512", "sha256": "SHA-256"}[self.algorithm]
+
+    def verify(self, source, destination=None):
+        digest = hashlib.new(self.algorithm)
+        remaining = self.size
+        while remaining:
+            chunk = source.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                break
+            digest.update(chunk)
+            if destination is not None:
+                destination.write(chunk)
+            remaining -= len(chunk)
+        if remaining or source.read(1) or digest.hexdigest() != self.checksum:
+            raise ValueError(f"{self.filename} does not match the pinned {self.digest_name}")
 
 
 PCRE2 = ReleaseAsset(
@@ -66,12 +81,15 @@ def uses_pinned_release(root, vcpkg):
         if item.get("version") == VERSION and item.get("port-version") == PORT_VERSION
     ]
     source = git_object(vcpkg, port + ":portfile.cmake").decode()
-    if 'FILENAME "pcre2-${VERSION}.tar.gz"' not in source or "SHA512 " + PCRE2.sha512 not in source:
+    if (
+        'FILENAME "pcre2-${VERSION}.tar.gz"' not in source
+        or "SHA512 " + PCRE2.checksum not in source
+    ):
         raise ValueError("Pinned PCRE2 port archive no longer matches the release asset")
     return True
 
 
-def fetch(asset):
+def open_release(asset):
     request = Request(
         asset.api,
         headers={
@@ -80,14 +98,12 @@ def fetch(asset):
         },
     )
     try:
-        with build_opener(ReleaseRedirect(asset.api)).open(request, timeout=30) as response:
-            data = response.read(asset.size + 1)
+        return build_opener(ReleaseRedirect(asset.api)).open(request, timeout=30)
     except (OSError, ValueError):
         # A redirect URL may contain a time-limited signature. Keep it out of CI logs.
         raise RuntimeError(
             f"Unable to download the official {asset.filename} release asset"
         ) from None
-    return data
 
 
 def install_release_asset(asset, target, *, executable=False, replace_existing=False):
@@ -96,7 +112,7 @@ def install_release_asset(asset, target, *, executable=False, replace_existing=F
     if target.is_file():
         try:
             with target.open("rb") as stream:
-                asset.verify(stream.read(asset.size + 1))
+                asset.verify(stream)
             if executable and not os.access(target, os.X_OK):
                 raise ValueError(f"Verified {asset.filename} must have execute permission")
         except ValueError:
@@ -106,22 +122,20 @@ def install_release_asset(asset, target, *, executable=False, replace_existing=F
             print(f"Verified cached {asset.filename} release asset", flush=True)
             return
 
-    data = fetch(asset)
-    asset.verify(data)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         prefix=".release-asset-", dir=target.parent, delete=False
     ) as file:
         temporary = Path(file.name)
         try:
-            file.write(data)
-            file.close()
+            with file, open_release(asset) as source:
+                asset.verify(source, file)
             if executable:
                 temporary.chmod(0o755)
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-    print(f"Installed official {asset.filename} with the pinned SHA-512", flush=True)
+    print(f"Installed official {asset.filename} with the pinned {asset.digest_name}", flush=True)
 
 
 def prefetch(root, vcpkg):

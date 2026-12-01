@@ -14,8 +14,8 @@ $llvmVersion = '22.1.8'
 $llvmHash = '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c'
 $llvm = Join-Path $env:RUNNER_TEMP "elytra-llvm-$llvmVersion"
 $installer = Join-Path $env:RUNNER_TEMP "LLVM-$llvmVersion-win64.exe"
-$asset = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvmVersion/LLVM-$llvmVersion-win64.exe"
-& curl.exe --fail --location --silent --show-error --retry 3 --output $installer $asset
+$download = Join-Path $PSScriptRoot '../../../tooling/download_windows_llvm.py'
+& python $download $installer
 if ($LASTEXITCODE) { throw 'Pinned LLVM download failed' }
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash -ne $llvmHash) {
     throw 'Pinned LLVM installer digest mismatch'

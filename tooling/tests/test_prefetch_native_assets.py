@@ -4,6 +4,7 @@
 import _support  # noqa: F401 - install the shared tooling import path
 
 import hashlib
+from io import BytesIO
 import os
 import tempfile
 from pathlib import Path
@@ -21,10 +22,28 @@ class PrefetchControls(unittest.TestCase):
         pinned = asset.ReleaseAsset(
             "test", asset.PCRE2.api, len(data), hashlib.sha512(data).hexdigest()
         )
-        pinned.verify(data)
+        pinned.verify(BytesIO(data))
         for invalid in (b"tamper!", data + b"x", b""):
-            with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
-                pinned.verify(invalid)
+            with self.assertRaisesRegex(ValueError, "pinned SHA-512"):
+                pinned.verify(BytesIO(invalid))
+
+    def test_large_asset_streams_and_refuses_bytes_past_the_pin(self):
+        data = bytes(range(256)) * 8193
+        pinned = asset.ReleaseAsset(
+            "tool", asset.PCRE2.api, len(data), hashlib.sha256(data).hexdigest(), "sha256"
+        )
+
+        class BoundedBytes(BytesIO):
+            def read(self, size=-1):
+                if not 0 < size <= 1024 * 1024:
+                    raise AssertionError("Release asset must be read in bounded chunks")
+                return super().read(size)
+
+        destination = BytesIO()
+        pinned.verify(BoundedBytes(data), destination)
+        self.assertEqual(destination.getvalue(), data)
+        with self.assertRaisesRegex(ValueError, "pinned SHA-256"):
+            pinned.verify(BoundedBytes(data + b"x"))
 
     def test_reuses_verified_asset_and_rejects_replaced_cache(self):
         data = b"fixture"
@@ -34,7 +53,10 @@ class PrefetchControls(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             root = Path(output)
             cache = root / pinned.filename
-            with patch.object(asset, "fetch", return_value=data) as fetch:
+            response = data
+            with patch.object(
+                asset, "open_release", side_effect=lambda _: BytesIO(response)
+            ) as fetch:
                 asset.install_release_asset(pinned, cache, executable=True)
                 self.assertEqual(cache.read_bytes(), data)
                 if os.name != "nt":
@@ -42,16 +64,16 @@ class PrefetchControls(unittest.TestCase):
                 asset.install_release_asset(pinned, cache, executable=True)
                 fetch.assert_called_once_with(pinned)
                 cache.write_bytes(b"tamper!")
-                with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
+                with self.assertRaisesRegex(ValueError, "pinned SHA-512"):
                     asset.install_release_asset(pinned, cache, executable=True)
                 self.assertEqual(cache.read_bytes(), b"tamper!")
                 self.assertEqual(list(root.iterdir()), [cache])
 
-                fetch.return_value = b"wrong bytes"
-                with self.assertRaisesRegex(ValueError, "pinned vcpkg SHA-512"):
+                response = b"wrong bytes"
+                with self.assertRaisesRegex(ValueError, "pinned SHA-512"):
                     asset.install_release_asset(pinned, cache, replace_existing=True)
                 self.assertEqual(cache.read_bytes(), b"tamper!")
-                fetch.return_value = data
+                response = data
                 asset.install_release_asset(pinned, cache, replace_existing=True)
                 self.assertEqual(cache.read_bytes(), data)
 
@@ -63,7 +85,7 @@ class PrefetchControls(unittest.TestCase):
             metadata.parent.mkdir()
             original = (
                 f"VCPKG_TOOL_RELEASE_TAG={bootstrap.VCPKG_TOOL_TAG}\n"
-                f"VCPKG_GLIBC_SHA={bootstrap.VCPKG_LINUX_X64.sha512}\n"
+                f"VCPKG_GLIBC_SHA={bootstrap.VCPKG_LINUX_X64.checksum}\n"
             )
             metadata.write_text(original)
             with (
@@ -89,7 +111,7 @@ class PrefetchControls(unittest.TestCase):
                 self.assertTrue((root / "vcpkg.disable-metrics").is_file())
                 install.reset_mock()
                 run.reset_mock()
-                metadata.write_text(original.replace(bootstrap.VCPKG_LINUX_X64.sha512, "0" * 128))
+                metadata.write_text(original.replace(bootstrap.VCPKG_LINUX_X64.checksum, "0" * 128))
                 with self.assertRaisesRegex(ValueError, "Linux tool SHA-512"):
                     bootstrap.bootstrap_vcpkg(root)
                 install.assert_not_called()

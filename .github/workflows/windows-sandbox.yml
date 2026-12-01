@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/windows-sandbox.yml'
       - '.github/actions/windows-environment/setup.ps1'
+      - 'tooling/download_windows_llvm.py'
+      - 'tooling/prefetch_native_assets.py'
       - 'firefly/native/sandbox/windows/**'
       - 'tooling/tests/test_windows_sandbox.py'
       - 'tooling/tests/test_windows_sandbox_evidence.py'

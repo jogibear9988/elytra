@@ -20574,6 +20574,21 @@ events, iterator disposal, invalid options, cancellation, warning
 and error overflow. The full 172-case suite passed in 58.02 seconds
 on Ladybird `931c0447d`. Hosted execution remains pending.
 
+## Download pinned LLVM through the native asset helper
+
+Windows run `46636535627` stopped before vcpkg when Schannel could not
+contact a certificate revocation server during the LLVM download.
+The Windows environment action now downloads the pinned installer
+from the official GitHub release-asset API. The downloader streams
+bounded chunks, checks the exact byte count and SHA-256, and publishes
+the installer atomically. The action verifies its SHA-256 again before
+running it.
+
+Local streaming, redirect, digest, replacement and executable
+selection tests passed. The official 455,545,840-byte LLVM installer
+also passed the live SHA-256 and PE checks and cache reuse. Only the
+hosted Windows run can verify installation and tool execution.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

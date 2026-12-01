@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/windows-package.yml'
       - '.github/actions/windows-environment/setup.ps1'
+      - 'tooling/download_windows_llvm.py'
+      - 'tooling/prefetch_native_assets.py'
       - 'firefly/packaging/LauncherWindows.cpp'
       - 'tooling/tests/test_windows_launcher.py'
       - 'tooling/native_package/pe.py'

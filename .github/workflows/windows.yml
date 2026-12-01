@@ -6,6 +6,8 @@ on:
       [
         '.github/workflows/windows.yml',
         '.github/actions/windows-environment/**',
+        'tooling/download_windows_llvm.py',
+        'tooling/prefetch_native_assets.py',
         'CMakeLists.txt',
         'vcpkg.json',
         'vendor/ladybird',
@@ -29,6 +31,8 @@ on:
       [
         '.github/workflows/windows.yml',
         '.github/actions/windows-environment/**',
+        'tooling/download_windows_llvm.py',
+        'tooling/prefetch_native_assets.py',
         'CMakeLists.txt',
         'vcpkg.json',
         'vendor/ladybird',

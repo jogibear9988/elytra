@@ -51,7 +51,7 @@ def bootstrap_vcpkg(vcpkg):
             if line.startswith("VCPKG_")
         )
         if metadata["VCPKG_TOOL_RELEASE_TAG"] == VCPKG_TOOL_TAG:
-            if asset is VCPKG_LINUX_X64 and metadata["VCPKG_GLIBC_SHA"] != asset.sha512:
+            if asset is VCPKG_LINUX_X64 and metadata["VCPKG_GLIBC_SHA"] != asset.checksum:
                 raise ValueError("Pinned vcpkg Linux tool SHA-512 does not match its release")
             executable = vcpkg / ("vcpkg.exe" if system == "Windows" else "vcpkg")
             install_release_asset(
