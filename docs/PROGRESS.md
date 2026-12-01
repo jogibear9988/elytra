@@ -19939,6 +19939,33 @@ objects passed strict code-signature verification. The stripped
 document editing and round-trip, Monaco isolation and HTML window
 controls. That package is evidence for the preceding pin.
 
+## Isolate worker OPFS modification ordering
+
+A hidden seven-case worker diagnostic against the packaged-provider
+`6ac468845` build isolated the cross-primitive issue seen in the
+tentative WPT. Each case used a fresh file and started both operations
+in the same JavaScript turn. Starting a writable stream or synchronous
+access handle first blocked a competing modification, and writable
+streams and synchronous handles excluded each other in both orders.
+
+Starting `move()` first allowed the competing writable stream and
+synchronous handle to open successfully. Starting `remove()` first made
+the competing synchronous open fail with `NotFoundError`. Upstream's
+pending modification behavior expects `NoModificationAllowedError`
+in these three cases. The owned worker request performs a synchronous
+IPC round trip, so the move or removal finishes before the second call.
+The worker path needs to reserve the affected entry paths before
+returning and release them at completion or cancellation. The existing
+browser locks for open writers and synchronous handles must continue to
+protect modifications across callers. The full tentative WPT remains
+unverified.
+
+The second Windows AppContainer attempt for `8ee287da` also lacked an
+exact WFP event for the network timeout (job `142492026080`). Physical
+staging and source-contract checks passed. This leaves native Windows
+network confinement acceptance open. The `d9e818f874` Firefly build and
+other platform acceptance jobs continue independently.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
