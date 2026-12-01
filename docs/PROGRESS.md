@@ -20265,6 +20265,31 @@ session-scoped worker request/message routing after creator teardown.
 The guide and adaptation inventory now record these dependencies alongside
 the accepted default-title workflow.
 
+## Validate the d0555f431 native renderer and OPFS
+
+At `d6c677ff`, the macOS ARM64 Release Firefly build linked with both
+Ladybird patches and reports the full `d0555f431` revision. The production
+browser probe passed WebIDL/IPC, Open/Save/Directory pickers, permission
+changes, named session isolation and all 90 cross-primitive OPFS cases.
+The independent native private-session probe passed isolation, usage,
+picker history and cleanup. The expanded browser gate passed 319 of 326
+assertions across 26 suites, with the same seven named differences. The
+hidden Cocoa delegate, title-bar API and renderer overlay checks passed
+on the new build. Hosted acceptance is still in progress.
+
+The pinned Designer and Code-OSS inputs passed the packager's source-seal
+checks. A fresh signed-package acceptance batch is in progress with the
+new runtime and default Code-OSS title bar.
+
+The next upstream candidate `f6c21ce0a989bdeffc19a5b20d733c6d42819663`
+moves popover algorithms and ownership to Rust. Both current patches
+apply unchanged (tree `e7fc6fd7b8b0af7dbfa15c4ff8812591b50a7415`).
+The reviewed canvas seam still reverses exactly on the new Document
+source. The Rust routing check preserves the owned MessagePort module
+and routes the new HTML element implementation upstream. These checks
+used Git blobs and temporary generated files. The next pin still needs
+its adapter fingerprints integrated and a native build.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

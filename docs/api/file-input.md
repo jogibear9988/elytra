@@ -356,9 +356,12 @@ gates.
 ### Ladybird refresh candidate
 
 The refresh adds staged `siloed` and `exclusive` writable streams and
-the `FileSystemHandle.move()` overloads. A scoped macOS ARM64 build at
-Ladybird `d9e818f874` passed the production picker, write, move, remove and
-worker fixtures. The `d0555f431` renderer build is under review.
+the `FileSystemHandle.move()` overloads. The macOS ARM64 Release renderer
+at Ladybird `d0555f431` passed the production picker, write, move, remove
+and worker fixtures. The expanded browser gate passed 319 of 326
+assertions across 26 suites. Two outstanding assertions require Service
+Workers. The other five reflect expectations or helper calls in the
+pinned imported fixtures. [Validation details](../PROGRESS.md#validate-the-d0555f431-native-renderer-and-opfs)
 
 The default `siloed` mode allows multiple writers to the same entry.
 Each writer starts with a separate stage and publishes it on close.
