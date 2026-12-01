@@ -20,6 +20,9 @@
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#if defined(_WIN32)
+#include "native/sandbox/windows/helper/SDK.h"
+#endif
 
 namespace Web::Bindings {
 void firefly_initialize_renderer_vm(HTML::AgentType);
@@ -48,6 +51,15 @@ void firefly_initialize_renderer_vm(HTML::AgentType type)
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
+#if defined(_WIN32)
+    // The parent establishes containment before resume. Recheck it before
+    // entering the upstream startup, whose sandbox hook follows VM creation.
+    if (auto result = Firefly::WindowsHelpers::verify_current(); result.is_error()) {
+        warnln(
+            "Firefly WebContent startup requires a verified Windows AppContainer and helper job");
+        return result.release_error();
+    }
+#endif
     TRY(Firefly::PreloadProcess::prepare());
     auto origin = TRY(Firefly::Protocols::consume_origin_configuration(arguments.strings));
     auto file_policy

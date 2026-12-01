@@ -113,6 +113,18 @@ target_compile_definitions(firefly-preload-probe
                            PRIVATE FIREFLY_LADYBIRD_DIRECTORY="${firefly_helper_binary_dir}")
 add_dependencies(firefly-preload-probe stage-firefly-helper check-firefly-upstream)
 ladybird_check_skia_confinement(firefly-preload-probe)
+if(WIN32)
+    target_link_libraries(firefly-preload-probe PRIVATE shell32)
+    ladybird_windows_bin(firefly-preload-probe CONSOLE)
+    add_custom_target(
+        check-firefly-windows-renderer-startup
+        COMMAND
+            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_renderer_helper.py"
+            --probe "$<TARGET_FILE:firefly-preload-probe>" --windows-helper
+            "${firefly_helper_binary_dir}/ladybird-render.exe"
+        DEPENDS firefly-preload-probe
+        USES_TERMINAL VERBATIM)
+endif()
 add_executable(firefly-byte-renderer-probe
                "${FIREFLY_SOURCE_DIR}/firefly/renderer/ByteRendererProbe.cpp")
 target_link_libraries(firefly-byte-renderer-probe PRIVATE LibWebView firefly-byte-channel LibURL

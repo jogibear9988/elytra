@@ -20383,6 +20383,26 @@ under a Windows-style Git configuration and confirms the real
 Code-OSS checkout helper preserves the original LF bytes. The native
 Windows packaging job must still verify the complete sample path.
 
+## Exercise the actual confined Windows renderer at startup
+
+The owned Windows WebContent entry verifies its AppContainer and
+restrictive job before entering the upstream startup, whose later
+sandbox callback remains in place. The parent still establishes and
+checks confinement while the helper is suspended.
+
+The Windows renderer workflow now boots the sealed production helper
+instead of stopping at compilation and staging. Its startup test
+requires direct, unconfined execution to fail and the sealed run to
+install its diagnostic world before the first script in a real
+in-memory document. This path does not require file grants or
+loopback access. Browser-origin broker backpressure and complete
+desktop acceptance remain separate gates.
+
+Entry composition, formatting and Python command validation passed.
+A macOS ARM64 `d0555f431` diagnostic helper passed the same first-
+script assertions with both a local file and the in-memory document.
+The real Windows startup outcome is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

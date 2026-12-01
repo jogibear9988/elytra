@@ -4,6 +4,8 @@
 import _support  # Shared build-helper import path for standalone test CLIs.
 
 import argparse
+from base64 import b64encode
+import os
 import re
 from pathlib import Path
 from test_renderer import ROOT, run as run_renderer
@@ -28,27 +30,58 @@ def pid_of(result):
     return pid
 
 
+def check_first_script(probe, page):
+    first = run_renderer(probe, "--headless=text", page)
+    pid = pid_of(first)
+    assert (
+        "BEFORE_SCRIPT_OK" in first.stdout and f"FIREFLY_WORLD_CREATED pid={pid} " in first.stderr
+    ), first
+
+
+def check_windows_startup(probe, helper, fixture):
+    denied = run_renderer(helper)
+    output = denied.stdout + denied.stderr
+    assert (
+        denied.returncode != 0
+        and "Firefly WebContent startup requires a verified Windows AppContainer and helper job"
+        in output
+        and "FIREFLY_WORLD_CREATED" not in output
+    ), denied
+
+    # No host file grant or loopback connection is needed to exercise startup
+    # inside the sealed helper. Both require separate native acceptance.
+    page = "data:text/html;base64," + b64encode(fixture.read_bytes()).decode("ascii")
+    check_first_script(probe, page)
+    print("PASS Windows WebContent refuses direct startup and renders inside its sealed helper")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", required=True, type=Path)
-    parser.add_argument("--control", required=True, type=Path)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--control", type=Path)
+    selection.add_argument("--windows-helper", type=Path, help="Sealed Windows WebContent binary")
     args = parser.parse_args()
-    probe = args.probe.resolve()
+    probe = args.probe.resolve(strict=True)
+    fixture = ROOT / "firefly/tests/preload"
+    if args.windows_helper:
+        if os.name != "nt":
+            parser.error("--windows-helper requires native Windows")
+        check_windows_startup(
+            probe, args.windows_helper.resolve(strict=True), fixture / "first-script.html"
+        )
+        return
     control = args.control.resolve()
     if not probe.is_file() or not control.is_file():
         parser.error("Build both renderer probes first")
-    fixture = ROOT / "firefly/tests/preload"
     negative = run(control, "--headless=text", (fixture / "first-script.html").as_uri())
     pid_of(negative)
     assert (
         "BEFORE_SCRIPT_MISSING" in negative.stdout
         and "FIREFLY_WORLD_CREATED" not in negative.stderr
     ), negative
-    first = run(probe, "--headless=text", (fixture / "first-script.html").as_uri())
-    pid = pid_of(first)
-    assert (
-        "BEFORE_SCRIPT_OK" in first.stdout and f"FIREFLY_WORLD_CREATED pid={pid} " in first.stderr
-    ), first
+    print("CHECK renderer helper first-script.html --headless=text", flush=True)
+    check_first_script(probe, (fixture / "first-script.html").as_uri())
     missing_api = run(control, "--headless=text", (fixture / "context-api.html").as_uri())
     pid_of(missing_api)
     assert "CONTEXT_API_MISSING" in missing_api.stdout, missing_api
