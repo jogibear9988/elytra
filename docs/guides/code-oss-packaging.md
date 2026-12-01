@@ -4,7 +4,7 @@ This is an experimental macOS ARM64 sample pipeline, not a full Electron or VS C
 release. The application runs on Firefly/Mite with LibWeb/LibJS. Node, pnpm and
 esbuild are build tools only; there is no packaged Node/V8/Electron engine fallback.
 
-The signed macOS ARM64 preview at Ladybird `d9e818f874` passed the same-window
+The signed macOS ARM64 preview at Ladybird `d0555f431` passed the same-window
 folder switch, CommonJS extension activation, file save and Bash terminal
 through the bundled launcher with Code-OSS's default title bar. An earlier
 native-title-bar preview also passed **File → Open Folder…** through the
@@ -198,7 +198,7 @@ failed ownership/cleanup retains private evidence instead of declaring success.
 The temporary relocated copy is removed only after successful acceptance. Failure
 retains the sole owned copy for investigation rather than deleting potentially
 live executable/resources. Local Cocoa acceptance with the default title
-bar passed on the scoped `d9e818f874` build and exited without forced cleanup.
+bar passed through the signed `d0555f431` bundle and exited without forced cleanup.
 The hosted release SDK still needs to pass this gate.
 
 ## Artifacts and remaining support

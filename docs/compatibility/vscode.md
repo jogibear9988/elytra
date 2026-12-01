@@ -1,9 +1,9 @@
 # VS Code / Code-OSS compatibility target
 
 Status: **experimental**. The signed macOS ARM64 preview with Ladybird
-`d9e818f874` passed the workbench fixture with the default Code-OSS title bar
-after Firefly implemented `BrowserWindow.setSheetOffset()`. A separate
-native-title-bar run also passed. Broad desktop, extension and other-platform
+`d0555f431` passed the workbench fixture with the default Code-OSS title bar.
+Firefly implements `BrowserWindow.setSheetOffset()` for this path.
+Earlier native-title-bar runs also passed. Broad desktop, extension and other-platform
 compatibility remains open. See the [packaging and launch guide](../guides/code-oss-packaging.md).
 
 ## Local macOS launch on the refreshed Ladybird pin

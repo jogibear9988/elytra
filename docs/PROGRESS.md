@@ -20304,6 +20304,27 @@ hosts, ran the enabled suites and verified the extracted standalone
 Mite ZIP before uploading it. This is separate from the pending
 Windows desktop renderer and AppContainer confinement checks.
 
+## Accept the d0555f431 macOS preview packages
+
+The local production-dependency Release stage identifies commit
+`5f8f909c`, clean tracked sources, stripped native binaries and
+Ladybird `d0555f431`. Both app bundles passed strict deep signature
+verification before testing and again after relocation into the
+retained preview directory. Both embedded runtimes reported the
+full expected revision.
+
+The Designer bundle passed its pinned asset/server checks, runtime
+startup, editor round-trip, Monaco integration and HTML window
+controls. The sealed Code-OSS bundle passed with its default title
+bar, including CommonJS extension activation, a same-window folder
+switch, editing with independent readback, three timed parent
+checks and a real Bash terminal with exit status 17. It exited
+normally with no forced cleanup.
+
+The retained Designer and Code-OSS bundles occupy about 298 MiB
+and 1.0 GiB locally. Their hosted release archive and Windows
+desktop acceptance are still open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
