@@ -585,6 +585,16 @@ int main(int argc, char** argv)
         require(copied_head.bytes() == "head"sv.bytes() && copied_tail.bytes() == "tail"sv.bytes(),
             "keepExistingData retains bytes beyond the former native copy limit");
 
+        auto copied_end = MUST(page_grants.read(page, copy_file.token, copy_size - 4, 5));
+        require(copied_end.bytes() == "\0\0\0\0"sv.bytes(),
+            "keepExistingData retains the trailing zero range and logical end of file");
+#ifndef AK_OS_WINDOWS
+        auto copied_blocks = MUST(Core::System::stat(view(source_path))).st_blocks;
+        if (sparse_source)
+            require(static_cast<u64>(copied_blocks) < half_logical_blocks,
+                "large zero-filled ranges do not allocate writable stage blocks");
+#endif
+
         auto copy_snapshot = MUST(page_grants.begin_snapshot(
             page, copy_file.token, view(first_profile), Grants::SnapshotMode::Copy));
         require(copy_snapshot.name == "prepare-large.txt"sv

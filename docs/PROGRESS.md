@@ -21430,3 +21430,19 @@ tracing test failure. The obsolete optimized run `46761022844` was
 canceled before it acquired a runner. The optimized run `46765316655`
 then started on the current release candidate. This packaging change
 stays on the independent follow-up branch.
+
+## Keep zero-filled ranges sparse when preparing writable files
+
+On POSIX, the bounded preparation for a File System Access writable
+stream with keepExistingData now extends the staging file over
+zero-filled chunks without writing those bytes to disk. Each skipped
+range still counts immediately toward origin-private storage quota.
+Preparation retains the source version checks and the one MiB step
+limit.
+
+The macOS ARM64 Release build and the native File Access session probe
+passed. The probe checked the staged file's contents, trailing zero
+range, logical end and physical block count on the local sparse-capable
+filesystem. It also checked that a source replacement discards an
+incomplete stage. Formatting and the unchanged Ladybird pin passed.
+Linux validation remains open. Windows retains the existing copy path.

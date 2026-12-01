@@ -794,6 +794,13 @@ ErrorOr<String> FileAccessGrants::start_write(
     return writer_token;
 }
 
+#ifndef AK_OS_WINDOWS
+static bool is_zero_filled(ReadonlyBytes bytes)
+{
+    return std::all_of(bytes.begin(), bytes.end(), [](u8 byte) { return byte == 0; });
+}
+#endif
+
 ErrorOr<bool> FileAccessGrants::prepare_write(Document owner, String const& token)
 {
     auto writer = TRY(lookup_writer(owner, token));
@@ -816,7 +823,16 @@ ErrorOr<bool> FileAccessGrants::prepare_write(Document owner, String const& toke
     if (bytes.size() != count
         || TRY(file_version_for(original)).fingerprint != *writer->copy_revision)
         return Error::from_errno(EAGAIN);
-    TRY(writer->file->write_until_depleted(bytes.bytes()));
+#ifndef AK_OS_WINDOWS
+    if (is_zero_filled(bytes.bytes())) {
+        // Extend the logical size now so origin-private quota counts this range
+        // while other writes can run between preparation steps.
+        auto end = writer->copied + count;
+        TRY(writer->file->truncate(static_cast<size_t>(end)));
+        TRY(writer->file->seek(static_cast<i64>(end), SeekMode::SetPosition));
+    } else
+#endif
+        TRY(writer->file->write_until_depleted(bytes.bytes()));
 
     writer->copied += count;
     discard.disarm();
@@ -2879,8 +2895,7 @@ ErrorOr<OwnPtr<Core::File>> FileAccessGrants::prepare_snapshot(Document owner, S
 #ifndef AK_OS_WINDOWS
         // The temporary file starts empty. Seeking over a zero-filled range
         // preserves its contents without allocating those blocks.
-        auto data = bytes.bytes();
-        zero_range = std::all_of(data.begin(), data.end(), [](u8 byte) { return byte == 0; });
+        zero_range = is_zero_filled(bytes.bytes());
 #endif
         if (zero_range)
             TRY(snapshot.writer->seek(
