@@ -21122,3 +21122,19 @@ and checks the exact duration fields. Category filtering, process
 identity, private file permissions and payload exclusion are still
 checked. The native macOS tracing fixture and source style passed.
 The hosted size profile still needs a successful package run.
+
+## Exercise two real abort subscriptions in the renderer listener gate
+
+Linux renderer run `46749130596` passed the refreshed SDK and ELF codec
+loader checks, protocol/file stream tests and native isolation. Its
+owned-helper listener fixture failed because it expected two canceled
+abort subscriptions after registering the same listener twice. The DOM
+deduplicates registrations with the same type, callback and capture.
+
+The fixture keeps the duplicate as a control and adds a distinct
+signal-backed listener. It checks that both callbacks become inactive
+on detach, and the helper gate requires exactly five canceled
+listeners and two canceled subscriptions at the root-world detach.
+The native macOS headless helper fixture, including its cross-process
+wire prerequisites, and source style passed. Fresh Linux execution on
+the repaired candidate remains pending.
