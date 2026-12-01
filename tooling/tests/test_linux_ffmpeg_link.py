@@ -15,6 +15,16 @@ from native_package import elf  # noqa: E402
 from renderer_dependencies import prepare_linux_ffmpeg  # noqa: E402
 
 
+def run_acceptance(executable, media, codecs, env):
+    result = subprocess.run([executable], env=env)
+    if result.returncode:
+        # Distinguish a missing SONAME from this library's transitive imports and
+        # report the actual linker tags even when the temporary tree is removed.
+        for binary in [executable, media, *codecs]:
+            subprocess.run(["readelf", "--dynamic", binary], check=True)
+        result.check_returncode()
+
+
 def main():
     if sys.platform != "linux":
         raise SystemExit("This gate requires native Linux ELF tools")
@@ -31,26 +41,46 @@ def main():
 extern int codec_dependency(void);
 int codec_value(void) { return codec_dependency(); }
 """)
-        (source / "media.c").write_text("""
+        (source / "media.c").write_text(r"""
 #include <dlfcn.h>
+#include <stdio.h>
 
-int media_accepts_codec(const char *soname)
+int media_accepts_codec(const char *soname, int (*is_private)(void))
 {
     void *handle = dlopen(soname, RTLD_NOW | RTLD_LOCAL);
-    if (!handle)
+    if (!handle) {
+        fprintf(stderr, "Cannot open %s: %s\n", soname, dlerror());
         return 0;
+    }
     int (*value)(void) = dlsym(handle, "codec_value");
-    int accepted = value && value() == 42 && !dlsym(RTLD_DEFAULT, "codec_value");
+    if (!value) {
+        fprintf(stderr, "Missing codec symbol in %s: %s\n", soname, dlerror());
+        dlclose(handle);
+        return 0;
+    }
+    int decoded = value();
+    int private_scope = is_private();
+    if (decoded != 42 || !private_scope)
+        fprintf(stderr, "%s resolved value %d; private scope %d\n", soname, decoded, private_scope);
     dlclose(handle);
-    return accepted;
+    return decoded == 42 && private_scope;
 }
 """)
         (source / "main.c").write_text("""
-int media_accepts_codec(const char *);
+#include <dlfcn.h>
+
+int media_accepts_codec(const char *, int (*is_private)(void));
+
+static int codec_is_private(void)
+{
+    return dlsym(RTLD_DEFAULT, "codec_value") == 0;
+}
+
 int main(void)
 {
-    return !(media_accepts_codec("libavcodec-ladybird.so.1")
-        && media_accepts_codec("libswresample-ladybird.so.1"));
+    int codec = media_accepts_codec("libavcodec-ladybird.so.1", codec_is_private);
+    int resample = media_accepts_codec("libswresample-ladybird.so.1", codec_is_private);
+    return !(codec && resample);
 }
 """)
         adapter = (ROOT / "firefly/renderer/LinuxFFmpeg.cmake").as_posix()
@@ -80,20 +110,20 @@ target_link_libraries(media PRIVATE ${{CMAKE_DL_LIBS}})
 include("{adapter}")
 firefly_use_bundled_ffmpeg(media)
 add_executable(acceptance main.c)
-target_link_libraries(acceptance PRIVATE media)
+target_link_libraries(acceptance PRIVATE media ${{CMAKE_DL_LIBS}})
 """)
         build = source / "build"
         subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja"], check=True)
         subprocess.run(["cmake", "--build", str(build)], check=True)
+        assets = [
+            Path(path) for path in (build / "firefly-linux-codecs.txt").read_text().splitlines()
+        ]
         env = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
-        subprocess.run([build / "acceptance"], check=True, env=env)
+        run_acceptance(build / "acceptance", build / "libmedia.so", assets, env)
         assert not any("-ladybird.so" in name for name in elf.dependencies(build / "libmedia.so"))
 
         package = source / "package"
         package.mkdir()
-        assets = [
-            Path(path) for path in (build / "firefly-linux-codecs.txt").read_text().splitlines()
-        ]
         shutil.copy2(build / "acceptance", package / "acceptance")
         closure = elf.stage(
             package,
@@ -104,7 +134,13 @@ target_link_libraries(acceptance PRIVATE media)
         relocated = source / "relocated"
         package.rename(relocated)
         build.rename(source / "sdk-inaccessible")
-        subprocess.run([relocated / "acceptance"], check=True, env=env)
+        library_directory = relocated / "lib"
+        run_acceptance(
+            relocated / "acceptance",
+            library_directory / "libmedia.so",
+            [library_directory / codec.name for codec in assets],
+            env,
+        )
         print("PASS bundled codec SONAME loading, RTLD_LOCAL scope and relocated ELF closure")
 
 

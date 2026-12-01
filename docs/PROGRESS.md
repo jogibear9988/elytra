@@ -21063,3 +21063,18 @@ The first hosted source-style pass flagged the new Linux codec CMake file's
 formatting. The pinned project formatter rewrote comments and wrapped commands,
 with no functional change. The local style gate passed for all changed source
 and workflow files. Hosted release checks still require the revised commit.
+
+## Diagnose the hosted Linux codec loader failure
+
+Run `46747364627` compiled the ELF fixture with Clang 22 and lld. Its first
+build-tree execution returned status 1 before packaging or the renderer
+build. The fixture now reports each failed SONAME, symbol lookup, decoded
+value or visibility check and prints the relevant ELF dynamic tags on failure.
+It checks global visibility from the main executable while the codec is
+still loaded. Python compile and the pinned style check passed. The native
+loader and relocation check still need their next hosted run.
+
+On the same Ladybird pin, an isolated native macOS ARM64 Release configure
+verified `-Oz` as the final optimization flag in 308 Mite and 3,248 Firefly
+C++ commands. The generated Apple M1 baseline checks also passed. This
+configure-only test produced no new application measurement.
