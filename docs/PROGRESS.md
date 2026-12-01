@@ -20924,3 +20924,19 @@ CommonJS extension, workspace switch, editor save and independent byte
 readback, terminal exit 17, and three timed parent-liveness continuations.
 It exited naturally with no cleanup signals. The signed Cocoa package is
 being checked separately with the default title bar.
+
+## Accept the corrected Cocoa Workbench package on 677f1ade2
+
+The rebuilt, ad-hoc-signed macOS ARM64 packages passed the packager's deep
+signature checks and engine-pin verification. With the default title bar,
+the genuine Code-OSS Workbench reopened a second folder in the same window.
+Both native CommonJS extension hosts reported the IPv4-first argument and
+effective DNS order. Editor save/readback, native Bash PID ownership, exit 17,
+and three parent-liveness continuations passed. The application exited zero
+with every observed child gone and no forced cleanup.
+
+The stripped Designer package measures 283.5 MiB. Code-OSS measures
+896.6 MiB, including the compiled Workbench payload. These are local build
+sizes. Hosted release readiness remains open. On the pushed runtime and test
+commit, style run `46668528988` passed and Windows AppContainer run
+`46668528730` still returned no required Windows Filtering Platform event.
