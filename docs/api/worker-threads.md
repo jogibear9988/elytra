@@ -104,7 +104,14 @@ Local ports and Worker parent ports support EventEmitter message
 listeners, `postMessage`, `start`, `close`, `ref`, `unref` and `hasRef`.
 A local port starts unreferenced and registering a message listener
 references the owner loop. Removing the last listener drops that
-reference. Synchronous receive, port transfer, shared memory, Atomics
-coordination, Web-style port events and advanced Worker profiling
-remain unsupported. The public baseline is the
+reference.
+
+`receiveMessageOnPort(port)` synchronously removes the oldest queued
+message from either a local port or a Worker's `parentPort`. It returns
+`{ message }` for a received value and `undefined` when the queue is empty.
+A synchronous read does not dispatch a `message` event. Accepted messages
+remain available to poll until the close event.
+
+Port transfer, shared memory, Atomics coordination, Web-style port events
+and advanced Worker profiling remain unsupported. The public baseline is the
 [Node 24 worker reference](https://nodejs.org/download/release/v24.15.0/docs/api/worker_threads.html).

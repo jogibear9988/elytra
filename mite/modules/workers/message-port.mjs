@@ -36,13 +36,37 @@ export default function createMessagePorts({
     }
   }
 
+  function takeQueued(state) {
+    const wire = state.queue.shift();
+    state.bytes -= wire.byteLength;
+    if (state.dispatchRemaining) {
+      state.dispatchRemaining--;
+    }
+    return wire;
+  }
+
+  function receiveMessageOnPort(port) {
+    const state = portState(port);
+    const wire = state.queue.length
+      ? takeQueued(state)
+      : state.local
+        ? undefined
+        : native.parentReceive();
+    if (state.local && state.peerClosed) {
+      state.pump();
+    }
+    return wire === undefined ? undefined : { message: clone.decode(wire) };
+  }
+
   function close(port, state, schedule) {
     state.closed = true;
-    state.queue.length = 0;
-    state.bytes = 0;
     state.updateRef();
 
-    schedule(() => port.emit('close'));
+    schedule(() => {
+      state.queue.length = 0;
+      state.bytes = 0;
+      port.emit('close');
+    });
   }
 
   class MessagePort extends EventEmitter {
@@ -63,6 +87,7 @@ export default function createMessagePorts({
         bytes: 0,
         started: false,
         scheduled: false,
+        dispatchRemaining: 0,
         explicitRef: null
       };
       ports.set(this, state);
@@ -89,22 +114,19 @@ export default function createMessagePorts({
 
         const drain = () => {
           state.scheduled = false;
-          // Messages posted during dispatch wait for another owner-loop turn.
-          for (
-            let remaining = state.queue.length;
-            remaining && !state.closed && state.started;
-            remaining--
-          ) {
+          // Synchronous receives inside listeners also consume this turn's allowance.
+          state.dispatchRemaining = state.queue.length;
+          while (state.dispatchRemaining && !state.closed && state.started) {
             const listeners = this.listenerCount('message');
             if (!listeners && !local) {
               break;
             }
-            const wire = state.queue.shift();
-            state.bytes -= wire.byteLength;
+            const wire = takeQueued(state);
             if (listeners) {
               this.emit('message', clone.decode(wire));
             }
           }
+          state.dispatchRemaining = 0;
           if (!state.closed && state.peerClosed && !state.queue.length) {
             close(this, state, immediate);
           } else if (local && state.queue.length) {
@@ -254,7 +276,14 @@ export default function createMessagePorts({
       }
       if (!state.local) {
         native.parentClose();
-        close(this, state, tick);
+
+        close(this, state, (notify) =>
+          tick(() => {
+            native.parentFinishClose();
+            notify();
+          })
+        );
+
         return;
       }
       const peer = state.peer;
@@ -291,6 +320,7 @@ export default function createMessagePorts({
   return {
     MessagePort,
     MessageChannel,
+    receiveMessageOnPort,
     parentPort: native.isMainThread ? null : new MessagePort(secret)
   };
 }

@@ -34,6 +34,10 @@ CASES = {
         10,
         ["PASS idle MessageChannel releases owner-loop liveness"],
     ),
+    "receive-message.mjs": (
+        15,
+        ["PASS synchronous MessagePort receive preserves FIFO, events and native worker bytes"],
+    ),
     "terminate-unref.mjs": (
         10,
         ["PASS terminate re-references an unref worker until joined exit settles"],

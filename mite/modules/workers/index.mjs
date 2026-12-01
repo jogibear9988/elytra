@@ -63,7 +63,7 @@ export default function createWorkers(host) {
     return state;
   }
 
-  const { MessagePort, MessageChannel, parentPort } = createMessagePorts({
+  const { MessagePort, MessageChannel, receiveMessageOnPort, parentPort } = createMessagePorts({
     native,
     EventEmitter,
     tick,
@@ -233,6 +233,7 @@ export default function createWorkers(host) {
     Worker,
     MessagePort,
     MessageChannel,
+    receiveMessageOnPort,
     markAsUncloneable: clonePolicy.markAsUncloneable,
     isMainThread: native.isMainThread,
     isInternalThread: false,

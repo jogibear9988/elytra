@@ -16,6 +16,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -66,6 +67,17 @@ namespace {
         std::string name;
         // Set before thread creation and consumed once by the child's bootstrap.
         Bytes startup_data;
+
+        std::optional<Bytes> take_incoming()
+        {
+            std::lock_guard lock(mutex);
+            if (incoming.empty() || stopping)
+                return {};
+            auto bytes = std::move(incoming.front());
+            incoming.pop_front();
+            incoming_bytes -= bytes.size();
+            return bytes;
+        }
 
         void interrupt()
         {
@@ -174,19 +186,13 @@ namespace {
             if (stopped || !callback)
                 return;
             for (size_t i = 0; i < count_limit && callback && !stopped; ++i) {
-                Bytes bytes;
-                {
-                    std::lock_guard lock(channel->mutex);
-                    if (channel->incoming.empty() || channel->stopping)
-                        break;
-                    bytes = std::move(channel->incoming.front());
-                    channel->incoming.pop_front();
-                    channel->incoming_bytes -= bytes.size();
-                }
+                auto bytes = channel->take_incoming();
+                if (!bytes)
+                    break;
 
                 GC::Root handler { callback.ptr() };
                 loop->dispatch([&]() -> JS::ThrowCompletionOr<JS::Value> {
-                    GC::Root value { TRY(materialize(*realm, bytes)) };
+                    GC::Root value { TRY(materialize(*realm, *bytes)) };
                     return JS::call(realm->vm(), *handler, JS::js_undefined(),
                         text(realm->vm(), "message"), value.ptr());
                 });
@@ -676,6 +682,17 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                 return JS::js_undefined();
             }),
         1, JS::default_attributes);
+    host->define_native_function(realm, "parentReceive"_utf16,
+        GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                if (!service->child || service->child->stopped)
+                    return JS::js_undefined();
+                auto bytes = service->child->channel->take_incoming();
+                if (!bytes)
+                    return JS::js_undefined();
+                return TRY(materialize(service->realm, *bytes)).ptr();
+            }),
+        0, JS::default_attributes);
     host->define_native_function(realm, "parentPost"_utf16,
         GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
@@ -703,9 +720,20 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                     service->child->callback = nullptr;
                     uv_unref(reinterpret_cast<uv_handle_t*>(&service->child->wake));
                     std::lock_guard lock(service->child->channel->mutex);
-                    service->child->channel->incoming.clear();
-                    service->child->channel->incoming_bytes = 0;
                     service->child->channel->port_closed = true;
+                }
+
+                return JS::js_undefined();
+            }),
+        0, JS::default_attributes);
+    host->define_native_function(realm, "parentFinishClose"_utf16,
+        GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                if (service->child && !service->child->stopped) {
+                    auto& channel = *service->child->channel;
+                    std::lock_guard lock(channel.mutex);
+                    channel.incoming.clear();
+                    channel.incoming_bytes = 0;
                 }
 
                 return JS::js_undefined();

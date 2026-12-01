@@ -155,9 +155,10 @@ static constexpr std::string_view crypto_exports[]
 static constexpr std::string_view child_process_exports[]
     = { "spawn", "execFile", "exec", "fork", "ChildProcess" };
 static constexpr std::string_view tty_exports[] = { "isatty", "ReadStream", "WriteStream" };
-static constexpr std::string_view worker_threads_exports[] = { "Worker", "MessageChannel",
-    "MessagePort", "isMainThread", "isInternalThread", "parentPort", "workerData", "threadId",
-    "threadName", "markAsUncloneable", "getEnvironmentData", "setEnvironmentData" };
+static constexpr std::string_view worker_threads_exports[]
+    = { "Worker", "MessageChannel", "MessagePort", "isMainThread", "isInternalThread", "parentPort",
+          "workerData", "threadId", "threadName", "markAsUncloneable", "getEnvironmentData",
+          "setEnvironmentData", "receiveMessageOnPort" };
 static constexpr std::string_view timers_exports[] = { "setTimeout", "setInterval", "setImmediate",
     "clearTimeout", "clearInterval", "clearImmediate" };
 static constexpr std::string_view timers_promises_exports[] = { "setTimeout", "setImmediate" };

@@ -21227,3 +21227,18 @@ queue refusal and recovery check. All 172 standalone Release tests and
 28,418 documentation links and resources passed. This slice is same-realm
 only. Transfers between workers, synchronous receive, Web-style port
 events and hosted platform gates remain open.
+
+## Receive queued Mite MessagePort snapshots synchronously
+
+`receiveMessageOnPort` reads one accepted snapshot from a local
+MessageChannel port or a native Worker's parentPort, in FIFO order.
+It distinguishes an empty queue from a message carrying undefined and
+consumes the message without emitting an event. Explicit close keeps
+already accepted snapshots pollable until the close notification.
+
+Node 24.15, native macOS ARM64 Mite and Firefly-as-Node passed the
+differential checks for reentrant reads, native parent-port polling,
+queue order and close behavior. All 172 standalone Release tests and
+28,419 documentation links and resources passed. Transferring ports
+between workers, Web-style port events and hosted platform acceptance
+remain open.
