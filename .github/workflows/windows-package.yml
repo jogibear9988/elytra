@@ -14,7 +14,12 @@ on:
       - 'tooling/native_package/windows_archive.py'
       - 'tooling/package_windows.py'
       - 'tooling/build_code_oss.py'
-      - 'tooling/code_oss/compile.mjs'
+      - 'tooling/code_oss/**'
+      - 'tooling/build_designer.py'
+      - 'tooling/bundle_designer.mjs'
+      - 'tooling/designer_shell.py'
+      - 'tooling/runtime-js/package-lock.json'
+      - 'examples/web-component-designer/**'
       - 'tooling/tests/test_code_oss_sample.py'
       - 'tooling/windows-sandbox/stage.py'
       - 'tooling/tests/test_windows_helper_source.py'
@@ -42,3 +47,29 @@ jobs:
         run: python tooling/tests/test_windows_launcher.py
       - name: Assemble and run the relocated PE application fixture
         run: python tooling/tests/test_windows_pe_package.py
+
+  sample-payloads:
+    name: Compiled sample payloads with the native Windows PE fixture
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+      - name: Native Visual Studio compiler
+        shell: pwsh
+        run: '& ./.github/actions/windows-environment/setup.ps1'
+      - name: Install pinned Code-OSS build tools
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
+      - name: Compile the pinned Designer production payload
+        run: python tooling/build_designer.py --dependencies production
+      - name: Compile and seal the pinned physical Code-OSS payload
+        run: python tooling/build_code_oss.py
+      - name: Relocate both real payloads with the Windows launcher fixture
+        run: python tooling/tests/test_windows_pe_package.py --designer build/designer-app --code-oss build/code-oss-app

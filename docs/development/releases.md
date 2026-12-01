@@ -30,6 +30,13 @@ separate directory. The latest Windows package component workflow passed its
 relocated Launcher and PE fixtures. Hosted renderer and full release jobs
 remain pending. [Windows package component run](https://github.com/jogibear9988/elytra/actions/runs/46612950403)
 
+The Windows package component workflow also compiles the pinned Designer and
+Code-OSS payloads on Windows. The stage must pass the real payload seals and
+the PE packager's relocation checks. Its launcher runs a small native test
+runtime to verify package paths and placement. These results cover sample
+compilation and package assembly and leave the Firefly desktop confinement
+and real application acceptance gates in force.
+
 ## Current four-product pipeline
 
 The release driver now stages and archives Mite, Firefly, Web Component Designer

@@ -20340,6 +20340,20 @@ checksum pass separately from copying and checking the Code-OSS seal.
 Checksum equivalence for empty, small and multi-chunk files passed
 alongside the Code-OSS sample-seal and release-artifact checks.
 
+## Exercise the actual sample payloads in Windows package CI
+
+The native Windows component workflow now builds the pinned production
+Designer and physical Code-OSS payloads. It stages both with the Windows
+PE packager, moves each to a new Unicode path, verifies the copied sample
+seal, and runs its launcher from an unrelated working directory. The
+existing PE fixture supplies the runtime for this check, so the job
+does not certify a Firefly desktop or publish sample executables.
+
+The Designer checkout explicitly disables Git line-ending conversion
+before checking its pinned lockfile bytes. The local CRLF-default checkout
+control, Code-OSS source-seal and npm payload tests, CLI validation, and
+workflow formatting passed. The real Windows sample job is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

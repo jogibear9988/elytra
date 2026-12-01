@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run relocated x64 EXEs with imports, delayed imports, a plugin and a forwarder."""
 
-import _support
+import _support  # noqa: F401 - install the shared tooling import path
 
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,8 @@ import sys
 import tempfile
 import zipfile
 
+from build_code_oss import verify_sample as verify_code_oss_sample
+from designer_shell import verify_designer_shell
 from native_package import pe, windows_app
 from native_package.windows_archive import write_archive
 from test_code_oss_sample import fixture as code_oss_fixture
@@ -50,7 +53,51 @@ def refused(action, *expected):
         raise AssertionError(f"Expected refusal: {expected}")
 
 
+def check_compiled_samples(root, image, providers, designer, code_oss):
+    verify_designer_shell(designer, required=True)
+    metadata = verify_code_oss_sample(code_oss, require_physical=True)
+    working = root / "unrelated sample cwd"
+    working.mkdir()
+    for name, application, is_code_oss in (
+        ("Designer", designer, False),
+        ("Code-OSS", code_oss, True),
+    ):
+        package = root / f"Staged {name}"
+        result = windows_app.stage(
+            package,
+            application,
+            image,
+            providers,
+            code_oss=is_code_oss,
+            electron_compat=is_code_oss,
+        )
+        assert result["dependencies"]["mode"] == "production"
+        assert result["electronCompat"] is is_code_oss
+        relocated = root / f"Relocated {name} Grüße 中文"
+        package.rename(relocated)
+        if is_code_oss:
+            assert result["codeOSS"] == metadata
+            assert verify_code_oss_sample(relocated / "app", require_physical=True) == metadata
+        else:
+            verify_designer_shell(relocated / "app", required=True)
+        launcher = subprocess.run(
+            [str(relocated / "Launch.exe")],
+            cwd=working,
+            env={**os.environ, "PATH": str(pe.system_directory())},
+            timeout=15,
+        )
+        assert launcher.returncode == 37, launcher.returncode
+        print(f"PASS real compiled {name} payload with the relocated Windows PE fixture")
+        shutil.rmtree(relocated)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--designer", type=Path, help="Prepared pinned Designer production payload")
+    parser.add_argument("--code-oss", type=Path, help="Prepared physical Code-OSS payload")
+    args = parser.parse_args()
+    if (args.designer is None) != (args.code_oss is None):
+        parser.error("Pass both compiled sample paths together")
     if os.name != "nt":
         raise SystemExit("Native Windows is required")
     system = pe.system_directory()
@@ -282,6 +329,8 @@ int main(void) {
         assembled.rename(relocated_app)
         moved = root / "Relocated Grüße 中文"
         stage.parent.rename(moved)
+        if args.designer is not None:
+            check_compiled_samples(root, image, [bridge, leaf], args.designer, args.code_oss)
         inputs.rename(root / "SDK unavailable")
         for name, record in metadata["objects"].items():
             assert pe.digest(moved / "bin" / name) == record["sha256"]
