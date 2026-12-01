@@ -275,6 +275,11 @@ the position to the end of the file. An unpositioned write then appends.
 A positioned write past the end fills the gap with zeros, including when
 the buffer is empty. This growth counts toward the origin's storage quota.
 Use `{ mode: 'read-only' }` to open a shared read-only handle.
+On the refresh candidate, `readwrite-unsafe` also permits handles
+that use the same mode. Mixing it with `read-only`, using the
+exclusive `readwrite` mode while another handle is open, or opening
+a writable stream alongside a synchronous handle to the same file
+fails with `NoModificationAllowedError`.
 
 #### Shared workers
 

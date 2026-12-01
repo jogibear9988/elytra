@@ -624,6 +624,26 @@ int main(int argc, char** argv)
             "an exclusive writer rejects a synchronous read lock");
         MUST(page_grants.finish_write(page, exclusive, false));
 
+        auto page_read = MUST(page_grants.begin_sync(page, file.token, false, false));
+        auto worker_read = MUST(worker_grants.begin_sync(worker, copied.token, false, false));
+        auto mixing_unsafe = worker_grants.begin_sync(worker, copied.token, true, false);
+        require(mixing_unsafe.is_error() && mixing_unsafe.error().code() == ENOLCK,
+            "read-only handles can share a file and reject unsafe mode across providers");
+        auto during_read
+            = worker_grants.begin_write(worker, copied.token, false, Grants::WriterLock::Siloed);
+        require(during_read.is_error() && during_read.error().code() == ENOLCK,
+            "a synchronous reader blocks a siloed writer");
+        page_grants.close_sync(page, page_read);
+        worker_grants.close_sync(worker, worker_read);
+
+        auto page_unsafe = MUST(page_grants.begin_sync(page, file.token, true, false));
+        auto worker_unsafe = MUST(worker_grants.begin_sync(worker, copied.token, true, false));
+        auto mixing_read = page_grants.begin_sync(page, file.token, false, false);
+        require(mixing_read.is_error() && mixing_read.error().code() == ENOLCK,
+            "unsafe handles can share a file and reject read-only mode");
+        page_grants.close_sync(page, page_unsafe);
+        worker_grants.close_sync(worker, worker_unsafe);
+
         auto private_first
             = MUST(page_grants.begin_write(page, file.token, false, Grants::WriterLock::Siloed));
         auto private_second
@@ -631,6 +651,9 @@ int main(int argc, char** argv)
         MUST(page_grants.write(page, private_first, 0, "draft first"sv.bytes()));
         MUST(page_grants.write(page, private_second, 0, "draft second"sv.bytes()));
         MUST(page_grants.finish_write(page, private_first, true));
+        auto read_during_stream = worker_grants.begin_sync(worker, copied.token, false, false);
+        require(read_during_stream.is_error() && read_during_stream.error().code() == ENOLCK,
+            "a remaining siloed stream blocks synchronous readers after a sibling commits");
         auto during_sync = worker_grants.begin_sync(worker, copied.token, true, true);
         require(during_sync.is_error() && during_sync.error().code() == ENOLCK,
             "a siloed private stream keeps synchronous writers out after a sibling commits");

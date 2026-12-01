@@ -137,19 +137,19 @@ struct FileAccessGrants::WriteSequence : RefCounted<WriteSequence> {
         , current(move(current))
         , version(move(version))
     {
-        if (mode == WriterLock::Siloed)
-            active().append(*this);
+        active().append(*this);
     }
 
     ~WriteSequence()
     {
-        if (mode == WriterLock::Siloed)
-            active().remove(*this);
+        active().remove(*this);
         unlock(*current);
     }
 
     static ErrorOr<NonnullRefPtr<WriteSequence>> acquire(ByteString const&, WriterLock,
         NonnullOwnPtr<Core::File> parent, NonnullOwnPtr<Core::File> original);
+
+    static ErrorOr<void> check_no_active_writer(Core::File const&);
 
     static ErrorOr<void> lock(Core::File const& file, WriterLock mode)
     {
@@ -233,18 +233,41 @@ struct FileAccessGrants::SyncAccess {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
+    SyncAccess(Document owner, String file_token, NonnullOwnPtr<Core::File> file,
+        NonnullRefPtr<PrivateBucket> bucket, bool writable)
+        : owner(owner)
+        , file_token(move(file_token))
+        , file(move(file))
+        , bucket(move(bucket))
+        , writable(writable)
+    {
+        active().append(*this);
+    }
+
+    ~SyncAccess()
+    {
+        active().remove(*this);
+        WriteSequence::unlock(*file);
+    }
+
+    // Only synchronous handles in the same nonexclusive mode may coexist.
+    // The browser application thread coordinates all window and worker providers.
+    static ErrorOr<void> check_compatible_lock(Core::File const&, Optional<bool> shared_writable);
+
     Document owner;
     String file_token;
     NonnullOwnPtr<Core::File> file;
     NonnullRefPtr<PrivateBucket> bucket;
     bool writable;
 
-#ifdef AK_OS_WINDOWS
-    ~SyncAccess()
+private:
+    IntrusiveListNode<SyncAccess> m_active_node;
+
+    static IntrusiveList<&SyncAccess::m_active_node>& active()
     {
-        WindowsFileAccess::unlock_file(*file);
+        static IntrusiveList<&SyncAccess::m_active_node> handles;
+        return handles;
     }
-#endif
 };
 
 FileAccessGrants::FileAccessGrants() = default;
@@ -595,14 +618,38 @@ static ErrorOr<bool> same_file_descriptor(Core::File const& left, Core::File con
 #endif
 }
 
+ErrorOr<void> FileAccessGrants::SyncAccess::check_compatible_lock(
+    Core::File const& candidate, Optional<bool> shared_writable)
+{
+    for (auto const& handle : active()) {
+        if (shared_writable.has_value() && *shared_writable == handle.writable)
+            continue;
+        if (TRY(same_file_descriptor(candidate, *handle.file)))
+            return Error::from_errno(ENOLCK);
+    }
+
+    return {};
+}
+
+ErrorOr<void> FileAccessGrants::WriteSequence::check_no_active_writer(Core::File const& candidate)
+{
+    for (auto const& writer : active()) {
+        if (TRY(same_file_descriptor(candidate, *writer.current)))
+            return Error::from_errno(ENOLCK);
+    }
+
+    return {};
+}
+
 ErrorOr<NonnullRefPtr<FileAccessGrants::WriteSequence>> FileAccessGrants::WriteSequence::acquire(
     ByteString const& name, WriterLock mode, NonnullOwnPtr<Core::File> parent,
     NonnullOwnPtr<Core::File> original)
 {
+    TRY(SyncAccess::check_compatible_lock(*original, {}));
     auto version = TRY(file_version_for(*original)).fingerprint;
     if (mode == WriterLock::Siloed) {
         for (auto& sequence : active()) {
-            if (sequence.name != name)
+            if (sequence.mode != WriterLock::Siloed || sequence.name != name)
                 continue;
             if (!TRY(same_file_descriptor(*sequence.parent, *parent)))
                 continue;
@@ -1083,20 +1130,13 @@ ErrorOr<String> FileAccessGrants::begin_sync(
 
     auto file = TRY(
         entry->private_bucket->open_locator(entry->private_path->span(), Kind::File, writable));
-#ifdef AK_OS_WINDOWS
-    TRY(WindowsFileAccess::lock_file(*file, exclusive));
-#else
-    if (flock(file->fd(), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) < 0)
-        return Error::from_errno(errno == EWOULDBLOCK ? ENOLCK : errno);
-#endif
+    TRY(WriteSequence::check_no_active_writer(*file));
+    auto shared_writable = exclusive ? Optional<bool> {} : Optional<bool> { writable };
+    TRY(SyncAccess::check_compatible_lock(*file, shared_writable));
+    TRY(WriteSequence::lock(*file, exclusive ? WriterLock::Exclusive : WriterLock::Shared));
 
-    auto session = TRY(adopt_nonnull_own_or_enomem(new (nothrow) SyncAccess {
-        owner,
-        token,
-        move(file),
-        *entry->private_bucket,
-        writable,
-    }));
+    auto session = TRY(adopt_nonnull_own_or_enomem(
+        new (nothrow) SyncAccess { owner, token, move(file), *entry->private_bucket, writable }));
     auto result = new_token();
     TRY(m_sync_access.try_set(result, move(session)));
     return result;

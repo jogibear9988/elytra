@@ -19817,6 +19817,22 @@ The offscreen production fixture passed on macOS ARM64 with the
 matching public exit event and a replacement under the same CPU
 policy. The packaged `6ac468845` gate still needs fresh acceptance.
 
+## Coordinate synchronous handle and staged stream modes
+
+The browser coordinates its live synchronized handles and staged
+writers by descriptor identity across window and worker providers.
+Read-only handles can coexist, and unsafe handles can coexist with
+other unsafe handles. The two modes conflict with each other and
+with staged writers. OS locks still protect exclusive access.
+Closing or retiring a handle removes it from the browser's registry.
+
+The macOS ARM64 native session probe passed cross-provider sharing,
+conflict, close and staged replacement assertions. A hidden browser
+batch at `676a261e5` passed all 33 imported synchronous-handle mode
+cases and all 15 writable-stream mode cases. The separate 90-case
+cross-primitive suite did not finish in the diagnostic runner's
+window. Full `6ac468845` and cross-platform acceptance remain open.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
