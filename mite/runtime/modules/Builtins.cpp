@@ -155,9 +155,9 @@ static constexpr std::string_view crypto_exports[]
 static constexpr std::string_view child_process_exports[]
     = { "spawn", "execFile", "exec", "fork", "ChildProcess" };
 static constexpr std::string_view tty_exports[] = { "isatty", "ReadStream", "WriteStream" };
-static constexpr std::string_view worker_threads_exports[] = { "Worker", "MessagePort",
-    "isMainThread", "isInternalThread", "parentPort", "workerData", "threadId", "threadName",
-    "markAsUncloneable", "getEnvironmentData", "setEnvironmentData" };
+static constexpr std::string_view worker_threads_exports[] = { "Worker", "MessageChannel",
+    "MessagePort", "isMainThread", "isInternalThread", "parentPort", "workerData", "threadId",
+    "threadName", "markAsUncloneable", "getEnvironmentData", "setEnvironmentData" };
 static constexpr std::string_view timers_exports[] = { "setTimeout", "setInterval", "setImmediate",
     "clearTimeout", "clearInterval", "clearImmediate" };
 static constexpr std::string_view timers_promises_exports[] = { "setTimeout", "setImmediate" };
@@ -355,6 +355,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
     if (name == "worker_threads") {
         host->define_direct_property(
             "clonePolicy"_utf16, m_clone_policy.ptr(), JS::default_attributes);
+        host->define_direct_property("immediate"_utf16,
+            TRY(m_realm.global_object().get("setImmediate"_utf16)), JS::default_attributes);
         host->define_direct_property("native"_utf16,
             create_worker_host(m_vm, m_realm, m_event_loop), JS::default_attributes);
         host->define_direct_property(
@@ -1053,9 +1055,9 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_sig
         m_realm.global_object().define_direct_property(
             name, TRY(websocket_globals->get(name)), JS::default_attributes);
     auto workers = TRY(builtin("worker_threads"));
-    m_realm.global_object().define_direct_property("MessagePort"_utf16,
-        TRY(workers->get("MessagePort"_utf16)),
-        JS::Attribute::Writable | JS::Attribute::Configurable);
+    for (auto name : { "MessagePort"_utf16, "MessageChannel"_utf16 })
+        m_realm.global_object().define_direct_property(
+            name, TRY(workers->get(name)), JS::Attribute::Writable | JS::Attribute::Configurable);
     return {};
 }
 

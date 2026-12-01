@@ -86,11 +86,25 @@ wire per message. Each native direction queues at most 64 messages and 16 MiB.
 Queue exhaustion fails explicitly. No JavaScript object or GC handle crosses a
 thread: native queues own bytes and each receiving VM materializes its own values.
 
-The global `MessagePort` constructor is the same export as
-`node:worker_threads.MessagePort`. A Worker's `parentPort` is an instance,
-and direct construction throws `TypeError`. The real parent port supports
-EventEmitter message listeners, `postMessage`, `start`, `close`, `ref`,
-`unref` and `hasRef`. MessageChannel, transferred ports, shared memory,
-Atomics coordination, Web-style MessagePort event APIs and advanced Worker
-profiling remain unsupported. The public baseline is the
+## Local message channels
+
+The global `MessageChannel` and `MessagePort` constructors match their
+`node:worker_threads` exports. A Worker's `parentPort` and both ports of a
+`new MessageChannel()` are `MessagePort` instances. Direct construction of
+a port throws `TypeError`.
+
+A local channel links two ports in the same JavaScript realm. Each
+direction delivers snapshots asynchronously in sending order, with
+the message types and limits above. When the receiving queue is full,
+`postMessage()` throws `ERR_WORKER_MESSAGING_FAILED`. Closing either
+end disconnects both and lets the peer drain accepted messages before
+its close event.
+
+Local ports and Worker parent ports support EventEmitter message
+listeners, `postMessage`, `start`, `close`, `ref`, `unref` and `hasRef`.
+A local port starts unreferenced and registering a message listener
+references the owner loop. Removing the last listener drops that
+reference. Synchronous receive, port transfer, shared memory, Atomics
+coordination, Web-style port events and advanced Worker profiling
+remain unsupported. The public baseline is the
 [Node 24 worker reference](https://nodejs.org/download/release/v24.15.0/docs/api/worker_threads.html).

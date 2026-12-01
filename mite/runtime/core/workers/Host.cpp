@@ -348,6 +348,29 @@ namespace {
         std::shared_ptr<ChildEndpoint> child;
         std::unordered_map<uint32_t, Worker*> workers;
         bool stopping {};
+        uv_async_t local_port_ref {};
+        bool local_port_ref_initialized {};
+
+        JS::ThrowCompletionOr<JS::Value> reference_local_ports(bool referenced)
+        {
+            if (stopping)
+                return JS::js_undefined();
+            if (!local_port_ref_initialized) {
+                if (!referenced)
+                    return JS::js_undefined();
+                if (uv_async_init(&loop.native_loop(), &local_port_ref, [](uv_async_t*) { }))
+                    return vm.throw_completion<JS::Error>(
+                        "Cannot reference local message ports"_utf16);
+                local_port_ref_initialized = true;
+            }
+
+            auto* handle = reinterpret_cast<uv_handle_t*>(&local_port_ref);
+            if (referenced)
+                uv_ref(handle);
+            else
+                uv_unref(handle);
+            return JS::js_undefined();
+        }
 
         void visit_capture_edges(GC::Cell::Visitor& visitor) const
         {
@@ -451,6 +474,9 @@ namespace {
         void stop()
         {
             stopping = true;
+            if (local_port_ref_initialized)
+                uv_close(reinterpret_cast<uv_handle_t*>(&local_port_ref), nullptr);
+
             // Interrupt all first, then join. Child shutdown may itself join
             // nested workers; no owner loop is required to finish these joins.
             for (auto const& [id, worker] : workers)
@@ -685,6 +711,15 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                 return JS::js_undefined();
             }),
         0, JS::default_attributes);
+    host->define_native_function(realm, "localPortRef"_utf16,
+        GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                if (!vm.argument(0).is_boolean())
+                    return vm.throw_completion<JS::TypeError>(
+                        "Local port reference boolean required"_utf16);
+                return service->reference_local_ports(vm.argument(0).as_bool());
+            }),
+        1, JS::default_attributes);
     host->define_native_function(realm, "parentRef"_utf16,
         GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

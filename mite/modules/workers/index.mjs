@@ -1,5 +1,6 @@
 /** Native threads own independent LibJS VMs; this facade owns realm-local events and snapshots. */
 import createClone from './clone.mjs';
+import createMessagePorts from './message-port.mjs';
 
 export default function createWorkers(host) {
   const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
@@ -11,8 +12,6 @@ export default function createWorkers(host) {
     startupFrame === undefined ? [] : clone.decode(startupFrame);
   const environmentData = new Map(inheritedEnvironment);
   const workers = new WeakMap();
-  const ports = new WeakMap();
-  const secret = {};
 
   function getEnvironmentData(key) {
     return environmentData.get(key);
@@ -64,151 +63,17 @@ export default function createWorkers(host) {
     return state;
   }
 
-  function portState(value) {
-    const state = ports.get(value);
-    if (!state) {
-      invalid('Invalid MessagePort receiver');
-    }
-    return state;
-  }
+  const { MessagePort, MessageChannel, parentPort } = createMessagePorts({
+    native,
+    EventEmitter,
+    tick,
+    immediate: host.immediate,
+    clone,
+    clonePolicy,
+    transfer,
+    status
+  });
 
-  class MessagePort extends EventEmitter {
-    constructor(token) {
-      super();
-      if (token !== secret) {
-        throw Object.assign(new TypeError('Constructor cannot be called'), {
-          code: 'ERR_CONSTRUCT_CALL_INVALID'
-        });
-      }
-      clonePolicy.markAsUncloneable(this);
-      const state = {
-        closed: false,
-        queue: [],
-        bytes: 0,
-        started: false,
-        scheduled: false,
-        explicitRef: null
-      };
-      ports.set(this, state);
-
-      const updateRef = () => {
-        if (!state.closed) {
-          native.parentRef(state.explicitRef ?? this.listenerCount('message') > 0);
-        }
-      };
-
-      const pump = () => {
-        if (state.scheduled || !state.started) {
-          return;
-        }
-        state.scheduled = true;
-
-        tick(() => {
-          state.scheduled = false;
-          while (!state.closed && state.queue.length && this.listenerCount('message')) {
-            const wire = state.queue.shift();
-            state.bytes -= wire.byteLength;
-            this.emit('message', clone.decode(wire));
-          }
-        });
-      };
-
-      this.on('newListener', (event) => {
-        if (event === 'message') {
-          state.started = true;
-
-          tick(() => {
-            updateRef();
-            pump();
-          });
-        }
-      });
-
-      this.on('removeListener', (event) => {
-        if (event === 'message') {
-          updateRef();
-        }
-      });
-
-      state.pump = pump;
-      state.updateRef = updateRef;
-
-      native.parentSubscribe((kind, wire) => {
-        if (state.closed) {
-          return;
-        }
-        if (kind === 'message') {
-          if (state.queue.length >= 64 || state.bytes + wire.byteLength > 16 * 1024 * 1024) {
-            this.close();
-            this.emit(
-              'messageerror',
-              Object.assign(new Error('Worker receive queue is full'), {
-                code: 'ERR_WORKER_MESSAGING_FAILED'
-              })
-            );
-            return;
-          }
-          state.queue.push(wire);
-          state.bytes += wire.byteLength;
-          pump();
-        } else if (kind === 'close') {
-          state.closed = true;
-          state.queue.length = 0;
-          state.bytes = 0;
-          this.emit('close');
-        }
-      });
-
-      native.parentRef(false);
-    }
-
-    postMessage(value, transferList) {
-      const state = portState(this);
-      if (state.closed) {
-        return;
-      }
-      transfer(transferList);
-      status(native.parentPost(clone.encode(value)));
-    }
-
-    start() {
-      const state = portState(this);
-      state.started = true;
-      state.pump();
-    }
-
-    ref() {
-      const state = portState(this);
-      state.explicitRef = true;
-      state.updateRef();
-      return this;
-    }
-
-    unref() {
-      const state = portState(this);
-      state.explicitRef = false;
-      state.updateRef();
-      return this;
-    }
-
-    hasRef() {
-      const state = portState(this);
-      return !state.closed && (state.explicitRef ?? this.listenerCount('message') > 0);
-    }
-
-    close() {
-      const state = portState(this);
-      if (state.closed) {
-        return;
-      }
-      state.closed = true;
-      state.queue.length = 0;
-      state.bytes = 0;
-      native.parentClose();
-
-      tick(() => this.emit('close'));
-    }
-  }
   class Worker extends EventEmitter {
     constructor(filename, options = {}) {
       super();
@@ -364,10 +229,10 @@ export default function createWorkers(host) {
       }
     });
   }
-  const parentPort = native.isMainThread ? null : new MessagePort(secret);
   return {
     Worker,
     MessagePort,
+    MessageChannel,
     markAsUncloneable: clonePolicy.markAsUncloneable,
     isMainThread: native.isMainThread,
     isInternalThread: false,

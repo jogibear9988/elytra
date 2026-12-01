@@ -220,6 +220,264 @@ function createClone(types, isMarkedUncloneable) {
   return { encode, decode };
 }
 
+// mite/modules/workers/message-port.mjs
+function createMessagePorts({
+  native,
+  EventEmitter,
+  tick,
+  immediate,
+  clone,
+  clonePolicy,
+  transfer,
+  status
+}) {
+  const capacity = 64;
+  const byteCapacity = 16 * 1024 * 1024;
+  const ports = /* @__PURE__ */ new WeakMap();
+  const referencedPorts = /* @__PURE__ */ new Set();
+  const secret = {};
+  function portState(port) {
+    const state = ports.get(port);
+    if (!state) {
+      throw Object.assign(new TypeError("Invalid MessagePort receiver"), {
+        code: "ERR_INVALID_ARG_TYPE"
+      });
+    }
+    return state;
+  }
+  function localRef(port, ref) {
+    if (ref) {
+      if (!referencedPorts.size) {
+        native.localPortRef(true);
+      }
+      referencedPorts.add(port);
+    } else if (referencedPorts.delete(port) && !referencedPorts.size) {
+      native.localPortRef(false);
+    }
+  }
+  function close(port, state, schedule) {
+    state.closed = true;
+    state.queue.length = 0;
+    state.bytes = 0;
+    state.updateRef();
+    schedule(() => port.emit("close"));
+  }
+  class MessagePort extends EventEmitter {
+    constructor(token, local = false) {
+      super();
+      if (token !== secret) {
+        throw Object.assign(new TypeError("Constructor cannot be called"), {
+          code: "ERR_CONSTRUCT_CALL_INVALID"
+        });
+      }
+      clonePolicy.markAsUncloneable(this);
+      const state = {
+        local,
+        peer: null,
+        peerClosed: false,
+        closed: false,
+        queue: [],
+        bytes: 0,
+        started: false,
+        scheduled: false,
+        explicitRef: null
+      };
+      ports.set(this, state);
+      state.updateRef = () => {
+        const referenced = !state.closed && (state.explicitRef ?? this.listenerCount("message") > 0);
+        if (local) {
+          localRef(this, referenced);
+        } else if (!state.closed) {
+          native.parentRef(referenced);
+        }
+      };
+      state.pump = () => {
+        if (state.scheduled || state.closed || !state.started && !(state.peerClosed && !state.queue.length)) {
+          return;
+        }
+        state.scheduled = true;
+        const drain = () => {
+          state.scheduled = false;
+          for (let remaining = state.queue.length; remaining && !state.closed && state.started; remaining--) {
+            const listeners = this.listenerCount("message");
+            if (!listeners && !local) {
+              break;
+            }
+            const wire = state.queue.shift();
+            state.bytes -= wire.byteLength;
+            if (listeners) {
+              this.emit("message", clone.decode(wire));
+            }
+          }
+          if (!state.closed && state.peerClosed && !state.queue.length) {
+            close(this, state, immediate);
+          } else if (local && state.queue.length) {
+            state.pump();
+          }
+        };
+        if (local) {
+          immediate(drain).unref();
+        } else {
+          tick(drain);
+        }
+      };
+      state.admit = (wire) => {
+        if (state.queue.length >= capacity || state.bytes + wire.byteLength > byteCapacity) {
+          return false;
+        }
+        state.queue.push(wire);
+        state.bytes += wire.byteLength;
+        state.pump();
+        return true;
+      };
+      if (!local) {
+        this.on("newListener", (event) => {
+          if (event === "message") {
+            state.started = true;
+            tick(() => {
+              state.updateRef();
+              state.pump();
+            });
+          }
+        });
+        this.on("removeListener", (event) => {
+          if (event === "message") {
+            state.updateRef();
+          }
+        });
+        native.parentSubscribe((kind, wire) => {
+          if (state.closed) {
+            return;
+          }
+          if (kind === "message") {
+            if (!state.admit(wire)) {
+              this.close();
+              this.emit(
+                "messageerror",
+                Object.assign(new Error("Worker receive queue is full"), {
+                  code: "ERR_WORKER_MESSAGING_FAILED"
+                })
+              );
+            }
+          } else if (kind === "close") {
+            close(this, state, (callback) => callback());
+          }
+        });
+        native.parentRef(false);
+      }
+    }
+    on(event, listener) {
+      const result = super.on(event, listener);
+      startOnLocalListener(this, event);
+      return result;
+    }
+    addListener(event, listener) {
+      return this.on(event, listener);
+    }
+    prependListener(event, listener) {
+      const result = super.prependListener(event, listener);
+      startOnLocalListener(this, event);
+      return result;
+    }
+    removeListener(event, listener) {
+      const state = portState(this);
+      const hadListener = state.local && event === "message" && this.listenerCount(event);
+      const result = super.removeListener(event, listener);
+      if (hadListener && !this.listenerCount(event)) {
+        state.explicitRef = null;
+        state.updateRef();
+      }
+      return result;
+    }
+    off(event, listener) {
+      return this.removeListener(event, listener);
+    }
+    postMessage(value, transferList) {
+      const state = portState(this);
+      if (state.closed && !state.local) {
+        return;
+      }
+      if (state.local && !arguments.length) {
+        throw Object.assign(new TypeError("A message value is required"), {
+          code: "ERR_MISSING_ARGS"
+        });
+      }
+      transfer(transferList);
+      const wire = clone.encode(value);
+      if (state.local) {
+        if (state.peer && !portState(state.peer).admit(wire)) {
+          status(native.queueFull);
+        }
+      } else {
+        status(native.parentPost(wire));
+      }
+    }
+    start() {
+      const state = portState(this);
+      state.started = true;
+      state.pump();
+    }
+    ref() {
+      const state = portState(this);
+      state.explicitRef = true;
+      state.updateRef();
+      return state.local ? void 0 : this;
+    }
+    unref() {
+      const state = portState(this);
+      state.explicitRef = false;
+      state.updateRef();
+      return state.local ? void 0 : this;
+    }
+    hasRef() {
+      const state = portState(this);
+      return !state.closed && (state.explicitRef ?? this.listenerCount("message") > 0);
+    }
+    close() {
+      const state = portState(this);
+      if (state.closed) {
+        return;
+      }
+      if (!state.local) {
+        native.parentClose();
+        close(this, state, tick);
+        return;
+      }
+      const peer = state.peer;
+      state.peer = null;
+      close(this, state, immediate);
+      if (peer) {
+        const peerState = portState(peer);
+        peerState.peer = null;
+        peerState.peerClosed = true;
+        peerState.pump();
+      }
+    }
+  }
+  function startOnLocalListener(port, event) {
+    const state = portState(port);
+    if (state.local && event === "message" && port.listenerCount(event) === 1) {
+      state.explicitRef = null;
+      state.started = true;
+      state.updateRef();
+      state.pump();
+    }
+  }
+  class MessageChannel {
+    constructor() {
+      this.port1 = new MessagePort(secret, true);
+      this.port2 = new MessagePort(secret, true);
+      portState(this.port1).peer = this.port2;
+      portState(this.port2).peer = this.port1;
+    }
+  }
+  return {
+    MessagePort,
+    MessageChannel,
+    parentPort: native.isMainThread ? null : new MessagePort(secret)
+  };
+}
+
 // mite/modules/workers/index.mjs
 function createWorkers(host) {
   const { native, events, types, path, fileURLToPath, URL, process, clonePolicy } = host;
@@ -230,8 +488,6 @@ function createWorkers(host) {
   const [initialWorkerData, inheritedEnvironment] = startupFrame === void 0 ? [] : clone.decode(startupFrame);
   const environmentData = new Map(inheritedEnvironment);
   const workers = /* @__PURE__ */ new WeakMap();
-  const ports = /* @__PURE__ */ new WeakMap();
-  const secret = {};
   function getEnvironmentData(key) {
     return environmentData.get(key);
   }
@@ -275,134 +531,16 @@ function createWorkers(host) {
     }
     return state;
   }
-  function portState(value) {
-    const state = ports.get(value);
-    if (!state) {
-      invalid("Invalid MessagePort receiver");
-    }
-    return state;
-  }
-  class MessagePort extends EventEmitter {
-    constructor(token) {
-      super();
-      if (token !== secret) {
-        throw Object.assign(new TypeError("Constructor cannot be called"), {
-          code: "ERR_CONSTRUCT_CALL_INVALID"
-        });
-      }
-      clonePolicy.markAsUncloneable(this);
-      const state = {
-        closed: false,
-        queue: [],
-        bytes: 0,
-        started: false,
-        scheduled: false,
-        explicitRef: null
-      };
-      ports.set(this, state);
-      const updateRef = () => {
-        if (!state.closed) {
-          native.parentRef(state.explicitRef ?? this.listenerCount("message") > 0);
-        }
-      };
-      const pump = () => {
-        if (state.scheduled || !state.started) {
-          return;
-        }
-        state.scheduled = true;
-        tick(() => {
-          state.scheduled = false;
-          while (!state.closed && state.queue.length && this.listenerCount("message")) {
-            const wire = state.queue.shift();
-            state.bytes -= wire.byteLength;
-            this.emit("message", clone.decode(wire));
-          }
-        });
-      };
-      this.on("newListener", (event) => {
-        if (event === "message") {
-          state.started = true;
-          tick(() => {
-            updateRef();
-            pump();
-          });
-        }
-      });
-      this.on("removeListener", (event) => {
-        if (event === "message") {
-          updateRef();
-        }
-      });
-      state.pump = pump;
-      state.updateRef = updateRef;
-      native.parentSubscribe((kind, wire) => {
-        if (state.closed) {
-          return;
-        }
-        if (kind === "message") {
-          if (state.queue.length >= 64 || state.bytes + wire.byteLength > 16 * 1024 * 1024) {
-            this.close();
-            this.emit(
-              "messageerror",
-              Object.assign(new Error("Worker receive queue is full"), {
-                code: "ERR_WORKER_MESSAGING_FAILED"
-              })
-            );
-            return;
-          }
-          state.queue.push(wire);
-          state.bytes += wire.byteLength;
-          pump();
-        } else if (kind === "close") {
-          state.closed = true;
-          state.queue.length = 0;
-          state.bytes = 0;
-          this.emit("close");
-        }
-      });
-      native.parentRef(false);
-    }
-    postMessage(value, transferList) {
-      const state = portState(this);
-      if (state.closed) {
-        return;
-      }
-      transfer(transferList);
-      status(native.parentPost(clone.encode(value)));
-    }
-    start() {
-      const state = portState(this);
-      state.started = true;
-      state.pump();
-    }
-    ref() {
-      const state = portState(this);
-      state.explicitRef = true;
-      state.updateRef();
-      return this;
-    }
-    unref() {
-      const state = portState(this);
-      state.explicitRef = false;
-      state.updateRef();
-      return this;
-    }
-    hasRef() {
-      const state = portState(this);
-      return !state.closed && (state.explicitRef ?? this.listenerCount("message") > 0);
-    }
-    close() {
-      const state = portState(this);
-      if (state.closed) {
-        return;
-      }
-      state.closed = true;
-      state.queue.length = 0;
-      state.bytes = 0;
-      native.parentClose();
-      tick(() => this.emit("close"));
-    }
-  }
+  const { MessagePort, MessageChannel, parentPort } = createMessagePorts({
+    native,
+    EventEmitter,
+    tick,
+    immediate: host.immediate,
+    clone,
+    clonePolicy,
+    transfer,
+    status
+  });
   class Worker extends EventEmitter {
     constructor(filename, options = {}) {
       super();
@@ -540,10 +678,10 @@ function createWorkers(host) {
       }
     });
   }
-  const parentPort = native.isMainThread ? null : new MessagePort(secret);
   return {
     Worker,
     MessagePort,
+    MessageChannel,
     markAsUncloneable: clonePolicy.markAsUncloneable,
     isMainThread: native.isMainThread,
     isInternalThread: false,

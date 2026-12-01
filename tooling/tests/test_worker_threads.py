@@ -26,6 +26,14 @@ CASES = {
             "PASS Worker environment snapshots, cross-field identity, deletion and nested inheritance"
         ],
     ),
+    "message-channel.mjs": (
+        15,
+        ["PASS local MessageChannel snapshots, bidirectional delivery, refs and ordered close"],
+    ),
+    "message-channel-idle.mjs": (
+        10,
+        ["PASS idle MessageChannel releases owner-loop liveness"],
+    ),
     "terminate-unref.mjs": (
         10,
         ["PASS terminate re-references an unref worker until joined exit settles"],

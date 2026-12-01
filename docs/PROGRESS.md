@@ -21210,3 +21210,20 @@ uncloneable keys and nested worker inheritance. All 172 standalone Release
 tests and the generated runtime checks passed. The documentation site
 verified 28,416 links, fragments and resources. Hosted platform acceptance
 remains open.
+
+## Add local MessageChannel pairs to Mite
+
+The builtin and global MessageChannel constructors create two genuine
+MessagePort instances. The implementation uses the existing bounded
+Worker snapshot codec and asynchronously delivers each direction through
+the owner loop. Accepted messages can drain before the peer's close event.
+One lazily initialized libuv reference covers the local ports that need
+to keep the owner loop alive. Idle ports allow normal process exit.
+
+Node 24.15, native macOS ARM64 Mite and Firefly-as-Node passed controls for
+bidirectional clone snapshots, late listeners, port identity, final
+listener removal, explicit unref and ordered close. Mite also passed the
+queue refusal and recovery check. All 172 standalone Release tests and
+28,418 documentation links and resources passed. This slice is same-realm
+only. Transfers between workers, synchronous receive, Web-style port
+events and hosted platform gates remain open.
