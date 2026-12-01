@@ -135,9 +135,9 @@ preserves application listeners, and releases Agent ownership through agentRemov
 The request closes without closing the upgraded socket. Later destruction or
 signal cancellation of that request does not destroy the handed-off transport.
 Without an upgrade listener, the client closes the socket. A non-switching reply
-to an Upgrade request remains an ordinary HTTP response. This is a generic client
-handoff, not a WebSocket-only path; it does not add server upgrade handling,
-CONNECT tunnels or connection pooling.
+to an Upgrade request remains an ordinary HTTP response. The client
+hands off the raw TCP socket for the selected protocol. Client CONNECT
+tunnels and connection pooling remain open.
 
 The focused runner `python3 tooling/tests/test_http_upgrade.py --mite <mite>`
 compares seven groups against Node: coalesced binary head and duplex socket
@@ -226,8 +226,8 @@ See the [cancellation example](../../examples/mite-http/cancellation.mjs),
 ## Differences and remaining work
 
 Default connections close after each response, unlike Node's reusable default
-agent. Connection pooling, direct HTTP-helper redirects, CONNECT tunneling and
-server-side upgrades remain absent. Global [Fetch](fetch.md) supplies its own redirect/body layer.
+agent. Client connection pooling, automatic redirects and initiating CONNECT
+tunnels remain open. Global [Fetch](fetch.md) supplies its own redirect and body layer.
 [node:https](https.md) now provides the shared client over verified native TLS;
 node:http continues to reject https: inputs rather than changing transports. Error text, all event timing/option/header
 parity and every stream edge case are not certified. The client uses the existing
@@ -252,5 +252,26 @@ STATUS_CODES, validateHeaderName/Value and maxHeaderSize remain available. The
 [runtime reference](mite.md#tcp-dns-and-http) and
 [server design](../architecture/0019-http-server.md) describe that partial surface.
 
-Server-side protocol upgrades and CONNECT remain explicitly unsupported. The
-client upgrade event does not change that server policy.
+### Server upgrades and CONNECT
+
+An accepted protocol switch emits `upgrade(request, socket, head)`.
+The server pauses at the end of the headers and hands off the native
+socket. `head` contains the bytes already read after the headers. The
+handler owns subsequent reads and writes. The HTTP idle timer and
+listeners are removed, and `closeAllConnections()` leaves the handed-off
+socket open.
+
+By default, the server accepts an Upgrade request when it has an
+`upgrade` listener. Set `shouldUpgradeCallback(request)` to choose
+which requests switch protocols. A declined request continues through
+the ordinary HTTP parser. An accepted switch without a listener closes
+the socket. The handoff waits for earlier pipelined HTTP responses to
+finish so their bytes precede the new protocol.
+
+CONNECT emits `connect(request, socket, head)` and the handler is
+responsible for responding and establishing any destination connection.
+Without a `connect` listener the socket closes. The server delegates
+WebSocket framing and other upgraded protocols to the application.
+Local macOS tests compare the handoff, capture of binary head bytes,
+admission and cleanup with Node 24.15.
+[Node HTTP server reference](https://nodejs.org/download/release/v24.15.0/docs/api/http.html#event-upgrade_1)

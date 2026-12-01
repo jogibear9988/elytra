@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare actual HTTP server behavior over TCP with Node."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 from pathlib import Path
 import shutil
@@ -30,6 +28,7 @@ def main():
         "large.mjs",
         "default-errors.mjs",
         "http10.mjs",
+        "server-upgrade.mjs",
     ]:
         try:
             results = [
@@ -65,9 +64,7 @@ def main():
     )
     expected = (
         "headers timeout HTTP/1.1 408 Request Timeout\nbody timeout HTTP/1.1 408 Request Timeout\n"
-        "upgrade HTTP/1.1 501 Not Implemented\ntunnel HTTP/1.1 501 Not Implemented\n"
-        + "ERR_MITE_UNSUPPORTED_API\n"
-        * 4
+        "upgrade HTTP/1.1 200 OK\ntunnel \n" + "ERR_MITE_UNSUPPORTED_API\n" * 4
     )
     passed = result.returncode == 0 and not result.stderr and result.stdout == expected
     print(f"{'PASS' if passed else 'FAIL'} explicit HTTP timeout/unsupported policies (Mite)")

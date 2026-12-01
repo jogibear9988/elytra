@@ -20603,6 +20603,23 @@ in the production renderer and passed all seven assertions.
 The native macOS Firefly Release build for `931c0447d` has started.
 Its browser checks and the hosted Linux and Windows gates remain open.
 
+## Hand off native HTTP server upgrades and CONNECT requests
+
+Mite pauses its native llhttp request parser at upgrade headers and
+builds the incoming message before deciding whether to switch.
+Declined requests resume at the exact byte offset. Accepted requests
+transfer the native TCP socket and the already-read protocol bytes
+after any earlier pipelined HTTP responses finish. The HTTP listener
+and timers retire while the TCP server still tracks socket lifetime.
+
+The macOS ARM64 Release differential at Ladybird `931c0447d`
+compared default and callback-based admission, binary head and
+continued traffic, CONNECT and shutdown ownership with Node 24.15.
+A Mite control also checked serialized pipeline responses before a
+switch. The full 172-case suite passed in 58.65 seconds. HTTPS server
+support and initiating CONNECT from the HTTP client remain open.
+Native Linux and Windows acceptance of this slice is pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

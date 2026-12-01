@@ -126,6 +126,11 @@ public:
             event.upgrade = p->upgrade;
             s.m_events.push_back(std::move(event));
             s.m_headers.clear();
+            if (!s.m_response && p->upgrade) {
+                s.m_waiting_for_upgrade = true;
+                return static_cast<int>(HPE_PAUSED);
+            }
+
             return s.m_head ? 1 : 0;
         };
 
@@ -156,6 +161,18 @@ public:
 
     JS::ThrowCompletionOr<JS::Value> execute(JS::VM& vm)
     {
+        if (m_waiting_for_upgrade) {
+            if (!vm.argument(1).is_boolean() || vm.argument(1).to_boolean())
+                return vm.throw_completion<JS::TypeError>(
+                    "HTTP parser must explicitly decline the pending upgrade"_utf16);
+
+            // The caller has rejected the switch and will re-feed the HTTP body or next
+            // request from the exact position at which the header callback paused.
+            m_waiting_for_upgrade = false;
+            m_parser.upgrade = 0;
+            llhttp_resume(&m_parser);
+        }
+
         m_events.clear();
         llhttp_errno_t status = HPE_OK;
         size_t consumed = 0;
@@ -238,11 +255,14 @@ public:
         // llhttp stops exactly after the switching response headers. The bytes
         // beyond this offset belong to the new protocol, never another HTTP run.
         bool upgraded = m_response && status == HPE_PAUSED_UPGRADE;
+        bool waiting_for_upgrade = m_waiting_for_upgrade && status == HPE_PAUSED;
         result->define_direct_property(
             "upgrade"_utf16, JS::Value(upgraded), JS::default_attributes);
         result->define_direct_property(
+            "waitingForUpgrade"_utf16, JS::Value(waiting_for_upgrade), JS::default_attributes);
+        result->define_direct_property(
             "bytesParsed"_utf16, JS::Value(static_cast<double>(consumed)), JS::default_attributes);
-        if (status && !upgraded) {
+        if (status && !upgraded && !waiting_for_upgrade) {
             auto error = JS::Object::create(realm, nullptr);
             error->define_direct_property("code"_utf16,
                 latin1(vm, m_overflow ? "HPE_HEADER_OVERFLOW" : llhttp_errno_name(status)),
@@ -282,7 +302,7 @@ private:
     llhttp_t m_parser {};
     llhttp_settings_t m_settings {};
     size_t m_maximum, m_size {};
-    bool m_overflow {}, m_response {}, m_head {};
+    bool m_overflow {}, m_response {}, m_head {}, m_waiting_for_upgrade {};
     std::string m_url, m_status, m_field, m_value;
     std::vector<std::string> m_headers;
     std::vector<Event> m_events;

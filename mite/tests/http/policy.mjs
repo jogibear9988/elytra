@@ -5,6 +5,11 @@ import { once } from 'node:events';
 async function exchange(request, options = {}) {
   const server = createServer(options, (req, res) => {
     req.on('error', () => {});
+
+    if (req.url === '/ignored-upgrade') {
+      res.shouldKeepAlive = false;
+      res.end();
+    }
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -31,7 +36,9 @@ console.log(
 );
 console.log(
   'upgrade',
-  await exchange('GET / HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: custom\r\n\r\n')
+  await exchange(
+    'GET /ignored-upgrade HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: custom\r\n\r\n'
+  )
 );
 console.log('tunnel', await exchange('CONNECT test:443 HTTP/1.1\r\nHost: test\r\n\r\n'));
 for (const options of [

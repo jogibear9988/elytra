@@ -94,10 +94,66 @@ export default function createHttpServer(host, protocol, messages) {
     }
     if (c.queue.length) {
       c.queue[0]._activate();
+    } else if (c.handoff) {
+      finishUpgrade(c);
     } else if (c.closing) {
       c.socket.destroySoon();
     } else if (!c.current && c.phase === 'idle') {
       arm(c, c.server.keepAliveTimeout, () => c.socket.destroy());
+    }
+  }
+
+  function finishUpgrade(c) {
+    const { socket, server } = c;
+    const { req, head } = c.handoff;
+    c.handoff = null;
+    c.parser = null;
+    clearTimer(c);
+    servers.get(server).connections.delete(c);
+    for (const [event, listener] of Object.entries(c.listeners)) {
+      socket.removeListener(event, listener);
+    }
+    socket.setTimeout(0);
+    socket.readableFlowing = null;
+    // The TCP server still tracks the native connection until the consumer closes it.
+    req.complete = true;
+    incoming.get(req).connection = null;
+    req.push(null);
+    const event = req.method === 'CONNECT' ? 'connect' : 'upgrade';
+    if (!server.emit(event, req, socket, head)) {
+      socket.destroy();
+    }
+  }
+
+  function acceptUpgrade(c, req, result, raw) {
+    if (
+      !result.waitingForUpgrade ||
+      !raw ||
+      !Number.isInteger(result.bytesParsed) ||
+      result.bytesParsed < 0 ||
+      result.bytesParsed > raw.byteLength
+    ) {
+      fail(c, error(Error, 'HPE_INVALID_UPGRADE', 'Invalid HTTP upgrade boundary'), raw);
+      return;
+    }
+    c.handoff = { req, head: raw.subarray(result.bytesParsed) };
+    // Finish any earlier pipelined HTTP responses before passing ownership of the socket.
+    c.socket.pause();
+    if (!c.queue.length) {
+      finishUpgrade(c);
+    }
+  }
+
+  function read(c, raw) {
+    let input = raw;
+    let result = c.parser(input);
+    for (;;) {
+      events(c, result, input);
+      if (!result.waitingForUpgrade || c.failed || c.socket.destroyed || c.handoff || !c.parser) {
+        return;
+      }
+      input = input.subarray(result.bytesParsed);
+      result = c.parser(input, false);
     }
   }
 
@@ -121,18 +177,6 @@ export default function createHttpServer(host, protocol, messages) {
       } else if (event.type === 0) {
         c.phase = 'body';
         clearTimer(c);
-        if (event.upgrade || event.method === 'CONNECT') {
-          fail(
-            c,
-            error(
-              Error,
-              'ERR_MITE_UNSUPPORTED_API',
-              'HTTP protocol upgrades and CONNECT are not implemented'
-            ),
-            raw
-          );
-          break;
-        }
         const req = new c.options.IncomingMessage(c.socket);
         incoming.get(req).connection = c;
         req.method = event.method;
@@ -150,6 +194,14 @@ export default function createHttpServer(host, protocol, messages) {
         const values = merged(req.rawHeaders, c.options.joinDuplicateHeaders);
         req.headers = values.headers;
         req.headersDistinct = values.distinct;
+        req.upgrade = event.upgrade;
+        if (req.upgrade) {
+          req.upgrade = req.method === 'CONNECT' || !!c.server.shouldUpgradeCallback(req);
+          if (req.upgrade) {
+            acceptUpgrade(c, req, result, raw);
+            break;
+          }
+        }
         c.current = req;
         c.requests.add(req);
 
@@ -267,6 +319,12 @@ export default function createHttpServer(host, protocol, messages) {
       if (options.insecureHTTPParser) {
         unsupported('insecureHTTPParser');
       }
+      if (
+        options.shouldUpgradeCallback !== undefined &&
+        typeof options.shouldUpgradeCallback !== 'function'
+      ) {
+        throw error(TypeError, 'ERR_INVALID_ARG_TYPE', 'shouldUpgradeCallback must be a function');
+      }
       for (const key of ['uniqueHeaders', 'connectionsCheckingInterval']) {
         if (options[key] !== undefined) {
           unsupported(key);
@@ -312,6 +370,11 @@ export default function createHttpServer(host, protocol, messages) {
           : integer(options.keepAliveTimeout, 'keepAliveTimeout');
       this.timeout = 0;
       this.httpAllowHalfOpen = false;
+      this.shouldUpgradeCallback =
+        options.shouldUpgradeCallback ??
+        function () {
+          return this.listenerCount('upgrade') > 0;
+        };
       if (listener) {
         this.on('request', listener);
       }
@@ -332,7 +395,9 @@ export default function createHttpServer(host, protocol, messages) {
           started: Date.now(),
           timer: null,
           failed: false,
-          closing: false
+          closing: false,
+          handoff: null,
+          listeners: null
         };
         state.connections.add(c);
 
@@ -344,48 +409,61 @@ export default function createHttpServer(host, protocol, messages) {
           fail(c, error(Error, 'ERR_HTTP_REQUEST_TIMEOUT', 'Headers timeout'))
         );
 
-        socket.on('data', (bytes) => {
-          if (!c.failed) {
-            events(c, c.parser(bytes), bytes);
-          }
-        });
+        c.listeners = {
+          data(bytes) {
+            if (c.handoff) {
+              socket.pause();
+              socket.unshift(bytes);
+            } else if (!c.failed) {
+              read(c, bytes);
+            }
+          },
 
-        socket.on('end', () => {
-          if (!c.failed) {
-            events(c, c.parser());
-          }
-          if (!this.httpAllowHalfOpen || !c.queue.length) {
-            socket.end();
-          } else {
-            c.closing = true;
-          }
-        });
+          end: () => {
+            if (c.handoff) {
+              return;
+            }
+            if (!c.failed) {
+              read(c);
+            }
+            if (!this.httpAllowHalfOpen || !c.queue.length) {
+              socket.end();
+            } else {
+              c.closing = true;
+            }
+          },
 
-        socket.on('error', (err) => {
-          if (err.code !== 'ECONNRESET') {
-            this.emit('clientError', err, socket);
-          }
-        });
+          error: (err) => {
+            if (err.code !== 'ECONNRESET') {
+              this.emit('clientError', err, socket);
+            }
+          },
 
-        socket.on('close', () => {
-          clearTimer(c);
-          state.connections.delete(c);
-          aborted(c);
-        });
+          close() {
+            clearTimer(c);
+            state.connections.delete(c);
+            c.handoff = null;
+            aborted(c);
+          },
 
-        socket.on('timeout', () => {
-          let handled = false;
-          if (c.current) {
-            handled = c.current.emit('timeout') || handled;
+          timeout: () => {
+            let handled = false;
+            if (c.current) {
+              handled = c.current.emit('timeout') || handled;
+            }
+            if (c.queue[0]) {
+              handled = c.queue[0].emit('timeout') || handled;
+            }
+            handled = this.emit('timeout', socket) || handled;
+            if (!handled) {
+              socket.destroy();
+            }
           }
-          if (c.queue[0]) {
-            handled = c.queue[0].emit('timeout') || handled;
-          }
-          handled = this.emit('timeout', socket) || handled;
-          if (!handled) {
-            socket.destroy();
-          }
-        });
+        };
+
+        for (const [event, callback] of Object.entries(c.listeners)) {
+          socket.on(event, callback);
+        }
 
         if (this.timeout) {
           socket.setTimeout(this.timeout);

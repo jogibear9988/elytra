@@ -64,13 +64,13 @@ independent outcomes rather than counting them as matching comparisons.
 
 Headers/body deadlines use per-connection timers, and idle keep-alive closes at
 keepAliveTimeout. Node's periodic timeout sweep and additional keep-alive buffer
-are not reproduced. Mite policy fixtures exercise 408 deadlines and explicit 501
-responses for upgrades/CONNECT. A clientError listener takes ownership of the
+were outside the initial server slice. Its policy fixtures exercised 408 deadlines.
+A clientError listener takes ownership of the
 failed socket; the default path returns 400/431/408 as applicable and closes it.
 Header-less HTTP/1.1 requests receive a normal 400 response without a request event.
 
-This step implements a server only: ClientRequest/request/get, Agent/globalAgent,
-HTTPS/TLS, fetch, upgrades, WebSockets and CONNECT tunneling remain absent.
+The initial slice covered HTTP servers. Subsequent client and transport work is
+tracked in the [HTTP reference](../api/http.md).
 insecureHTTPParser, uniqueHeaders, connectionsCheckingInterval,
 rejectNonStandardBodyWrites and nonzero maxRequestsPerSocket reject explicitly.
 Interim early hints are unsupported; exhaustive interim/status variants,
@@ -88,6 +88,21 @@ Node callback/microtask interleaving within a single packet. Node's separate chu
 extension budget and full error-position/message fidelity are not implemented.
 Automatic GC/fault-injection/resource-exhaustion behavior and native Windows/Linux
 remain unverified. Existing stream/network differences from ADRs 0016–0018 apply.
+
+## Server protocol handoff
+
+The llhttp request parser pauses at upgrade headers before the native
+execute call returns. JavaScript builds the incoming message and owns
+the acceptance decision. A declined switch resumes from llhttp's byte
+offset with the upgrade flag cleared. For an accepted switch the
+parser is retired and the offset defines the first protocol bytes.
+Application callbacks run outside llhttp's stack.
+
+The server keeps the socket paused while prior HTTP responses drain.
+The handoff releases the HTTP listeners and timers, then emits
+`upgrade` or `connect`. TCP server tracking keeps its independent
+connection lifetime. This keeps `closeAllConnections()` scoped to
+HTTP framing and preserves the earlier responses' wire order.
 
 References: [llhttp](https://llhttp.org/),
 [Node HTTP](https://nodejs.org/docs/latest-v24.x/api/http.html), and

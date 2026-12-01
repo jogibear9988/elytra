@@ -216,9 +216,10 @@ await pipeline(
   Request/response streams, headers, keep-alive and selected timeouts are implemented
   in part. ClientRequest, request and get now provide partial native HTTP/1 client
   streams and non-reusing Agent/globalAgent connection admission; see the
-  [HTTP reference](http.md). Client 101 upgrades hand off the real socket and
-  unconsumed head; pooling, CONNECT and server upgrades remain absent. Global
-  [Fetch](fetch.md) uses these client streams.
+  [HTTP reference](http.md). Client 101 and server Upgrade or CONNECT
+  handoffs transfer the native socket and bytes already read. Client
+  pooling and initiating CONNECT tunnels remain open. Global [Fetch](fetch.md)
+  uses these client streams.
 - `node:https`: partial HTTP/1 clients over verified native TLS, sharing HTTP
   request/response classes and real TLS Agents; see the [HTTPS reference](https.md).
   Servers and pooling remain unavailable.

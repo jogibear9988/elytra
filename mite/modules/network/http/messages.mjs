@@ -45,7 +45,13 @@ export default function createHttpMessages(host, protocol) {
 
     _read() {
       const c = incoming.get(this).connection;
-      if (c && !c.failed && !this.socket.destroyed && (!c.pausedBy || c.pausedBy === this)) {
+      if (
+        c &&
+        !c.failed &&
+        !c.handoff &&
+        !this.socket.destroyed &&
+        (!c.pausedBy || c.pausedBy === this)
+      ) {
         c.pausedBy = null;
         this.socket.resume();
       }
