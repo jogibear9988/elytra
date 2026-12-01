@@ -289,10 +289,11 @@ to a same-origin page through its connection port. Calling `self.close()`
 releases the worker's grants and discards any uncommitted writes.
 `createSyncAccessHandle()` is available in dedicated workers.
 
-On the refresh candidate, idle origin-private worker handles keep a
-locator. The browser reopens it for each operation and retains the
-descriptor while a writer, synchronous handle, directory iterator or
-snapshot read needs it. Close active handles and streams when finished.
+On the refresh candidate, idle origin-private handles in windows and
+workers keep a locator. The browser reopens it for each operation and
+retains a descriptor while a writer, synchronous handle, directory
+iterator or snapshot read needs it. Close active handles and streams
+when finished.
 
 #### Saving and sharing origin-private handles
 

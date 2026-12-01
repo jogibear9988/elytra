@@ -884,6 +884,28 @@ try {
     check(await (await nestedFile.getFile()).text() === 'portable file move', 'the directory move preserves descendants');
     check((await parentDirectory.resolve(nestedFile)).join('/') === 'relocated/renamed.txt',
       'resolve follows the directory to its new location');
+    const liveWriter = await nestedFile.createWritable({ mode: 'exclusive' });
+    const aliases = [];
+    for (let index = 0; index < 260; ++index) {
+      aliases.push(await destination.getFileHandle(nestedFile.name));
+    }
+    await liveWriter.write('still open in the window');
+    await liveWriter.close();
+    check(await (await aliases[0].getFile()).text() === 'still open in the window' &&
+      await aliases.at(-1).isSameEntry(aliases[0]),
+      'retained window aliases reopen after an active writer publishes');
+
+    const moveTarget = await destination.getFileHandle('next.txt', { create: true });
+    const [moving, competing] = await Promise.allSettled([
+      nestedFile.move('next.txt'),
+      moveTarget.createWritable(),
+    ]);
+    if (competing.status === 'fulfilled') await competing.value.abort();
+    check(moving.status === 'fulfilled' && competing.status === 'rejected' &&
+      competing.reason.name === 'NoModificationAllowedError',
+      'a pending window move excludes an open through an existing destination handle');
+    const afterMove = await moveTarget.createWritable();
+    await afterMove.abort();
     await privateRoot.removeEntry(parentDirectory.name, { recursive: true });
   }
 

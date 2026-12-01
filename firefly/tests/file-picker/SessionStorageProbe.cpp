@@ -161,17 +161,17 @@ int main(int argc, char** argv)
         auto snapshot = MUST(grants.begin_snapshot(worker, snapshot_source.token, view(canonical)));
         auto cursor = MUST(grants.begin_iteration(worker, root.token));
         for (auto const* grant : { &target, &source, &snapshot_source, &root }) {
-            require(grants.consume_worker_private_grant(worker, grant->token)
-                    && !grants.consume_worker_private_grant(worker, grant->token),
+            require(grants.consume_private_grant(worker, grant->token)
+                    && !grants.consume_private_grant(worker, grant->token),
                 "an origin-private backing grant is consumed exactly once");
         }
 
         for (size_t i = 0; i < Grants::max_grants + 4; ++i) {
             auto transient = MUST(grants.reopen_private(
                 worker, view(canonical), "worker-lease-lifetime"sv, {}, Grants::Kind::Directory));
-            require(grants.consume_worker_private_grant(worker, transient.token),
+            require(grants.consume_private_grant(worker, transient.token),
                 "each new transient grant can be consumed");
-            grants.collect_consumed_worker_grants();
+            grants.collect_consumed_private_grants();
             require(grants.begin_iteration(worker, transient.token).is_error(),
                 "an idle consumed grant no longer exposes its descriptor");
         }
@@ -187,7 +187,7 @@ int main(int argc, char** argv)
             "a live cursor survives collection of idle grants");
         grants.close_iteration(worker, cursor);
 
-        grants.collect_consumed_worker_grants();
+        grants.collect_consumed_private_grants();
         require(grants.begin_iteration(worker, root.token).is_error()
                 && grants.read(worker, target.token, 0, 3).is_error()
                 && grants.read(worker, source.token, 0, 3).is_error()

@@ -316,6 +316,28 @@ namespace {
         reply.send(move(metadata));
     }
 
+    JsonObject locator_info(FileAccessGrants& grants, Document owner,
+        FileAccessGrants::Handle const& handle, JsonObject result = {})
+    {
+        result = handle_info(handle, move(result));
+        if (handle.private_path.has_value()) {
+            // An idle origin-private handle only needs its authenticated locator.
+            grants.release(owner, handle.token);
+            result.set("token"sv, ""sv);
+        }
+
+        return result;
+    }
+
+    bool consume_private_operation(
+        FileAccessGrants& grants, Document owner, JsonObject const& options)
+    {
+        auto token = options.get_string("token"sv);
+        auto other = options.get_string("other"sv);
+        return (!token.has_value() || grants.consume_private_grant(owner, *token))
+            && (!other.has_value() || grants.consume_private_grant(owner, *other));
+    }
+
     template <typename Responder>
     void dispatch_handle_operation(Responder const& reply, FileAccessGrants& grants,
         StringView operation, JsonObject const& options, ReadonlyBytes bytes,
@@ -509,7 +531,7 @@ namespace {
                 permission.set("error"sv, file_access_error(result.error()));
                 reply.send(move(permission));
             } else {
-                reply.send(handle_info(result.value(), move(permission)));
+                reply.send(locator_info(grants, reply.document, result.value(), move(permission)));
             }
 
             return;
@@ -636,19 +658,6 @@ namespace {
             return { move(metadata), move(data), move(descriptor) };
         }
     };
-
-    void discard_worker_locator_grant(WorkerReply const& reply, FileAccessGrants& grants)
-    {
-        if (!reply.metadata.has("privatePath"sv))
-            return;
-        auto token = reply.metadata.get_string("token"sv);
-        if (!token.has_value())
-            return;
-        // The worker retains only a locator for an idle handle. Preserve the
-        // reply shape for WebIDL construction without keeping a descriptor.
-        grants.release(reply.document, *token);
-        reply.metadata.set("token"sv, ""sv);
-    }
 
     NeverDestroyed<SessionFileStorage> session_file_storage;
 
@@ -989,11 +998,11 @@ namespace {
                 operation->bytes_as_string_view(), options);
             if (directory.is_error())
                 reply.fail(directory.error());
-            else {
+            else if (*operation == "getPrivateDirectory"sv)
+                reply.send(
+                    locator_info(*position->second.grants, reply.document, directory.value()));
+            else
                 reply.send(handle_info(directory.value()));
-                if (*operation == "getPrivateDirectory"sv)
-                    discard_worker_locator_grant(reply, *position->second.grants);
-            }
 
             return reply.take();
         }
@@ -1004,12 +1013,8 @@ namespace {
         }
 
         auto& grants = *position->second.grants;
-        ScopeGuard collect_grants = [&] { grants.collect_consumed_worker_grants(); };
-        auto token = options.get_string("token"sv);
-        auto other = options.get_string("other"sv);
-        if ((token.has_value() && !grants.consume_worker_private_grant(reply.document, *token))
-            || (other.has_value()
-                && !grants.consume_worker_private_grant(reply.document, *other))) {
+        ScopeGuard collect_grants = [&] { grants.collect_consumed_private_grants(); };
+        if (!consume_private_operation(grants, reply.document, options)) {
             reply.fail("NotAllowedError"sv);
             return reply.take();
         }
@@ -1021,8 +1026,6 @@ namespace {
             dispatch_sync_operation(reply, grants, name, options, bytes.bytes());
         else
             dispatch_handle_operation(reply, grants, name, options, bytes.bytes());
-        if (name == "child"sv)
-            discard_worker_locator_grant(reply, grants);
         return reply.take();
     }
 
@@ -1160,6 +1163,8 @@ void Bridge::Impl::initialize_file_access()
                 operation->bytes_as_string_view(), options);
             if (root.is_error())
                 reply.fail(root.error());
+            else if (*operation == "getPrivateDirectory"sv)
+                reply.send(locator_info(picker.grants(), reply.document, root.value()));
             else
                 reply.send(handle_info(root.value()));
             return;
@@ -1185,6 +1190,13 @@ void Bridge::Impl::initialize_file_access()
             }
 
             reply.send(handle_info(handle.value()));
+            return;
+        }
+
+        auto& grants = picker.grants();
+        ScopeGuard collect_grants = [&] { grants.collect_consumed_private_grants(); };
+        if (!consume_private_operation(grants, reply.document, options)) {
+            reply.fail("NotAllowedError"sv);
             return;
         }
 

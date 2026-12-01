@@ -3926,7 +3926,7 @@ index 0000000000000000000000000000000000000000..3871e4ec472ec33638aee38eac30b365
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Handles.cpp b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2dc583c402
+index 0000000000000000000000000000000000000000..aa46cc11ce7efd3c85c75e9df2dfc79ed369d543
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Handles.cpp
 @@ -0,0 +1,876 @@
@@ -4280,8 +4280,8 @@ index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2d
 +            return;
 +        }
 +
-+        if (self->is_origin_private() && !HTML::window_from_global_object(self->environment().global_object())) {
-+            // An origin-private worker locator owns no persistent grant. The
++        if (self->is_origin_private()) {
++            // An origin-private locator owns no persistent grant. The
 +            // browser consumes the reopened token when dispatching the operation.
 +            callback(token.release_value(), {});
 +            return;
@@ -4312,7 +4312,7 @@ index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2d
 +        other->with_native_token([self = move(self), options = move(options), completion = move(completion)](
 +                                      ErrorOr<String> token, JsonObject error) mutable {
 +            if (token.is_error()) {
-+                if (self->is_origin_private() && !HTML::window_from_global_object(self->environment().global_object()))
++                if (self->is_origin_private())
 +                    release_token(self->environment(), *options.get_string("token"sv));
 +                completion(move(error), {});
 +                return;
@@ -4477,8 +4477,8 @@ index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2d
 +    return {};
 +}
 +
-+// The worker provider performs synchronous IPC. Hold the affected paths while
-+// the request is queued so a subsequent open in this realm sees the lock.
++// Hold the affected paths while a mutation is queued so a subsequent open
++// in the same realm observes the lock before the provider runs the mutation.
 +class PendingPrivateModification {
 +    AK_ALLOC_WITH_KMALLOC;
 +    AK_MAKE_NONCOPYABLE(PendingPrivateModification);
@@ -4546,7 +4546,7 @@ index 0000000000000000000000000000000000000000..66cc2c06e78661234091cef2c3e9dc2d
 +void FileSystemHandle::request_modification(JsonObject options, Completion complete,
 +    GC::Ref<WebIDL::Promise> promise, FileSystemHandle* destination, Optional<String> const& name)
 +{
-+    if (!is_origin_private() || HTML::window_from_global_object(environment().global_object())) {
++    if (!is_origin_private()) {
 +        request_handle(move(options), move(complete), destination);
 +        return;
 +    }

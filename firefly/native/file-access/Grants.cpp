@@ -3024,18 +3024,18 @@ void FileAccessGrants::close_iteration(Document owner, String const& token)
         m_cursors.remove(it);
 }
 
-bool FileAccessGrants::consume_worker_private_grant(Document owner, String const& token)
+bool FileAccessGrants::consume_private_grant(Document owner, String const& token)
 {
     auto entry = m_entries.find(token);
     if (entry == m_entries.end() || entry->value.owner != owner || !entry->value.private_bucket)
         return true;
-    return !exchange(entry->value.worker_consumed, true);
+    return !exchange(entry->value.private_grant_consumed, true);
 }
 
-void FileAccessGrants::collect_consumed_worker_grants()
+void FileAccessGrants::collect_consumed_private_grants()
 {
     m_entries.remove_all_matching([&](auto const& token, auto const& entry) {
-        if (!entry.worker_consumed)
+        if (!entry.private_grant_consumed)
             return false;
         return !any_of(m_writers, [&](auto const& writer) {
             return writer.value->entry_token == token;

@@ -20013,6 +20013,27 @@ synchronous handles, snapshots and cursors. The patch stack applies
 on `d9e818f874`. Full builds and hosted acceptance of this revision
 remain pending.
 
+## Reclaim idle origin-private window grants
+
+The window and worker providers now share temporary grant consumption.
+An idle origin-private file or directory handle stores its locator.
+Opening a writer, synchronous handle, directory cursor or snapshot
+keeps its backing grant until the operation ends. The 256-descriptor
+budget still applies. File picker and drop capabilities keep their
+existing lifetime. Pending mutation reservations now apply in window
+realms as well, so an async reopen cannot bypass a same-realm move or
+removal that has already started.
+
+The window regression hit `QuotaExceededError` on the preceding build.
+With the current `6ac468845` relink, the window retained 260 aliases
+through a write and successfully reopened them. A competing writer
+was rejected during a move and could reopen the destination after
+settlement. The full browser File System Access probe passed, including
+native pickers, save, large drops, permissions and partition isolation.
+The tentative worker WPT still passes all 90 cases. The new
+`d9e818f874` patch stack applies. Full build and hosted platform
+validation of this revision remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
