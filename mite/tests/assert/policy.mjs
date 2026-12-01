@@ -18,7 +18,15 @@ for (const [left, right] of [
   [Promise.resolve(1), Promise.resolve(2)],
   [new Date(NaN), new Date(NaN)],
   [Object(1n), Object(2n)],
-  [new Error('same', { cause: 1 }), new Error('same', { cause: 2 })],
+  [new Error('same', { cause: Promise.resolve(1) }), new Error('same', { cause: 2 })],
+  [
+    Object.defineProperty(new Error('same'), 'cause', {
+      get() {
+        throw Error('Unsupported Error cause getter must not run');
+      }
+    }),
+    new Error('same', { cause: 2 })
+  ],
   [new Float64Array([1]), new Float64Array([2])],
   [
     {

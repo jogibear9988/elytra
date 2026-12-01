@@ -88,6 +88,75 @@ b.self = b;
 
 outcome('cycles', () => assert.deepStrictEqual(a, b));
 
+const causeError = (cause) => new TypeError('outer', { cause });
+
+const errorWithHiddenList = (value) =>
+  Object.defineProperty(new Error('outer'), 'errors', { value });
+
+const circularError = () => {
+  const error = new Error('circular');
+  Object.defineProperty(error, 'cause', { value: { self: error } });
+  return error;
+};
+
+outcome('error-cause-equal', () =>
+  assert.deepStrictEqual(causeError({ field: [1] }), causeError({ field: [1] }))
+);
+
+outcome('error-cause-mismatch', () =>
+  assert.deepStrictEqual(causeError({ field: [1] }), causeError({ field: [2] }))
+);
+
+outcome('error-cause-absent', () =>
+  assert.deepStrictEqual(causeError(undefined), new TypeError('outer'))
+);
+
+outcome('error-cause-loose', () => assert.deepEqual(causeError(5), causeError('5')));
+
+outcome('error-cause-negative', () => strict.notDeepEqual(causeError(5), causeError('5')));
+
+outcome('error-cause-negative-fails', () =>
+  assert.notDeepStrictEqual(causeError({ n: 1 }), causeError({ n: 1 }))
+);
+
+outcome('error-cause-circular', () => assert.deepStrictEqual(circularError(), circularError()));
+
+outcome('error-name-loose', () =>
+  assert.deepEqual(
+    Object.defineProperty(new Error('outer'), 'name', { value: 5 }),
+    Object.defineProperty(new Error('outer'), 'name', { value: '5' })
+  )
+);
+
+outcome('error-list-even-on-plain-error', () =>
+  assert.deepStrictEqual(errorWithHiddenList([1]), errorWithHiddenList([2]))
+);
+
+outcome('error-list-absent-undefined', () =>
+  assert.deepStrictEqual(errorWithHiddenList(undefined), new Error('outer'))
+);
+
+outcome('aggregate-order', () =>
+  assert.notDeepStrictEqual(
+    new AggregateError([1, 2], 'outer'),
+    new AggregateError([2, 1], 'outer')
+  )
+);
+
+outcome('aggregate-nested', () =>
+  assert.deepStrictEqual(
+    new AggregateError([causeError(3)], 'outer'),
+    new AggregateError([causeError(3)], 'outer')
+  )
+);
+
+outcome('error-stack-ignored', () =>
+  assert.deepStrictEqual(
+    Object.defineProperty(new Error('outer'), 'stack', { value: 'stack A' }),
+    Object.defineProperty(new Error('outer'), 'stack', { value: 'stack B' })
+  )
+);
+
 const symbol = Symbol('key');
 
 outcome('symbols', () => assert.deepStrictEqual({ [symbol]: 1 }, { [symbol]: 2 }));

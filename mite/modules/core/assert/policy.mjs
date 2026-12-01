@@ -55,8 +55,24 @@ export function checkDeepValues(actual, expected) {
     if (tag === '[object RegExp]' && value.lastIndex !== 0) {
       unavailable('stateful RegExp comparison');
     }
-    if (tag === '[object Error]' && ('cause' in value || 'errors' in value)) {
-      unavailable('Error cause/AggregateError comparison');
+    if (tag === '[object Error]') {
+      for (const key of ['name', 'message', 'cause', 'errors']) {
+        let depthLeft = 256 - depth;
+        for (let source = value; source !== null; source = Object.getPrototypeOf(source)) {
+          if (depthLeft-- < 0) {
+            unavailable('Error comparison beyond the supported prototype budget');
+          }
+          const descriptor = Object.getOwnPropertyDescriptor(source, key);
+          if (!descriptor) {
+            continue;
+          }
+          if (!('value' in descriptor)) {
+            unavailable('Error comparison through accessors');
+          }
+          visit(descriptor.value, depth + 1);
+          break;
+        }
+      }
     }
     if (tag === '[object Map]') {
       for (const [key, item] of Map.prototype.entries.call(value)) {

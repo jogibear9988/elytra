@@ -21350,3 +21350,20 @@ individually because Mite's node:assert deep Error comparison is still
 partial. The documentation site passed 28,426 link and resource checks.
 All 172 standalone Release tests passed. Hosted platform acceptance
 remains open.
+
+## Compare Error causes and AggregateError lists in node:assert
+
+The pinned assertion provider compares Error name, message, cause and
+errors list through its recursive comparison after registering the pair
+for cycle handling. This preserves strict and loose comparison, catches
+absent versus explicit undefined causes, and leaves normal stack text
+outside the comparison. The policy checks non-enumerable Error fields
+before invoking the provider and still rejects unsupported nested values
+and accessors.
+
+The Node 24.15, native macOS ARM64 Mite, embedded Mite host and
+Firefly-as-Node differential passed nested and circular causes,
+positive and negative strict assertions, loose coercion, ordered
+AggregateError lists and unchanged assertion metadata.
+All 172 standalone Release tests and 28,427 documentation links and
+resources passed. Hosted platform acceptance remains open.

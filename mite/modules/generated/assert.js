@@ -4596,6 +4596,7 @@ var require_comparisons = __commonJS({
     var kIsArray = 1;
     var kIsSet = 2;
     var kIsMap = 3;
+    var kIsError = 4;
     function areSimilarRegExps(a, b) {
       return regexFlagsSupported ? a.source === b.source && a.flags === b.flags : RegExp.prototype.toString.call(a) === RegExp.prototype.toString.call(b);
     }
@@ -4690,9 +4691,10 @@ var require_comparisons = __commonJS({
           return false;
         }
       } else if (isNativeError(val1) || val1 instanceof Error) {
-        if (val1.message !== val2.message || val1.name !== val2.name) {
+        if (!(isNativeError(val2) || val2 instanceof Error)) {
           return false;
         }
+        return keyCheck(val1, val2, strict, memos, kIsError);
       } else if (isArrayBufferView(val1)) {
         if (!strict && (isFloat32Array(val1) || isFloat64Array(val1))) {
           if (!areSimilarFloatArrays(val1, val2)) {
@@ -4741,7 +4743,7 @@ var require_comparisons = __commonJS({
       }
       var i = 0;
       for (; i < aKeys.length; i++) {
-        if (!hasOwnProperty(val2, aKeys[i])) {
+        if (!hasOwnProperty(val2, aKeys[i]) || iterationType === kIsError && !propertyIsEnumerable(val2, aKeys[i])) {
           return false;
         }
       }
@@ -4772,7 +4774,7 @@ var require_comparisons = __commonJS({
           }
         }
       }
-      if (aKeys.length === 0 && (iterationType === kNoIterator || iterationType === kIsArray && val1.length === 0 || val1.size === 0)) {
+      if (iterationType !== kIsError && aKeys.length === 0 && (iterationType === kNoIterator || iterationType === kIsArray && val1.length === 0 || val1.size === 0)) {
         return true;
       }
       if (memos === void 0) {
@@ -4928,6 +4930,16 @@ var require_comparisons = __commonJS({
       return true;
     }
     function objEquiv(a, b, strict, keys, memos, iterationType) {
+      if (iterationType === kIsError) {
+        if (hasOwnProperty(a, "cause") !== hasOwnProperty(b, "cause")) {
+          return false;
+        }
+        for (const field of ["name", "message", "cause", "errors"]) {
+          if (!propertyIsEnumerable(b, field) && !innerDeepEqual(a[field], b[field], strict, memos)) {
+            return false;
+          }
+        }
+      }
       var i = 0;
       if (iterationType === kIsSet) {
         if (!setEquiv(a, b, strict, memos)) {
@@ -5576,8 +5588,24 @@ function checkDeepValues(actual, expected) {
     if (tag === "[object RegExp]" && value.lastIndex !== 0) {
       unavailable("stateful RegExp comparison");
     }
-    if (tag === "[object Error]" && ("cause" in value || "errors" in value)) {
-      unavailable("Error cause/AggregateError comparison");
+    if (tag === "[object Error]") {
+      for (const key of ["name", "message", "cause", "errors"]) {
+        let depthLeft = 256 - depth;
+        for (let source = value; source !== null; source = Object.getPrototypeOf(source)) {
+          if (depthLeft-- < 0) {
+            unavailable("Error comparison beyond the supported prototype budget");
+          }
+          const descriptor = Object.getOwnPropertyDescriptor(source, key);
+          if (!descriptor) {
+            continue;
+          }
+          if (!("value" in descriptor)) {
+            unavailable("Error comparison through accessors");
+          }
+          visit(descriptor.value, depth + 1);
+          break;
+        }
+      }
     }
     if (tag === "[object Map]") {
       for (const [key, item] of Map.prototype.entries.call(value)) {

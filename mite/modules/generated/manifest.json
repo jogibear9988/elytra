@@ -1,6 +1,6 @@
 {
   "generator": "esbuild 0.25.12",
-  "builderSha256": "d218201c2ef4eb84cfa2fcfe0038c8d573175bd4071061fb3147958dba8cbe28",
+  "builderSha256": "eb355aed9dd2e198a254fcbd7731ad76f41d4c5cd46b0471ef36ae15c9b2bd93",
   "lockSha256": "35684537c3d2e34f7c72fb9ab980fcdcb763f2fbacfb7c9cdb2bbb9b562ae335",
   "files": {
     "events.js": "ff0c002c9ae7345cb19af4f714e301d1972674d44cd93cce82695d0ecf38c63f",
@@ -50,7 +50,7 @@
     "web-globals.LICENSE.txt": "eb3ca84ead2bd450fd4ecd2e1d1940fc4aa0b833052066d80f6c31d65646339e",
     "fetch-data.js": "7fcfe4e544c5a8770e8aa6a945fd59f25295a393743e2fae30c997454188850f",
     "fetch-data.LICENSE.txt": "6170ed642e328feaba161e081af2a773f0e65e03d9d0c6b33ce9a7ded141df1c",
-    "assert.js": "995adcc67dc76557179a101cdf70fa02a58f9957e6d1ae1035afce38feae5974",
+    "assert.js": "847dfe7b6eb178f4fce26732056dd496757b648b057eeb1d6c32ff9ef2cc26a5",
     "assert.LICENSE.txt": "2d67ddc32017e48def6ff2a11589e93142ef35af9c9722d8c82949e9b9352406",
     "cjs-lexer.js": "b5574951e30fd77278eb3350bc707ba6365c83feae95859b45ceaa84f22c054a",
     "cjs-lexer.LICENSE.txt": "7c4d73f29d72d2973dba0e32b211e4ba5de45aa76f60cf873d53746b792614dc",
@@ -1274,6 +1274,7 @@
     }
   },
   "sources": {
+    "tooling/runtime-js/assert-comparisons-source.mjs": "f4d9ccb494a3fc8b6b5d5952ba977d3ba36a4861296ce07f8fad81aab7c5bb49",
     "tooling/runtime-js/factories.mjs": "80a6bcb7b32dd499c7d8c1042a9b0e4ba91c1256502711d00d5d684fb59ed392",
     "tooling/runtime-js/modules.json": "b9dfee2f1d19f8746d3fdd169f91186caf5f86fd4a01c7c984894fe5840dbc8c",
     "tooling/runtime-js/ws-engine-source.mjs": "8362e33fe524caeff505667086fffbc47be234d0da1316d18e5718bf52ca8881",
@@ -1388,7 +1389,7 @@
     "mite/runtime/bootstrap/fetch/data/provider-streams.mjs": "6c159075f46ee90a8f4e2645d79894e06773440e33200af4d98e9d9b74eb3e8e",
     "tooling/runtime-js/fetch-data-entry.mjs": "5d3072dfd282235d91c238fdc3ae1dc3cf7ec6e5291e818f16abfc3428848bbf",
     "tooling/runtime-js/fetch-data-globals.mjs": "d34f9c5241e7918f860a30be84b2a8e360ef18c378f19cf93c3523da2dc507a3",
-    "mite/modules/core/assert/policy.mjs": "e67d12a43ab6516a104fc891b738e30a7259f2f7e7e0b13d5bc576e254995f14",
+    "mite/modules/core/assert/policy.mjs": "ee83a9ebb282703a10c1c1a4b9d634024fcb78ee3392288ffeb6e9ec537fcc49",
     "tooling/runtime-js/assert-entry.mjs": "d7ccd57f4c9832f0f6216e02a05d30d0776d04271196604efb2ea8188c8ca0ae",
     "tooling/runtime-js/cjs-lexer-entry.mjs": "f1304a2a68ce4969872ec468033241a2ff1f81363be51cb61c6733f2deac7b5a",
     "tooling/runtime-js/ws-engine-entry.mjs": "96cfbd12c4e76889f7fd7ff6d1be0a5b580cdea565c57eb98ff7e979d4ea4a5c"

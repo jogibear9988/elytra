@@ -37,15 +37,17 @@ Only the enumerated/tested subset is claimed, not complete current Node coverage
 
 Supported deep cases include primitives, ordinary enumerable data properties,
 arrays/sparse arrays, cycles, symbol keys, prototype distinctions in strict mode,
-valid Dates, RegExp with zero lastIndex, basic Errors, Maps/Sets, ArrayBuffer,
-DataView, integer typed arrays/Buffer and supported boxed primitives. Legacy loose
-comparison retains its coercive rules. Exact graphs/collection matching beyond the
+valid Dates, RegExp with zero lastIndex, Errors, Maps/Sets, ArrayBuffer, DataView,
+integer typed arrays/Buffer and supported boxed primitives. Error comparisons
+include the name, message, cause and errors list, including non-enumerable
+data properties and cycles. They skip ordinary non-enumerable stacks. Legacy
+loose comparison retains its coercive rules. Exact graphs/collection matching beyond the
 accepted cases remain partial.
 
 Known unverified modern cases fail with ERR_MITE_UNSUPPORTED_API before a successful
 deep comparison can be reported: Promise/weak collections/WeakRef and unknown branded
 objects, Float/BigInt typed arrays and boxed BigInt, invalid Dates, stateful RegExp,
-Error cause/AggregateError state, custom own comparison tags and enumerable accessors.
+Error comparison fields defined as accessors, custom own comparison tags and enumerable accessors.
 Traversal is limited to 10,000 distinct objects and depth 256. Identical top-level
 objects retain identity semantics. Exception object patterns also check guarded
 comparison values before reporting success. These restrictions apply to both

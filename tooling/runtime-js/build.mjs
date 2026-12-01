@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import composeAssertComparisons from './assert-comparisons-source.mjs';
 import { compileFactory } from './factories.mjs';
 import { verifyWebSocketSources } from './ws-engine-source.mjs';
 import { composeReadableSource, verifyReadableSources } from './streams/readable-source.mjs';
@@ -116,6 +117,7 @@ function save(name, text, manifest) {
     throw Error('Install the pinned runtime-js lockfile');
   }
   for (const source of [
+    'tooling/runtime-js/assert-comparisons-source.mjs',
     'tooling/runtime-js/factories.mjs',
     'tooling/runtime-js/modules.json',
     'tooling/runtime-js/ws-engine-source.mjs',
@@ -238,9 +240,7 @@ function save(name, text, manifest) {
               );
             }
             if (name === 'assert') {
-              // Compose only these audited legacy-provider NaN seams in memory.
-              // Package files stay unchanged; source/builder/output hashes and
-              // original notices remain in the normal reproducibility manifest.
+              // Compose audited compatibility changes without changing the installed provider.
               build.onLoad(
                 {
                   filter:
@@ -248,23 +248,19 @@ function save(name, text, manifest) {
                 },
                 (args) => {
                   let contents = fs.readFileSync(args.path, 'utf8');
-                  const changes = args.path.endsWith('comparisons.js')
-                    ? [
-                        [
-                          'return val1 == val2;',
-                          'return val1 == val2 || (val1 !== val1 && val2 !== val2);'
-                        ]
-                      ]
-                    : [
-                        [
-                          'if (actual != expected) {',
-                          'if (actual != expected && !(actual !== actual && expected !== expected)) {'
-                        ],
-                        [
-                          'if (actual == expected) {',
-                          'if (actual == expected || (actual !== actual && expected !== expected)) {'
-                        ]
-                      ];
+                  if (args.path.endsWith('comparisons.js')) {
+                    return { contents: composeAssertComparisons(contents), loader: 'js' };
+                  }
+                  const changes = [
+                    [
+                      'if (actual != expected) {',
+                      'if (actual != expected && !(actual !== actual && expected !== expected)) {'
+                    ],
+                    [
+                      'if (actual == expected) {',
+                      'if (actual == expected || (actual !== actual && expected !== expected)) {'
+                    ]
+                  ];
                   for (const [before, after] of changes) {
                     if (contents.split(before).length !== 2) {
                       throw Error('Assert provider NaN seam changed: ' + args.path);
