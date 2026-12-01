@@ -20913,3 +20913,14 @@ SHA-256. A ranged request followed the allowed CDN redirect and returned
 the Windows executable signature with the same advertised size. All eight
 local downloader tests passed, including simulated API rejection for LLVM
 and PCRE2. A fresh hosted Windows job must verify installation.
+
+## Verify extension-host DNS across a Workbench folder switch
+
+The Workbench fixture now records the effective `node:dns` order and the
+presence of the IPv4-first startup argument in each native extension host.
+The parent checks both nonce-bound records during a same-window folder
+switch. The corrected `677f1ade2` offscreen runtime passed with a real
+CommonJS extension, workspace switch, editor save and independent byte
+readback, terminal exit 17, and three timed parent-liveness continuations.
+It exited naturally with no cleanup signals. The signed Cocoa package is
+being checked separately with the default title bar.

@@ -1,5 +1,6 @@
 /** Exercise Code-OSS through its public extension API. */
 import * as vscode from 'vscode';
+import { getDefaultResultOrder } from 'node:dns';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import process from 'node:process';
 
@@ -111,15 +112,23 @@ export async function run() {
     reply.nonce === config.nonce && reply.activations === 1 && reply.extensionId === extension.id,
     'Registered command crosses the actual API'
   );
+  const dns = {
+    resultOrder: getDefaultResultOrder(),
+    startupFlag: process.execArgv.includes('--dns-result-order=ipv4first')
+  };
   if (config.workspaceSwitch) {
     const { initialFolder, targetFolder, record } = config.workspaceSwitch;
     const folders = vscode.workspace.workspaceFolders;
     check(folders?.length === 1, 'Expected one opened workspace folder');
     const folder = folders[0].uri.fsPath;
     if (folder === initialFolder) {
-      await writeFile(record, JSON.stringify({ nonce: config.nonce, pid: process.pid }) + '\n', {
-        flag: 'wx'
-      });
+      await writeFile(
+        record,
+        JSON.stringify({ nonce: config.nonce, pid: process.pid, dns }) + '\n',
+        {
+          flag: 'wx'
+        }
+      );
       await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(targetFolder), {
         forceReuseWindow: true,
         noRecentEntry: true
@@ -162,6 +171,7 @@ export async function run() {
     extensionId: extension.id,
     pid: process.pid,
     runtimeMite: typeof process.versions.mite === 'string',
+    dns,
     activated: true,
     command: true,
     opened: true,

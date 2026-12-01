@@ -717,11 +717,18 @@ def main():
             raise RuntimeError("No authenticated current extension-test result")
         if not tree or result.get("pid") not in tree.members or result["pid"] == process.pid:
             raise RuntimeError("Result did not originate from an observed owned extension host")
+        expected_dns = {"resultOrder": "ipv4first", "startupFlag": True}
+        if result.get("dns") != expected_dns:
+            raise RuntimeError("The owned extension host did not start with IPv4-first DNS")
         if args.workspace_switch:
             transition = Path(config["workspaceSwitch"]["record"])
             if not transition.is_file() or transition.stat().st_size > 4096:
                 raise RuntimeError("No owned workspace switch request")
             record = json.loads(transition.read_text())
+            if record.get("dns") != expected_dns:
+                raise RuntimeError(
+                    "The initial owned extension host did not start with IPv4-first DNS"
+                )
             window_ids = re.findall(
                 r"window#load: attempt to load window \(id: ([0-9]+)\)",
                 (state / "run.log").read_text(errors="replace"),
@@ -773,6 +780,7 @@ def main():
                 "schema": 1,
                 "accepted": True,
                 "extensionFormat": args.extension_format,
+                "dns": result["dns"],
                 **({"workspaceSwitched": True} if args.workspace_switch else {}),
                 **({"parentLiveness": True} if args.parent_liveness else {}),
                 **(
@@ -797,6 +805,7 @@ def main():
         print(
             "PASS actual CodeOSS extension activation, command, editor WorkspaceEdit/save and independent native readback"
         )
+        print("PASS actual CodeOSS extension host IPv4-first DNS and startup flag")
         if args.workspace_switch:
             print("PASS actual CodeOSS same-window folder switch and new extension host")
         if args.parent_liveness:

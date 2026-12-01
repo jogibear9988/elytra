@@ -4,6 +4,9 @@ This ordinary ESM development extension and extension-test runner use the real
 `vscode` API. They require successful extension startup, register/invoke a command,
 open an owned file in a real editor, apply a WorkspaceEdit and save. The parent
 runner independently verifies the saved bytes and the nonce-bound result.
+The result also verifies that the native extension host retained the pinned
+`--dns-result-order=ipv4first` option and that `node:dns` applied it. The
+workspace-switch case checks this setting in both extension hosts.
 
 The default extension stays ESM. `--extension-format commonjs` selects the
 explicit `.cjs` compatibility fixture using the same original extension scanner
