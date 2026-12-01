@@ -74,6 +74,8 @@ authorities are rejected before they are read. Dependency aliases inside the tre
 including pnpm links and `out → src`, remain genuine relative links. Absolute,
 dangling or escaping links, payload changes, missing files and unrecorded additions
 are rejected. Finder metadata is excluded from the seal.
+The verifier also checks the pinned original device ID package files, including
+its loader, storage implementation and license, against their upstream hashes.
 
 Executable-bit inventory checks describe the native mode reported by the host.
 Windows Python `chmod` does not provide POSIX execute-bit semantics; a source-only

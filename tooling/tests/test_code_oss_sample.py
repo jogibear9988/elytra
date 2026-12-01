@@ -6,6 +6,7 @@ import _support
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from unittest.mock import patch
 from package_macos import stage_bundle
 from build_code_oss import (
     ADAPTERS,
+    DEVICE_ID_PIN,
     ENTRY,
     INVENTORY,
     PIN,
@@ -39,6 +41,11 @@ def fixture(root, *, physical=False):
     (root / "package.json").write_text(json.dumps({"name": "synthetic-code-oss-control"}))
     (root / "src/main.js").write_text("// Synthetic source-control input, not a native app.\n")
     (root / "LICENSE.txt").write_text("fixture notice\n")
+    device_id_pin = json.loads(DEVICE_ID_PIN.read_text(encoding="utf-8"))
+    for name in device_id_pin["files"]:
+        target = root / "node_modules" / device_id_pin["package"] / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(DEVICE_ID_PIN.parent / name, target)
     (root / "ELYTRA-COMPILE.json").write_text(
         json.dumps(
             {
@@ -114,6 +121,23 @@ def check_macos_package_seal(root):
             assert "differs from the verified source metadata" in str(error), error
         else:
             raise AssertionError("Package accepted a resealed replacement Code-OSS sample")
+
+
+def check_resealed_device_id(root):
+    root.mkdir()
+    original_metadata = fixture(root)
+    target = root / "node_modules/@vscode/deviceid/dist/devdeviceid.js"
+    target.write_bytes(target.read_bytes() + b"\n// rewrote UUID loader\n")
+    (root / INVENTORY).write_text(json.dumps(inventory(root)))
+    (root / "BUILD.json").write_text(
+        json.dumps(original_metadata | {"inventorySha256": digest(root / INVENTORY)})
+    )
+    try:
+        verify_sample(root)
+    except ValueError as error:
+        assert str(error) == "Code-OSS original device ID file differs: dist/devdeviceid.js"
+    else:
+        raise AssertionError("Resealed replacement for the original device ID package accepted")
 
 
 def check_default_entry(root):
@@ -236,6 +260,7 @@ def main():
         root = Path(directory).resolve()
         check_default_entry(root / "entry")
         check_macos_package_seal(root / "macos-package-seal")
+        check_resealed_device_id(root / "resealed-device-id")
         pruning = root / "prebuilds"
         pruning.mkdir()
         check_prebuild_pruning(pruning)

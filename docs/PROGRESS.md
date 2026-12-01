@@ -21548,3 +21548,27 @@ edited or unowned output, and 28,513 documentation links and resources
 passed. Existing stages with the old adaptation record require a
 fresh stage. A full desktop rebuild with the retired adapter and
 native Windows registry validation remain open.
+
+## Verify the rebuilt Code-OSS Workbench with original device ID sources
+
+The sample verifier checks the pinned deviceid loader, storage, package
+metadata and license in addition to the general payload inventory. The
+source fixture proves that updating inventory and metadata hashes cannot
+make an edited UUID loader acceptable.
+
+A fresh macOS ARM64 sample compiled 12,348 pinned Code-OSS files and
+staged 558 static extension files. The sealed sample contains six active
+package adapters and the byte-exact original deviceid package. The
+rebuilt Firefly Release offscreen frontend opened the Workbench,
+activated a CommonJS extension, switched folders in the same window,
+edited and saved a real file and read it back independently. The
+parent-liveness checks and the owned Bash terminal workflow also passed,
+including exit 17 and physical output readback. The app exited zero and
+all owned processes stopped without cleanup signals. The temporary
+payload and profile were removed with Finder metadata and compact
+acceptance evidence preserved.
+
+The sample integrity suite and 28,514 documentation link/resource checks
+passed. This run covers the verified source sample and offscreen desktop
+workflow. The new Cocoa bundle and native Windows registry path require
+separate acceptance.

@@ -18,6 +18,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tooling/code_oss/builtin-extensions-pin.json"
+DEVICE_ID_PIN = ROOT / "vendor/deviceid/manifest.json"
 INVENTORY = "ELYTRA-SAMPLE-FILES.json"
 ADAPTERS = ("policy-watcher", "pty", "native-keymap", "sqlite", "undici", "fs-copyfile")
 FOUNDRY_VERSION = "2.2.1"
@@ -185,6 +186,20 @@ def verify_sample(application, *, require_physical=False):
     files = inventory(application, physical_only=physical)
     if json.loads((application / INVENTORY).read_text()) != files:
         raise ValueError("Code-OSS sample payload drifted after compilation")
+    # The original package is a runtime compatibility input. A newly sealed
+    # inventory must not legitimize an older rewritten UUID or storage loader.
+    pinned = json.loads(DEVICE_ID_PIN.read_text(encoding="utf-8"))
+    package = (application / "node_modules" / pinned["package"]).resolve()
+    if not package.is_relative_to(application / "node_modules"):
+        raise ValueError("Code-OSS device ID package escapes node_modules")
+    for name, record in pinned["files"].items():
+        target = (package / name).resolve()
+        if (
+            not target.is_relative_to(package)
+            or not target.is_file()
+            or digest(target) != record["sha256"]
+        ):
+            raise ValueError("Code-OSS original device ID file differs: " + name)
     if physical:
 
         def tree(prefix):
