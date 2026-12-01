@@ -287,6 +287,14 @@ public:
             // https://github.com/microsoft/win32metadata/blob/main/generation/WinSDK/RecompiledIdlHeaders/shared/fwpmtypes.h
             m_keywords = read_option(FWPM_ENGINE_NET_EVENT_MATCH_ANY_KEYWORDS);
 
+            // A read-only probe can still exercise Winsock when event collection is disabled.
+            // No event will be available to corroborate a pending connection in this mode.
+            if (!audit
+                && (m_collection.status == ERROR_ACCESS_DENIED
+                    || (m_collection.status == ERROR_SUCCESS && m_collection.type == FWP_UINT32
+                        && m_collection.value == 0)))
+                return;
+
             check(m_collection.status == ERROR_SUCCESS && m_collection.type == FWP_UINT32
                     && m_collection.value == 1,
                 "WFP collection disabled/unreadable; no global setting changed");
@@ -357,6 +365,10 @@ public:
             m_end = timestamp(exit);
 
             check(m_begin != 0 && m_end >= m_begin, "WFP exact child lifetime window");
+
+            if (!m_subscription)
+                return;
+
             // Kernel notification delivery may lag the event timestamp. Retain
             // only events inside the closed child window, with a fixed wait.
             m_received.wait_for(

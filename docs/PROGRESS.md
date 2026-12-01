@@ -20940,3 +20940,23 @@ The stripped Designer package measures 283.5 MiB. Code-OSS measures
 sizes. Hosted release readiness remains open. On the pushed runtime and test
 commit, style run `46668528988` passed and Windows AppContainer run
 `46668528730` still returned no required Windows Filtering Platform event.
+
+## Exercise AppContainer sockets with read-only WFP access
+
+In the running Windows 11 ARM64 VM, the standalone sandbox compiled with
+native ARM64 MSVC and the suspended-child and broker-death checks passed.
+The ordinary guest user could open WFP but received access denied reading
+its event collection settings, before the worker attempted the socket.
+The read-only observer now permits the socket probe in that case and when
+collection is explicitly off. It retains the process identity and reports
+empty WFP evidence. Explicit CI audit mode still requires WFP collection
+and verifies restoration. A timeout without independent evidence still fails.
+
+The native rerun reached a live listener, returned `WSAPoll` timeout with
+policy diagnosis `NONE`, and preserved all six other worker checks. The
+system Security log independently recorded Windows event 5157 for the exact
+localhost TCP endpoints, naming the receiver's Python PID and `AppContainer
+Loopback` as its filter origin. This identifies a distinct observation path.
+It must bind the native child lifetime, both ports, and the actual listener
+identity before it can establish a denial. No audit settings changed in
+this VM. Seven source controls and four verifier controls passed.
