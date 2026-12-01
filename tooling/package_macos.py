@@ -60,6 +60,17 @@ def check_helpers(source, destination, helpers):
             raise RuntimeError("Packaged helper entitlements/flags changed: " + helper)
 
 
+def stage_browser_resources(source, destination):
+    """Copy LibWeb resources without the Ladybird desktop app’s branding."""
+
+    def omit_browser_branding(directory, names):
+        if Path(directory) != source:
+            return []
+        return [name for name in names if name in {"Assets.car", "app_icon.icns"}]
+
+    shutil.copytree(source, destination, dirs_exist_ok=True, ignore=omit_browser_branding)
+
+
 def stage_bundle(
     build,
     application,
@@ -95,7 +106,7 @@ def stage_bundle(
     resources.mkdir()
     # Physical resources keep sandbox access inside the new bundle.
     upstream = build / "bin/Ladybird.app/Contents"
-    shutil.copytree(upstream / "Resources", resources, dirs_exist_ok=True)
+    stage_browser_resources(upstream / "Resources", resources)
     icu_data = stage_runtime_icu_data(build, resources / "icu", destination)
     dependency_lock = application / "designer-package-lock.json"
     dependency_root = application / "web/node_modules"

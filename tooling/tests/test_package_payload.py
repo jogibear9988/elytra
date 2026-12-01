@@ -79,6 +79,27 @@ class AppPayload(unittest.TestCase):
 
 
 class MacHelperInventory(unittest.TestCase):
+    def test_macos_keeps_engine_resources_without_browser_bundle_branding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "sdk"
+            source.mkdir()
+            (source / "Assets.car").write_bytes(b"browser app assets")
+            (source / "app_icon.icns").write_bytes(b"browser app icon")
+            engine = source / "ladybird"
+            engine.mkdir()
+            (engine / "app_icon.icns").write_bytes(b"nested engine resource")
+            (engine / "about.html").write_bytes(b"engine page")
+            destination = root / "Resources"
+            package_macos.stage_browser_resources(source, destination)
+            self.assertFalse((destination / "Assets.car").exists())
+            self.assertFalse((destination / "app_icon.icns").exists())
+            self.assertEqual(
+                (destination / "ladybird/app_icon.icns").read_bytes(), b"nested engine resource"
+            )
+            self.assertEqual((destination / "ladybird/about.html").read_bytes(), b"engine page")
+            self.assertTrue((source / "Assets.car").is_file())
+
     def test_native_helper_inventory_preserves_roles_and_executable_names(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

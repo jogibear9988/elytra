@@ -325,3 +325,19 @@ this is a practical artifact comparison, not an isolated optimization benchmark.
 This acceptance predates subsequent native bridge/world-job/TCP refactors and
 does not establish the new Linux package, Windows desktop, notarization or older
 macOS compatibility. Newer source builds retain their own native gates.
+
+## Browser branding in macOS app bundles
+
+Firefly packages the engine resources without the Ladybird desktop app's
+top-level `Assets.car` and `app_icon.icns`. Firefly's generated bundle
+metadata does not reference these browser graphics. The native helper
+inventory, engine resources, fonts and dylib dependencies retain their
+existing handling.
+
+The local macOS ARM64 Designer uses production bundled web assets and
+stripped native code from the Ladybird `677f1ade2` SDK. Its uncompressed
+bundle contains 290,152,835 bytes (276.71 MiB). The omitted branding
+accounts for 1,968,338 source bytes (1.88 MiB). This local build used
+the standard Release compiler profile. It also includes the follow-up
+Designer asset pruning, so the change from earlier totals is not an
+isolated measurement of the branding change.

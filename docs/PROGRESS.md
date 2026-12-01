@@ -21407,3 +21407,26 @@ round trip and 90 imported OPFS worker cases. Its controller now
 acknowledges that the test-only GC hook is enabled before the partition
 fixture creates its windows. The Linux clone path awaits native
 acceptance, and cross-worker Blob serialization still copies bytes.
+
+## Omit unused Ladybird desktop branding from macOS app bundles
+
+Firefly's bundle metadata does not reference the upstream browser's
+top-level Assets.car and app_icon.icns. The packager now omits those two
+files while retaining the engine resource tree. Checking all packaged
+helpers, including those represented as SDK symlinks, showed that every
+physical SDK dylib is needed. No dylibs were pruned.
+
+A fresh production bundled Designer on the 677f1ade2 standard macOS ARM64
+Release SDK measured 290,152,835 bytes (276.71 MiB) after stripping and
+signing. The two omitted assets account for 1,968,338 bytes (1.88 MiB).
+That local measurement also includes earlier Designer dependency
+pruning. The moved bundle passed strict signature verification, served
+its production assets and opened its real editor with Monaco and window
+controls. Temporary packaging fixtures were removed. The payload tests,
+source style and 28,431 documentation links and resources passed.
+
+The older standard macOS run `46747364754` confirmed the already fixed
+tracing test failure. The obsolete optimized run `46761022844` was
+canceled before it acquired a runner. The optimized run `46765316655`
+then started on the current release candidate. This packaging change
+stays on the independent follow-up branch.
