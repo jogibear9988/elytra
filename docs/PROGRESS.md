@@ -21367,3 +21367,21 @@ positive and negative strict assertions, loose coercion, ordered
 AggregateError lists and unchanged assertion metadata.
 All 172 standalone Release tests and 28,427 documentation links and
 resources passed. Hosted platform acceptance remains open.
+
+## Use the selected type for File System Access save names
+
+The native save chooser receives structured filters from
+showSaveFilePicker. It selects a filter matching an existing suggested
+extension. An extensionless name inherits the selected filter's first
+simple suffix. Selecting All files clears the default. Firefly skips
+.lnk and .local when choosing default extensions. The change is in the
+Firefly chooser and does not change the Ladybird patch set.
+
+The macOS ARM64 Release build and hidden Qt picker passed checks for
+compound and case-insensitive matches, existing and extensionless names,
+changing filters and excluded default suffixes. The production renderer
+fixture saved an extensionless JavaScript suggestion as result.txt and
+read back the expected bytes. The browser suite also passed 90 imported
+OPFS worker cases. The style gate, pristine pin and 28,428 documentation
+links and resources passed. Interactive OS dialogs and native Linux and
+Windows acceptance for this change remain open.

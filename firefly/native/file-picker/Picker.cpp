@@ -1,10 +1,13 @@
 /** Own one nonmodal chooser per view and retire it before navigation/crash/destruction. */
 #include "Picker.h"
+#include <AK/CharacterTypes.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/MimeData.h>
 #include <QCheckBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QHash>
 #include <QMessageBox>
 #include <QMimeDatabase>
 #include <QWidget>
@@ -15,6 +18,61 @@ namespace {
     {
         auto bytes = value.to_byte_string();
         return QString::fromUtf8(bytes.characters(), bytes.length());
+    }
+
+    QString default_suffix(QStringList const& patterns)
+    {
+        for (auto const& pattern : patterns) {
+            if (!pattern.startsWith("*.") || pattern.size() <= 2 || pattern.endsWith('.'))
+                continue;
+            auto suffix = pattern.sliced(2);
+            if (suffix.section('.', -1).toLower() == "lnk"
+                || suffix.section('.', -1).toLower() == "local")
+                continue;
+            bool simple = true;
+            for (auto ch : suffix) {
+                auto c = ch.unicode();
+                if (c > 127
+                    || (!is_ascii_alphanumeric(static_cast<char>(c)) && c != '.' && c != '+')) {
+                    simple = false;
+                    break;
+                }
+            }
+
+            if (simple)
+                return suffix;
+        }
+
+        return {};
+    }
+
+    void apply_name_filters(QFileDialog& dialog, FilePicker::Selection const& selection)
+    {
+        QStringList names;
+        QString matching_filter;
+        QHash<QString, QString> suffixes;
+        bool saving = selection.mode == FilePicker::Mode::SaveFile;
+        bool suggested_has_suffix = !QFileInfo(selection.suggested_name).suffix().isEmpty();
+        for (auto const& filter : selection.name_filters) {
+            auto display = filter.label + " (" + filter.patterns.join(' ') + ')';
+            names.append(display);
+            if (!saving)
+                continue;
+            suffixes.insert(display, default_suffix(filter.patterns));
+            if (matching_filter.isEmpty() && suggested_has_suffix
+                && QDir::match(filter.patterns, selection.suggested_name))
+                matching_filter = display;
+        }
+
+        dialog.setNameFilters(names);
+        if (!saving)
+            return;
+        if (!matching_filter.isEmpty())
+            dialog.selectNameFilter(matching_filter);
+        dialog.setDefaultSuffix(suffixes.value(dialog.selectedNameFilter()));
+        QObject::connect(&dialog, &QFileDialog::filterSelected, &dialog,
+            [&dialog, suffixes = move(suffixes)](
+                QString const& selected) { dialog.setDefaultSuffix(suffixes.value(selected)); });
     }
 
     QString filters(Web::HTML::FileFilter const& accepted)
@@ -282,7 +340,7 @@ bool FilePicker::request_selection(Selection const& selection, PathCompletion co
         if (selection.name_filters.isEmpty())
             dialog->setNameFilter(filters(selection.accepted_types));
         else
-            dialog->setNameFilters(selection.name_filters);
+            apply_name_filters(*dialog, selection);
     }
 
     if (!name.isEmpty())

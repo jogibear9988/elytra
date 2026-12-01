@@ -9,6 +9,7 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -96,9 +97,20 @@ public:
                 case 7:
                     dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
                     break;
-                case 3:
-                    dialog->selectFile(qEnvironmentVariable("ELYTRA_TEST_SAVE_FILE"));
+                case 3: {
+                    auto paths = dialog->selectedFiles();
+                    auto expected = QFileInfo(qEnvironmentVariable("ELYTRA_TEST_SAVE_FILE"));
+                    if (dialog->defaultSuffix() != "txt" || paths.size() != 1
+                        || QFileInfo(paths[0]).fileName() != expected.fileName()
+                        || QFileInfo(paths[0]).dir().canonicalPath()
+                            != expected.dir().canonicalPath()) {
+                        qFatal("Incorrect save suggestion (suffix=%s, paths=%s)",
+                            qPrintable(dialog->defaultSuffix()), qPrintable(paths.join(", ")));
+                    }
+
                     break;
+                }
+
                 case 4: {
                     auto expected = QDir(qEnvironmentVariable("ELYTRA_TEST_OPEN_DIRECTORY"));
                     if (dialog->directory().canonicalPath() != expected.canonicalPath())

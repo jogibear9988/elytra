@@ -198,6 +198,51 @@ int main(int argc, char** argv)
         "save chooser resolves the suggested file");
     require(!QFile::exists(chosen_paths.front()), "save chooser does not write file bytes");
     require(callbacks == 3, "path selections bypass HTML input snapshot completion");
+
+    save_file.name_filters = {
+        { "Text", { "*.txt" } },
+        { "Archive", { "*.tar.gz", "*.zip" } },
+        { "All files", { "*" } },
+    };
+
+    save_file.suggested_name = "bundle.TAR.GZ";
+    require(picker.request_selection(save_file, receive()), "filtered save selection admitted");
+    require(dialog && dialog->selectedNameFilter() == "Archive (*.tar.gz *.zip)"
+            && dialog->defaultSuffix() == "tar.gz",
+        "save chooser selects the filter matching a compound suffix");
+    require(
+        QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection), "archive save accept");
+    require(
+        path_callbacks == 3 && chosen_paths == QStringList { directory.filePath("bundle.TAR.GZ") },
+        "existing suggested suffix is preserved");
+
+    save_file.suggested_name = "report";
+    require(
+        picker.request_selection(save_file, receive()), "extensionless save selection admitted");
+    require(dialog && dialog->defaultSuffix() == "txt", "selected type suggests its suffix");
+    require(QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection), "text save accept");
+    require(path_callbacks == 4 && chosen_paths == QStringList { directory.filePath("report.txt") },
+        "typed save gains a suffix");
+    require(!QFile::exists(chosen_paths.front()), "filter inference does not create a file");
+
+    // The test chooses the other filter through the same Qt selection signal used by native
+    // dialogs.
+    save_file.suggested_name = "no-extension";
+    require(picker.request_selection(save_file, receive()), "unfiltered save selection admitted");
+    dialog->selectNameFilter("All files (*)");
+    require(QMetaObject::invokeMethod(dialog, "filterSelected", Qt::DirectConnection,
+                Q_ARG(QString, QString("All files (*)")))
+            && dialog->defaultSuffix().isEmpty(),
+        "selecting All files clears the suggested suffix");
+    require(QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection), "unfiltered accept");
+    require(
+        path_callbacks == 5 && chosen_paths == QStringList { directory.filePath("no-extension") },
+        "unfiltered selection keeps the filename extensionless");
+
+    save_file.name_filters = { { "Shortcuts", { "*.lnk", "*.local" } } };
+    require(picker.request_selection(save_file, receive()), "shortcut filters remain available");
+    require(dialog->defaultSuffix().isEmpty(), "shortcut suffixes are never auto-appended");
+    picker.cancel();
 #ifdef AK_OS_WINDOWS
     {
         using Grants = Firefly::FileAccessGrants;

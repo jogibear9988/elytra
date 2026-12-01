@@ -275,11 +275,11 @@ namespace {
                 QChar::Null, QChar('?'));
             if (label.isEmpty())
                 label = "Accepted files";
-            selection.name_filters.append(label + " (" + patterns.join(' ') + ')');
+            selection.name_filters.append(FilePicker::NameFilter { move(label), move(patterns) });
         }
 
         if (!exclude_all)
-            selection.name_filters.append("All files (*)");
+            selection.name_filters.append(FilePicker::NameFilter { "All files", { "*" } });
         if (selection.name_filters.isEmpty())
             return Error::from_errno(EINVAL);
         return {};

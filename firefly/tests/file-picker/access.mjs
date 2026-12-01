@@ -404,7 +404,12 @@ const operations = [
     selectedDirectory = directory;
   },
   async () => {
-    const handle = await showSaveFilePicker({ suggestedName: 'result.txt', startIn: selectedDirectory, id: 'fixtures' });
+    const handle = await showSaveFilePicker({
+      suggestedName: 'result',
+      startIn: selectedDirectory,
+      id: 'fixtures',
+      types: [{ description: 'Text files', accept: { 'text/plain': ['.txt'] } }],
+    });
     check(handle.name === 'result.txt', 'save name');
     const refreshedFileSystem = new URL(location.href).searchParams.has('check-direct-removal');
     let stream = await handle.createWritable(refreshedFileSystem ? { mode: 'exclusive' } : {});

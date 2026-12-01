@@ -94,7 +94,11 @@ pattern such as `image/*`. Extensions start with a dot, use at most 16
 characters, and contain only ASCII letters, digits, dots, and plus signs.
 An extension ending in a dot is invalid. On the November 30 candidate,
 MIME-only wildcard filters use the native Qt MIME database even when the
-extension list is empty.
+extension list is empty. The save chooser also uses its selected type to
+suggest an extension for a filename without one. A `suggestedName` that
+already has a matching extension selects that type, including compound
+extensions such as `.tar.gz`. Choosing **All files** clears the suggested
+extension. Firefly skips `.lnk` and `.local` when choosing a default extension.
 
 The [local text editor example](../examples/file-system-access.md) shows all three
 pickers, directory iteration, write permission, and staged saves together.

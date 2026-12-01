@@ -24,12 +24,17 @@ public:
 
     enum class Mode { OpenFile, OpenFiles, SaveFile, Directory };
 
+    struct NameFilter {
+        QString label;
+        QStringList patterns;
+    };
+
     struct Selection {
         Mode mode { Mode::OpenFile };
         Web::HTML::FileFilter accepted_types;
         QString initial_directory;
         QString suggested_name;
-        QStringList name_filters {};
+        QList<NameFilter> name_filters {};
         bool writable_directory { false };
     };
 
