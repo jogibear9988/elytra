@@ -20979,3 +20979,14 @@ sandbox checks and lack of an accepted connection. It enables only the
 Filtering Platform Connection failure flag when required and verifies
 restoration. Nine verifier and audit controls and seven source checks passed.
 The hosted Windows x64 result and full desktop/release gates remain open.
+
+## Preserve Windows audit settings across disabled-state representations
+
+The hosted x64 probe compiled and passed both broker-lifetime tests, but
+run `46674478393` stopped before the socket test at its initial audit-mask
+read. `AuditQuerySystemPolicy` can report either `UNCHANGED` or `NONE`
+with neither successful nor failed operations audited. Treat both as
+zero effective audit flags, verify that the targeted write enables only
+failure auditing, and verify restoration of both effective flags after
+cleanup. Unknown bits still fail before a write and print their value.
+Eleven verifier and policy controls and seven source checks passed.

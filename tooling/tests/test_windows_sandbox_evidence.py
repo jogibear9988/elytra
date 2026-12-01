@@ -86,6 +86,25 @@ class NetworkEvidenceTests(unittest.TestCase):
 
 
 class ConnectionAuditTests(unittest.TestCase):
+    def test_disabled_audit_may_be_normalized_by_windows(self):
+        with (
+            patch.object(audit, "connection_audit_mask", side_effect=[0, 2, 2, 4]),
+            patch.object(audit, "set_failure") as write,
+            audit.failure_audit(),
+        ):
+            write.assert_called_once_with(True)
+        self.assertEqual([call.args for call in write.call_args_list], [(True,), (False,)])
+
+    def test_unknown_audit_mask_is_rejected_before_mutation(self):
+        with (
+            patch.object(audit, "connection_audit_mask", return_value=8),
+            patch.object(audit, "set_failure") as write,
+            self.assertRaisesRegex(RuntimeError, "audit mask 0x8"),
+            audit.failure_audit(),
+        ):
+            self.fail("Unexpected audit mode admitted")
+        write.assert_not_called()
+
     def test_existing_failure_audit_needs_no_write(self):
         with (
             patch.object(audit, "connection_audit_mask", return_value=2),

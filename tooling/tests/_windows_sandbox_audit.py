@@ -43,10 +43,7 @@ def connection_audit_mask():
     try:
         if not result or bytes(result.contents.subcategory) != CONNECTION.bytes_le:
             raise RuntimeError("Unexpected Filtering Platform Connection audit record")
-        mask = result.contents.information
-        if mask not in (1, 2, 3, 4):
-            raise RuntimeError("Unexpected connection audit mask")
-        return mask
+        return result.contents.information
     finally:
         free(result)
 
@@ -64,26 +61,41 @@ def set_failure(enabled):
     )
 
 
+def audit_flags(mask):
+    # AuditQuerySystemPolicy can return UNCHANGED or NONE with no auditing bits.
+    # Auditpol restores the effective flags and may normalize this representation.
+    if mask in (0, 4):
+        return 0
+    if mask not in (1, 2, 3):
+        raise RuntimeError(f"Unexpected connection audit mask {mask:#x}")
+    return mask
+
+
 @contextmanager
 def failure_audit():
-    original = connection_audit_mask()
+    original_mask = connection_audit_mask()
+    original = audit_flags(original_mask)
     if original & AUDIT_FAILURE:
         yield
         return
     expected = (original & 1) | AUDIT_FAILURE
     try:
         set_failure(True)
-        if connection_audit_mask() != expected:
+        if audit_flags(connection_audit_mask()) != expected:
             raise RuntimeError("Filtering Platform Connection audit enablement was not retained")
         yield
     finally:
-        current = connection_audit_mask()
+        current = audit_flags(connection_audit_mask())
         if current == expected:
             set_failure(False)
         elif current != original:
             raise RuntimeError("Filtering Platform Connection audit settings drifted")
-        if connection_audit_mask() != original:
+        restored_mask = connection_audit_mask()
+        if audit_flags(restored_mask) != original:
             raise RuntimeError("Filtering Platform Connection audit settings were not restored")
+        print(
+            f"Verified Filtering Platform Connection audit restoration ({original_mask:#x} to {restored_mask:#x})"
+        )
 
 
 def filetime(value):
