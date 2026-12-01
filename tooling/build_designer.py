@@ -75,7 +75,17 @@ def main():
         parser.error("Source checkout contains local changes")
     run("git", "fetch", "--depth", "1", "origin", pin["revision"], cwd=source)
     # Hash the pinned lockfile bytes independently of Windows Git defaults.
-    run("git", "-c", "core.autocrlf=false", "checkout", "--detach", pin["revision"], cwd=source)
+    run(
+        "git",
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=lf",
+        "checkout",
+        "--detach",
+        pin["revision"],
+        cwd=source,
+    )
     if (
         hashlib.sha256((source / "package-lock.json").read_bytes()).hexdigest()
         != pin["packageLockSha256"]

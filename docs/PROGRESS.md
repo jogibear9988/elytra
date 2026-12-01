@@ -20368,6 +20368,21 @@ vcpkg's existing extraction and verification. The live download,
 cache reuse, digest mismatch and redirect refusal passed locally.
 The new hosted run must still verify the complete Release pipeline.
 
+## Preserve pinned Code-OSS checkout bytes on Windows
+
+Windows run `46625939661` passed the native fixture job and built
+the real Designer payload. Code-OSS stopped before dependency
+installation because its checked-out `package.json` did not match
+the pinned bytes. The upstream `text=auto` attribute can select
+native line endings even with `core.autocrlf=false`.
+
+Both sample builders now request LF explicitly when checking out the
+pinned commit. Upstream per-file attributes and the locked input
+hashes are retained. The source-seal test reproduces CRLF conversion
+under a Windows-style Git configuration and confirms the real
+Code-OSS checkout helper preserves the original LF bytes. The native
+Windows packaging job must still verify the complete sample path.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

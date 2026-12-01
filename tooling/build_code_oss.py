@@ -233,7 +233,19 @@ def prepare_source(source, pin):
     if changes and not fresh:
         raise ValueError("Code-OSS source has local changes")
     run("git", "-C", source, "fetch", "--depth", "1", "origin", pin["revision"])
-    run("git", "-C", source, "-c", "core.autocrlf=false", "checkout", "--detach", pin["revision"])
+    # Upstream marks text=auto; disabling autocrlf alone still uses native EOL.
+    run(
+        "git",
+        "-C",
+        source,
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=lf",
+        "checkout",
+        "--detach",
+        pin["revision"],
+    )
 
 
 def archive_file(path, pin):

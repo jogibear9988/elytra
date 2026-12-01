@@ -174,7 +174,64 @@ def check_prebuild_pruning(root):
     assert not (foreign / "runtime.node").exists()
 
 
+def check_checkout_line_endings():
+    with tempfile.TemporaryDirectory(prefix="code-oss-source-eol-") as directory:
+        root = Path(directory).resolve()
+        upstream = root / "upstream"
+        upstream.mkdir()
+        package = b'{\n  "name": "code-oss-fixture"\n}\n'
+        (upstream / ".gitattributes").write_bytes(b"* text=auto\n")
+        (upstream / "package.json").write_bytes(package)
+        environment = dict(
+            os.environ,
+            GIT_AUTHOR_NAME="Fixture",
+            GIT_AUTHOR_EMAIL="fixture@example.test",
+            GIT_COMMITTER_NAME="Fixture",
+            GIT_COMMITTER_EMAIL="fixture@example.test",
+        )
+        subprocess.run(["git", "init", "-q", upstream], check=True)
+        subprocess.run(["git", "-C", upstream, "-c", "core.eol=lf", "add", "."], check=True)
+        subprocess.run(
+            ["git", "-C", upstream, "-c", "commit.gpgsign=false", "commit", "-qm", "source"],
+            env=environment,
+            check=True,
+        )
+        revision = subprocess.check_output(
+            ["git", "-C", upstream, "rev-parse", "HEAD"], text=True
+        ).strip()
+        pin = {"repository": upstream.as_uri(), "revision": revision}
+        with patch.dict(
+            os.environ,
+            {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.eol", "GIT_CONFIG_VALUE_0": "crlf"},
+        ):
+            control = root / "native-eol"
+            subprocess.run(
+                ["git", "clone", "-q", "--no-checkout", pin["repository"], control],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    control,
+                    "-c",
+                    "core.autocrlf=false",
+                    "checkout",
+                    "-q",
+                    "--detach",
+                    revision,
+                ],
+                check=True,
+            )
+            assert (control / "package.json").read_bytes() == package.replace(b"\n", b"\r\n")
+
+            reviewed = root / "reviewed-eol"
+            prepare_source(reviewed, pin)
+            assert (reviewed / "package.json").read_bytes() == package
+
+
 def main():
+    check_checkout_line_endings()
     with tempfile.TemporaryDirectory(prefix="code-oss-sample-control-") as directory:
         root = Path(directory).resolve()
         check_default_entry(root / "entry")
