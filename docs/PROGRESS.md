@@ -21385,3 +21385,25 @@ read back the expected bytes. The browser suite also passed 90 imported
 OPFS worker cases. The style gate, pristine pin and 28,428 documentation
 links and resources passed. Interactive OS dialogs and native Linux and
 Windows acceptance for this change remain open.
+
+## Reflink large native file snapshots before falling back to a bounded copy
+
+Large native File System Access snapshots now attempt a copy-on-write
+clone into private profile storage. macOS uses the already-open source
+descriptor with fclonefileat. Linux uses FICLONE on the private staging
+descriptor. The temporary name is removed before publication. After a
+successful clone the provider verifies the source version and cloned size
+and publishes only the read descriptor. Other files retain the bounded copy path, including
+the sparse-range handling. The browser IPC and Blob serialization
+formats remain the same.
+
+The native macOS ARM64 session fixture exercised the copy-on-write
+path on the local filesystem and the forced bounded fallback. It
+verified a read-only result and proved that a write to the original
+inode does not change the completed snapshot. The documentation
+site passed 28,429 link and resource checks.
+The hidden macOS production browser fixture passed the large snapshot
+round trip and 90 imported OPFS worker cases. Its controller now
+acknowledges that the test-only GC hook is enabled before the partition
+fixture creates its windows. The Linux clone path awaits native
+acceptance, and cross-worker Blob serialization still copies bytes.

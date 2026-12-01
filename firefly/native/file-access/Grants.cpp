@@ -29,6 +29,12 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef AK_OS_MACOS
+#include <sys/clonefile.h>
+#elif defined(AK_OS_LINUX)
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#endif
 #endif
 
 namespace Firefly {
@@ -224,7 +230,7 @@ public:
     Document owner;
     String file_token;
     FileVersion version;
-    NonnullOwnPtr<Core::File> writer;
+    OwnPtr<Core::File> writer;
     NonnullOwnPtr<Core::File> reader;
     u64 copied { 0 };
 };
@@ -2754,8 +2760,28 @@ ErrorOr<void> FileAccessGrants::set_write_permission(
     return {};
 }
 
+#ifdef AK_OS_MACOS
+static ErrorOr<OwnPtr<Core::File>> clone_snapshot_file(
+    Core::File const& source, Core::File const& area, ByteString const& name)
+{
+    auto metadata = TRY(Core::System::fstat(source.fd()));
+    // File flags can make the clone impossible to unlink. The fallback creates its own metadata.
+    if (metadata.st_flags != 0 || !(metadata.st_mode & S_IRUSR)
+        || fclonefileat(source.fd(), area.fd(), name.characters(), CLONE_NOOWNERCOPY) < 0)
+        return OwnPtr<Core::File> {};
+
+    ArmedScopeGuard rollback = [&] { (void)unlinkat(area.fd(), name.characters(), 0); };
+    auto reader = TRY(open_entry(area.fd(), name.view(), FileAccessGrants::Kind::File));
+    TRY(Core::System::fchmod(reader->fd(), 0600));
+    if (unlinkat(area.fd(), name.characters(), 0) < 0)
+        return Error::from_errno(errno);
+    rollback.disarm();
+    return reader;
+}
+#endif
+
 ErrorOr<FileAccessGrants::SnapshotHandle> FileAccessGrants::begin_snapshot(
-    Document owner, String const& token, StringView profile_data)
+    Document owner, String const& token, StringView profile_data, SnapshotMode mode)
 {
     auto entry = TRY(lookup(owner, token, Kind::File));
     if (m_snapshots.size() >= max_cursors)
@@ -2765,6 +2791,36 @@ ErrorOr<FileAccessGrants::SnapshotHandle> FileAccessGrants::begin_snapshot(
     auto area = TRY(open_profile_file_area(profile_data, true));
     auto snapshot_token = new_token();
     auto name = TRY(String::formatted(".snapshot-{}", snapshot_token)).to_byte_string();
+    auto remember_snapshot = [&](OwnPtr<Core::File> writer, NonnullOwnPtr<Core::File> reader,
+                                 bool cloned) -> ErrorOr<SnapshotHandle> {
+        if (cloned) {
+            if (TRY(file_version(owner, token)).fingerprint != version.fingerprint
+                || TRY(file_version_for(*reader)).size != version.size)
+                return Error::from_errno(EAGAIN);
+            writer = nullptr;
+        }
+
+        auto snapshot = TRY(adopt_nonnull_own_or_enomem(new (nothrow) ReadSnapshot {
+            owner, token, version, move(writer), move(reader), cloned ? version.size : 0 }));
+        TRY(m_snapshots.try_set(snapshot_token, move(snapshot)));
+        return SnapshotHandle { move(snapshot_token), move(version), entry->name, cloned };
+    };
+
+    bool cloned = false;
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+    bool prefer_clone = mode == SnapshotMode::PreferClone && version.size > max_read_size
+        && !entry->private_bucket;
+#else
+    (void)mode;
+#endif
+
+#ifdef AK_OS_MACOS
+    if (prefer_clone) {
+        auto reader = TRY(clone_snapshot_file(entry->descriptor(), *area, name));
+        if (reader)
+            return remember_snapshot({}, reader.release_nonnull(), true);
+    }
+#endif
 
 #ifdef AK_OS_WINDOWS
     auto writer = TRY(WindowsFileAccess::open_metadata(*area, name.view(), true));
@@ -2791,10 +2847,14 @@ ErrorOr<FileAccessGrants::SnapshotHandle> FileAccessGrants::begin_snapshot(
 #endif
     // Neither descriptor depends on a name that another process can replace.
     rollback.disarm();
-    auto snapshot = TRY(adopt_nonnull_own_or_enomem(
-        new (nothrow) ReadSnapshot { owner, token, version, move(writer), move(reader) }));
-    TRY(m_snapshots.try_set(snapshot_token, move(snapshot)));
-    return SnapshotHandle { move(snapshot_token), move(version), entry->name };
+#ifdef AK_OS_LINUX
+    if (prefer_clone) {
+        cloned = ioctl(writer->fd(), FICLONE, entry->descriptor().fd()) == 0;
+        if (!cloned)
+            TRY(writer->truncate(0));
+    }
+#endif
+    return remember_snapshot(move(writer), move(reader), cloned);
 }
 
 ErrorOr<OwnPtr<Core::File>> FileAccessGrants::prepare_snapshot(Document owner, String const& token)
@@ -2833,7 +2893,8 @@ ErrorOr<OwnPtr<Core::File>> FileAccessGrants::prepare_snapshot(Document owner, S
     if (snapshot.copied == snapshot.version.size) {
 #ifndef AK_OS_WINDOWS
         // A trailing hole must extend the logical size before the reader maps it.
-        TRY(snapshot.writer->truncate(static_cast<size_t>(snapshot.version.size)));
+        if (snapshot.writer)
+            TRY(snapshot.writer->truncate(static_cast<size_t>(snapshot.version.size)));
 #endif
         return move(snapshot.reader);
     }

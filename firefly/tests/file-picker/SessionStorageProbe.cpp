@@ -585,8 +585,8 @@ int main(int argc, char** argv)
         require(copied_head.bytes() == "head"sv.bytes() && copied_tail.bytes() == "tail"sv.bytes(),
             "keepExistingData retains bytes beyond the former native copy limit");
 
-        auto copy_snapshot
-            = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        auto copy_snapshot = MUST(page_grants.begin_snapshot(
+            page, copy_file.token, view(first_profile), Grants::SnapshotMode::Copy));
         require(copy_snapshot.name == "prepare-large.txt"sv
                 && copy_snapshot.version.size == copy_size
                 && page_grants.prepare_snapshot(worker, copy_snapshot.token).is_error(),
@@ -611,12 +611,40 @@ int main(int argc, char** argv)
             snapshot_file->leak_fd(), "file access snapshot fixture"sv, 0,
             static_cast<size_t>(copy_snapshot.version.size)));
 
-        auto pending_snapshot
+        auto preferred
             = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        OwnPtr<Core::File> preferred_file;
+        size_t preferred_steps = 0;
+        do {
+            preferred_file = MUST(page_grants.prepare_snapshot(page, preferred.token));
+            ++preferred_steps;
+        } while (!preferred_file);
+        require(preferred_steps == (preferred.cloned ? 1u : snapshot_steps)
+                && preferred_file->write_some("x"sv.bytes()).is_error(),
+            "a preferred snapshot clones or uses the same bounded read-only fallback");
+        auto preferred_bytes
+            = MUST(Core::ImmutableBytes::map_from_fd_range_and_close(preferred_file->leak_fd(),
+                "preferred snapshot fixture"sv, 0, static_cast<size_t>(preferred.version.size)));
+        QFile in_place(fixture_directory.filePath("native-destination/prepare-large.txt"));
+        require(in_place.open(QIODevice::ReadWrite) && in_place.seek(6)
+                && in_place.write("changed", 7) == 7 && in_place.flush(),
+            "change the original inode after snapshot completion");
+        in_place.close();
+        auto changed_bytes = MUST(page_grants.read(page, copy_file.token, 6, 7));
+        require(preferred_bytes.bytes().slice(0, 4) == "head"sv.bytes()
+                && preferred_bytes.bytes().slice(tail_offset, 4) == "tail"sv.bytes()
+                && preferred_bytes.bytes().slice(6, 7) == "\0\0\0\0\0\0\0"sv.bytes()
+                && changed_bytes.bytes() == "changed"sv.bytes(),
+            "the preferred snapshot remains independent of in-place changes");
+        std::puts(preferred.cloned ? "PASS preferred native file snapshot via copy-on-write clone"
+                                   : "PASS preferred native file snapshot via bounded fallback");
+
+        auto pending_snapshot = MUST(page_grants.begin_snapshot(
+            page, copy_file.token, view(first_profile), Grants::SnapshotMode::Copy));
         require(!MUST(page_grants.prepare_snapshot(page, pending_snapshot.token)),
             "capture starts before the selected file changes");
-        auto cancelled
-            = MUST(page_grants.begin_snapshot(page, copy_file.token, view(first_profile)));
+        auto cancelled = MUST(page_grants.begin_snapshot(
+            page, copy_file.token, view(first_profile), Grants::SnapshotMode::Copy));
         page_grants.close_snapshot(worker, cancelled.token);
         require(!MUST(page_grants.prepare_snapshot(page, cancelled.token)),
             "a different document cannot cancel the owner's snapshot");

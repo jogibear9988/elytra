@@ -381,9 +381,10 @@ the promise rejects and the unfinished copy is discarded. Origin-private
 copies are still charged against the storage quota.
 
 The file-backed snapshot candidate also supports `getFile()` for native
-files larger than 16 MiB. The browser copies the selected revision to
+files larger than 16 MiB. The browser snapshots the selected revision in
 private temporary storage and gives the window or worker a read-only
-snapshot. A completed `File` remains readable after the original is
+descriptor. Large native snapshots can use copy-on-write cloning on
+supported macOS and Linux volumes. Other cases copy in bounded steps. A completed `File` remains readable after the original is
 replaced or deleted. `slice()` shares the snapshot's backing and
 `stream()` reads chunks of at most 256 KiB. A `Blob` or `File` constructed
 from a single file-backed part shares that backing and uses the new

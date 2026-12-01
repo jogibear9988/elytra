@@ -1508,15 +1508,19 @@ try {
     await window.loadURL(
       `${base}/?clone-origin=${origin}${directRemoval}${privateMove}${nativeMove}${nativeRemoval}${largeDrop}${nullWrite}`
     );
+    // The test controller enables the GC hook before acknowledging the picker suite.
+    const expectedTitle = process.env.ELYTRA_TEST_RECORD_PORT
+      ? 'PASS_FILE_ACCESS_IPC'
+      : 'PASS_FILE_ACCESS_PROBE_READY';
     let title;
     for (let i = 0; i < 1000; i++) {
       title = window.webContents.getTitle();
-      if (title === 'PASS_FILE_ACCESS_IPC' || title.startsWith('FAIL:')) {
+      if (title === expectedTitle || title.startsWith('FAIL:')) {
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    if (title !== 'PASS_FILE_ACCESS_IPC') {
+    if (title !== expectedTitle) {
       throw Error(`Unexpected title ${title}`);
     }
     if (readFileSync(process.env.ELYTRA_TEST_SAVE_FILE, 'utf8') !== 'hello Elytra') {

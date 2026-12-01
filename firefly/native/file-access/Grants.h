@@ -151,9 +151,12 @@ public:
         String token;
         FileVersion version;
         String name;
+        bool cloned { false };
     };
 
-    ErrorOr<SnapshotHandle> begin_snapshot(Document, String const& file, StringView profile_data);
+    enum class SnapshotMode { PreferClone, Copy };
+    ErrorOr<SnapshotHandle> begin_snapshot(Document, String const& file, StringView profile_data,
+        SnapshotMode = SnapshotMode::PreferClone);
 
     // Empty while copying. A completed snapshot exposes only the read descriptor.
     ErrorOr<OwnPtr<Core::File>> prepare_snapshot(Document, String const& snapshot);

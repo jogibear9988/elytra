@@ -152,6 +152,7 @@ private:
                 // the browser's trusted input checks, which the picker test exercises.
                 WebView::Application::web_content_options().expose_internals_object
                     = WebView::ExposeInternalsObject::Yes;
+                canonical->run_javascript("document.title = 'PASS_FILE_ACCESS_PROBE_READY'"_string);
                 continue;
             }
 
