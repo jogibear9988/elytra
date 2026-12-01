@@ -20420,6 +20420,21 @@ The style workflow installs the pinned compiler dependencies before
 running the fixture on a clean checkout.
 Hosted Windows package and launcher verification remains pending.
 
+## Refresh Ladybird to 5773c58ab
+
+The pristine gitlink and manifest pin the official
+`5773c58ab0ecc2936589c4a6166705a1c381e9a4`. Its three commits shard
+the UTF-16 interning table, reduce GC page reclamation churn, and
+inline JIT metadata lookups. The toolchain, upstream Rust lock and
+vcpkg manifests are unchanged.
+
+The getBoxQuads and File System Access patches apply unchanged in
+order (tree `c2978b371ffa898ab04e6376d39f23db325bea40`). The
+136-package Mite Rust lock check and native macOS ARM64 Release
+Mite configuration passed. Native compilation and renderer
+acceptance remain pending on this candidate. This update adds no
+Service Worker support to the File System Access API.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.
