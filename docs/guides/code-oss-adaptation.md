@@ -741,22 +741,19 @@ extension-host startup and actual extension activation still require acceptance.
 
 ## Undici capability assumptions
 
-Add `--mite-undici` with the existing package options. The exact undici7.29.1
-adapter leaves unavailable Node version metadata undefined on Mite, queries the
-real builtin inventory before probing the absent worker markAsUncloneable feature,
-and treats the absent ambient MessagePort brand as unavailable. It never invents
-a Node version, Worker backend, MessagePort class or transferable host. The other
-six required ambient WebIDL classes remain strict. Node/Electron keep their original
-paths. Immutable status records disclose each omission.
+Add `--mite-undici` with the existing package options. The Undici 7.29.1
+adapter leaves unavailable Node version metadata undefined on Mite and treats
+the absent ambient MessagePort brand as unavailable. Immutable status records
+describe those two adaptations. The original Undici feature probe finds and
+uses Mite's real `worker_threads.markAsUncloneable()`.
 
-All 113 pinned runtime JavaScript inputs are verified: the three transformed
-outputs have input/output hashes and the remaining 110 are audited unchanged.
-Refresh refuses modified package/audit files. When upgrading one of the two known
-older adapters, `migrate-undici.mjs <stage>` performs a read-only preflight;
-`--apply` restores only its verified transformed files and removes that exact
-owned adapter record before canonical refresh. Other package records and metadata
-bytes remain preserved. This is an owned-stage migration, not a dependency reinstall
-or evidence of complete undici networking compatibility.
+The build verifies all 113 pinned runtime JavaScript inputs. It records
+input/output hashes for the two transformed files and verifies the other
+111 against their original bytes. Refresh refuses modified package files.
+For any of the three older audited adapters, `migrate-undici.mjs <stage>`
+performs a read-only preflight. With `--apply`, it restores the exact checked
+source files and removes the matching adapter record before refresh. The
+remaining manifest bytes retain their original ordering and values.
 
 ## Agent diff workers
 

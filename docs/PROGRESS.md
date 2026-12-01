@@ -21140,3 +21140,20 @@ the built documentation and its 28,411 links and resources also passed.
 The hosted release candidate stays separate. Native Linux/Windows validation
 of this change, removal of the old Undici source rewrite and packaged
 Workbench acceptance remain open.
+
+## Restore the pinned Undici worker feature probe
+
+Fresh Code-OSS stages retain Undici's original `runtime-features.js` and
+verify it with the unchanged runtime inventory. Mite's worker builtin now
+supplies the capability the original probe expects. The version metadata
+and ambient MessagePort adapters still cover two distinct missing contracts.
+
+The migration utility recognizes all three previous audited Undici layouts
+by exact adapter and file hashes. It restores only those files and permits
+canonical refresh to apply the two still-needed adaptations. Tests cover
+fresh staging, all three older layouts, drift refusal and unchanged metadata.
+Node 24.15 and macOS ARM64 Mite both ran Undici's real WebIDL code and read
+the body of a real Undici Response. The 369-page site and 28,412 local links,
+resources and fragments passed, along with focused source style and the
+pristine Ladybird pin check. Packaged Workbench and hosted platform
+acceptance remain open.

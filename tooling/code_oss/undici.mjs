@@ -30,37 +30,6 @@ export function transformUndici(bytes) {
   return Buffer.from(bytes.toString('utf8').replace(probe, replacement));
 }
 
-const featurePath = 'lib/util/runtime-features.js';
-const featureSha256 = pin.runtimeFiles.find((file) => file.path === featurePath).sha256;
-const featureProbe = 'function detectRuntimeFeatureByExportedProperty (moduleName, property) {';
-
-export function transformUndiciFeatures(bytes) {
-  if (digest(bytes) !== featureSha256 || bytes.toString('utf8').split(featureProbe).length !== 2) {
-    throw Error('Undici7.29.1 optional feature probe drift');
-  }
-  return Buffer.from(
-    bytes.toString('utf8').replace(
-      featureProbe,
-      'let __elytraUndiciFeatureStatus\n\n' +
-        featureProbe +
-        `
-  if (typeof process.versions.mite === 'string' && process.versions.node === undefined && process.versions.electron === undefined && !require('node:module').isBuiltin(moduleName)) {
-    if (moduleName !== 'node:worker_threads' || property !== 'markAsUncloneable') {
-      throw Object.assign(new Error('Unaudited undici optional feature'), {code:'ERR_CODE_OSS_UNDICI_FEATURE'})
-    }
-    const key = '_vscodeLibJSUndiciFeaturesStatus'
-    if (!__elytraUndiciFeatureStatus) {
-      if (Object.hasOwn(process,key)) throw Object.assign(new Error('Conflicting undici feature status'), {code:'ERR_CODE_OSS_UNDICI_FEATURE'})
-      const status = Object.freeze({package:'undici',version:'7.29.1',module:'node:worker_threads',feature:'markAsUncloneable',available:false,reason:'The native builtin registry reports no worker_threads implementation'})
-      Object.defineProperty(process,key,{value:status,enumerable:false,writable:false,configurable:false})
-      __elytraUndiciFeatureStatus = status
-    }
-    return false
-  }`
-    )
-  );
-}
-
 const webidlPath = 'lib/web/webidl/index.js';
 const webidlSha256 = pin.runtimeFiles.find((file) => file.path === webidlPath).sha256;
 const webidlProbe = 'webidl.is.MessagePort = webidl.util.MakeTypeAssertion(MessagePort)';
@@ -130,14 +99,12 @@ export function planUndici(root) {
   }
   const bytes = transformUndici(fs.readFileSync(path.join(location, 'lib/core/util.js')));
   const webidlBytes = transformUndiciWebIDL(fs.readFileSync(path.join(location, webidlPath)));
-  const featureBytes = transformUndiciFeatures(fs.readFileSync(path.join(location, featurePath)));
 
   const relative = (filename) =>
     path.relative(root, path.join(location, filename)).split(path.sep).join('/');
 
   return {
     bytes,
-    featureBytes,
     webidlBytes,
     record: {
       name: pin.name,
@@ -146,14 +113,8 @@ export function planUndici(root) {
       sourceSha256: pin.sourceSha256,
       outputSha256: digest(bytes),
       packageSha256: pin.packageSha256,
-      adaptation:
-        'undefined-node-metadata-native-optional-feature-query-and-ambient-messageport-trait',
+      adaptation: 'undefined-node-metadata-and-ambient-messageport-trait',
       additionalFiles: [
-        {
-          path: relative(featurePath),
-          sourceSha256: featureSha256,
-          outputSha256: digest(featureBytes)
-        },
         {
           path: relative(webidlPath),
           sourceSha256: webidlSha256,
@@ -162,12 +123,7 @@ export function planUndici(root) {
       ],
       condition: 'actual Mite without Node/Electron version markers',
       auditFiles: pin.runtimeFiles
-        .filter(
-          (file) =>
-            file.path !== 'lib/core/util.js' &&
-            file.path !== featurePath &&
-            file.path !== webidlPath
-        )
+        .filter((file) => file.path !== 'lib/core/util.js' && file.path !== webidlPath)
         .map((file) => ({ path: relative(file.path), sha256: file.sha256 })),
       adapterSource: {
         path: 'tooling/code_oss/undici.mjs',
@@ -181,8 +137,7 @@ export function applyUndici(root, plan) {
   root = fs.realpathSync(root);
   const changes = [
     { record: plan.record, bytes: plan.bytes },
-    { record: plan.record.additionalFiles[0], bytes: plan.featureBytes },
-    { record: plan.record.additionalFiles[1], bytes: plan.webidlBytes }
+    { record: plan.record.additionalFiles[0], bytes: plan.webidlBytes }
   ];
   const prepared = changes.map(({ record, bytes }) => {
     const filename = fs.realpathSync(path.join(root, record.path));
