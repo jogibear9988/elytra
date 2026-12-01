@@ -151,6 +151,9 @@ private:
     JS::ThrowCompletionOr<JS::Value> load_commonjs(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent = nullptr, bool main = false);
 
+    JS::ThrowCompletionOr<JS::Value> require_es_module(
+        std::filesystem::path const&, GC::Ptr<JS::Object> parent);
+
     JS::ThrowCompletionOr<std::vector<Utf16String>> commonjs_export_names(
         std::filesystem::path const&, size_t depth = 0);
 
@@ -221,6 +224,8 @@ private:
     GC::Root<JS::Object> m_promisify_state;
     std::unordered_map<std::string, GC::Root<JS::Object>> m_builtins;
     std::unordered_set<void const*> m_commonjs_shims;
+    std::unordered_set<std::string> m_running_commonjs;
+    std::unordered_set<std::string> m_running_require_esm;
     std::unordered_map<std::string, GC::Root<JS::Module>> m_modules;
     size_t m_data_module_bytes {};
     size_t m_data_module_count {};

@@ -21505,3 +21505,28 @@ The pinned LibJS keeps top-level-await inspection and namespace access
 in the Rust runtime. Restoring the original Code-OSS UUID loader requires
 a native integration that checks the linked graph and returns the cached
 namespace without draining promise jobs or running an async graph.
+
+## Load synchronous ES module graphs from CommonJS
+
+Mite now requires explicitly typed file-based ES modules through the
+canonical LibJS records used by import. A native preflight rejects
+direct and indirect top-level await before evaluation, and detects
+CommonJS/ESM evaluation cycles. Live namespaces, module.exports overrides,
+the default-export interop facade, and the module-sync package condition
+all use the ordinary resolution and cache paths. require does not drain
+Promise jobs to make a pending graph synchronous.
+
+The Rust adapter uses the module records already owned by the active
+LibJS runtime. The Firefly build routes its checked LibJS source entry
+through the existing compiler driver so the adapter is built into
+the LibJS instance linked with LibWeb. The Ladybird checkout and pin
+remain unchanged. The architecture and limits are in ADR 0211.
+
+All 172 local macOS ARM64 standalone suites passed. The focused Node and
+embedded-host controls cover live bindings, pre-evaluation refusal,
+mixed cycles, error cleanup, namespace GC and microtask ordering. The
+original pinned deviceid0.1.5 package with UUID 14 and fs-extra passed
+unchanged in Node and Mite, with isolated cross-process persistence
+and BOM cleanup. Source composition and 28,512 site links and resources
+passed. The shared Firefly build is still running. Its package adapter
+retirement and native Linux/Windows acceptance remain open.

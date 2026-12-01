@@ -19,6 +19,10 @@ PIN = {
     "lib.rs": "502fc48c9e0ac4092f9a799eba7a1e5efbdb0bdfead16b6ccaa56a695c8d3544",
     "origin.rs": "6b8d5e7d8b0354e198f539d4e4a5422653f812cef2d4c0ee28512408a2838121",
 }
+MODULE_GRAPH = ROOT / "mite/rust/src/module_graph.rs"
+JS_SOURCE = UPSTREAM / "Libraries/LibJS/Rust/src"
+JS_ROOT_PIN = "f4960be3e370d139c453fc7dfc2ee91389b194231538e86be7d8bf68d23d8c00"
+JS_UNICODE_PIN = "5de73004c8db50802efa39f47bb74e8d3680e5cd99752577728e95a70d932cd9"
 SEAM = "    pub fn origin(&self) -> Origin {\n"
 HOOK = "        if let Some(origin) = crate::firefly_origin::custom_origin(self.as_str()) {\n            return origin;\n        }\n"
 
@@ -87,8 +91,54 @@ def module_source(data, directory, provenance, ffi=False):
     )
 
 
+def libjs_modules(data, base, overrides):
+    # Rebase out-of-line declarations onto the pristine checkout. Inline modules
+    # (notably the generated layout assertions) retain their original bytes.
+    declarations = r'(?:#\[path = "([^"]+)"\]\n)?^((?:pub )?mod (\w+);)'
+    replacements = []
+
+    def replace(match):
+        old_path, declaration, name = match.groups()
+        target = overrides.get(name, base / (old_path or f"{name}.rs")).resolve()
+        if name not in overrides and not old_path and not target.is_file():
+            target = base / name / "mod.rs"
+        if name not in overrides and not target.is_file():
+            raise ValueError(f"Missing upstream LibJS Rust module: {name}")
+        replacement = f"#[path = {literal(target)}]\n{declaration}"
+        replacements.append((match.group(), replacement))
+        return replacement
+
+    composed = re.sub(declarations, replace, data, flags=re.MULTILINE)
+    restored = composed
+    for original, replacement in replacements:
+        restored = restored.replace(replacement, original, 1)
+    if restored != data or not replacements:
+        raise ValueError("LibJS module composition did not preserve original source")
+    return composed
+
+
+def libjs_source(output):
+    root = libjs_modules(
+        (JS_SOURCE / "lib.rs").read_text(encoding="utf-8"),
+        JS_SOURCE,
+        {"unicode": output / "js-unicode.rs"},
+    )
+    # A path attribute on a flat Rust module changes the search path for its
+    # children. Rebase Unicode's declarations from its original child directory.
+    unicode = libjs_modules(
+        (JS_SOURCE / "unicode.rs").read_text(encoding="utf-8"), JS_SOURCE / "unicode", {}
+    )
+    root += (
+        f"\n#[cfg(not(test))]\nextern crate self as libjs_for_mite;\n#[cfg(not(test))]\n"
+        f"#[path = {literal(MODULE_GRAPH)}]\nmod mite_module_graph;\n"
+    )
+    return {"js.rs": root.encode(), "js-unicode.rs": unicode.encode()}
+
+
 def prepare(output, driver, chain="", check=False):
     inputs = {str(SOURCE / name): expected for name, expected in PIN.items()}
+    inputs[str(JS_SOURCE / "lib.rs")] = JS_ROOT_PIN
+    inputs[str(JS_SOURCE / "unicode.rs")] = JS_UNICODE_PIN
     inputs.update(
         {str(title_bar.SOURCE / name): expected for name, expected in title_bar.PINS.items()}
     )
@@ -101,6 +151,7 @@ def prepare(output, driver, chain="", check=False):
         ROOT / "tooling/rust-origin/driver.py",
         ROOT / "tooling/rust-origin/Driver.cpp",
         ROOT / "firefly/native/protocol/rust/origin_policy.rs",
+        MODULE_GRAPH,
     ]
     inputs.update({str(path.resolve()): digest(path.read_bytes()) for path in owned})
     provenance = digest(json.dumps({"inputs": inputs, "chain": chain}, sort_keys=True).encode())
@@ -123,6 +174,7 @@ def prepare(output, driver, chain="", check=False):
     planned.update(
         {name: text.encode() for name, text in title_bar.compose(output, literal).items()}
     )
+    planned.update(libjs_source(output))
     config = {
         "schema": 1,
         "kind": "firefly-rust-origin-driver",
@@ -130,6 +182,8 @@ def prepare(output, driver, chain="", check=False):
         "adapted": str(output / "lib.rs"),
         "web_original": str(title_bar.SOURCE / "lib.rs"),
         "web_adapted": str(output / "web.rs"),
+        "js_original": str(JS_SOURCE / "lib.rs"),
+        "js_adapted": str(output / "js.rs"),
         "driver": str(driver),
         "chain": chain,
         "files": inputs | {str(output / name): digest(data) for name, data in planned.items()},

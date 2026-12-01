@@ -120,6 +120,10 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
 JS::ThrowCompletionOr<JS::Value> ModuleLoader::commonjs_namespace_snapshot(
     std::filesystem::path const& filename, JS::Value names)
 {
+    if (!m_running_require_esm.empty() && m_running_commonjs.contains(path_string(filename)))
+        return error("ERR_REQUIRE_CYCLE_MODULE",
+            "Cannot import an evaluating CommonJS module from require(ESM)");
+
     GC::RootVector<JS::Value> values;
     values.append(TRY(load_commonjs(filename)));
     auto key = Utf16String::from_utf8_with_replacement_character(view(path_string(filename)));

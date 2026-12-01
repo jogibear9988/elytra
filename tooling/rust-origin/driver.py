@@ -22,6 +22,7 @@ def command(config, compiler, arguments):
     selections = {
         "liburl_rust": ("original", "adapted"),
         "libweb_rust": ("web_original", "web_adapted"),
+        "libjs_rust": ("js_original", "js_adapted"),
     }
     if names and names[0] in selections:
         original_key, adapted_key = selections[names[0]]

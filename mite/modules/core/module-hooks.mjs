@@ -54,7 +54,9 @@ export default function createResolveHooks(host) {
     }
     const context = {
       parentURL,
-      conditions: require ? ['require', 'node', 'node-addons'] : ['node', 'import', 'node-addons']
+      conditions: require
+        ? ['require', 'node', 'node-addons', 'module-sync']
+        : ['node', 'import', 'node-addons', 'module-sync']
     };
     if (!require) {
       context.importAttributes = importAttributes;

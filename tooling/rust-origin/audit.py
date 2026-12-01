@@ -16,8 +16,19 @@ def audit(config_file, depfiles, with_web_css=False):
     if with_web_css:
         required += [
             generated / name
-            for name in ("web.rs", "css.rs", "parser.rs", "custom_properties.rs", "query_parser.rs")
+            for name in (
+                "web.rs",
+                "css.rs",
+                "parser.rs",
+                "custom_properties.rs",
+                "query_parser.rs",
+                "js.rs",
+                "js-unicode.rs",
+            )
         ]
+        graph = [Path(name) for name in config["files"] if Path(name).name == "module_graph.rs"]
+        assert len(graph) == 1, "Missing owned LibJS module graph dependency"
+        required.extend(graph)
     for path in required:
         assert hashlib.sha256(path.read_bytes()).hexdigest() == config["files"][str(path)], path
     for depfile in depfiles:

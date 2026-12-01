@@ -103,6 +103,7 @@ include(mite/cmake/RustAggregate.cmake)
 mite_aggregate_rust()
 include(mite/cmake/ExecutionContextAdapter.cmake)
 mite_adapt_execution_context("${CMAKE_SOURCE_DIR}")
+target_sources(LibJSObjects PRIVATE mite/runtime/adapters/ModuleGraph.cpp)
 
 include(mite/cmake/Runtime.cmake)
 mite_add_runtime(mite-runtime "${CMAKE_SOURCE_DIR}" LibJSStandalone)
@@ -237,7 +238,7 @@ if(BUILD_TESTING)
                      --mite "$<TARGET_FILE:mite>")
     add_test(NAME mite-modules
              COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tooling/tests/test_modules.py"
-                     --mite "$<TARGET_FILE:mite>")
+                     --mite "$<TARGET_FILE:mite>" --host "$<TARGET_FILE:mite-embedded-host>")
     add_test(
         NAME mite-module-utilities
         COMMAND

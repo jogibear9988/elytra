@@ -39,6 +39,9 @@ def main():
         assert command(config, rustc, origin) == [rustc, origin[0], config["adapted"], origin[2]]
         web = ["--crate-name=libweb_rust", config["web_original"], "--emit=dep-info,link"]
         assert command(config, rustc, web) == [rustc, web[0], config["web_adapted"], web[2]]
+        js = ["--crate-name", "libjs_rust", config["js_original"], "--emit=dep-info,link"]
+        assert command(config, rustc, js) == [rustc, *js[:2], config["js_adapted"], js[3]]
+        rejects(lambda: command(config, rustc, [*js[:2], source]))
         rejects(lambda: command(config, rustc, [web[0], source]))
         chained = config | {"chain": str(directory / "compiler cache")}
         assert command(chained, rustc, origin) == [
@@ -69,8 +72,17 @@ def main():
         audit(directory / "config.json", [depfile])
         web_paths = [
             directory / name
-            for name in ("web.rs", "css.rs", "parser.rs", "custom_properties.rs", "query_parser.rs")
+            for name in (
+                "web.rs",
+                "css.rs",
+                "parser.rs",
+                "custom_properties.rs",
+                "query_parser.rs",
+                "js.rs",
+                "js-unicode.rs",
+            )
         ]
+        web_paths.append(ROOT / "mite/rust/src/module_graph.rs")
         depfile.write_text(
             "archive: " + " ".join(str(path).replace(" ", "\\ ") for path in paths + web_paths),
             encoding="utf-8",

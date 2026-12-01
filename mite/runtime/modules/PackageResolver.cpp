@@ -174,7 +174,7 @@ JS::ThrowCompletionOr<ModuleLoader::PackageTarget> ModuleLoader::resolve_target(
             bool matches = active_conditions
                 ? std::find(active_conditions->begin(), active_conditions->end(), condition)
                     != active_conditions->end()
-                : condition == "node" || condition == "node-addons"
+                : condition == "node" || condition == "node-addons" || condition == "module-sync"
                     || condition == (require ? "require" : "import");
             if (condition != "default" && !matches)
                 continue;

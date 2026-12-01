@@ -72,15 +72,38 @@ retained; no permanent synthetic-module root is added to the loader.
 | Non-string ID passed to require or resolve | TypeError, ERR_INVALID_ARG_TYPE |
 | Missing dependency | MODULE_NOT_FOUND with synthetic requireStack |
 | Reserved but unimplemented Node builtin | ERR_MITE_UNSUPPORTED_BUILTIN; no local npm fallback |
-| Native addon / synchronous require(ESM) | Existing explicit unsupported error |
+| Native addon | ERR_MITE_UNSUPPORTED_NATIVE_ADDON |
+| Synchronous require of a graph with top-level await | ERR_REQUIRE_ASYNC_MODULE |
+| Synchronous CommonJS/ESM evaluation cycle | ERR_REQUIRE_CYCLE_MODULE |
 
 require.resolve supports the actual options.paths lookup described below.
-require.extensions, automatic Node global-folder/NODE_PATH discovery, load hooks
-and synchronous require(ESM) remain unsupported. Source-analyzed CommonJS named exports
+require.extensions, automatic Node global-folder/NODE_PATH discovery and load hooks
+remain unsupported. Source-analyzed CommonJS named exports
 are described below.
 Native Windows current-drive rooted paths and trailing backslashes pass the
 678c85e native gate. Existing platform-specific loader limits,
 including UNC module URLs, still apply.
+
+## Synchronous require of ES modules
+
+CommonJS require and createRequire can load a local .mjs file or a .js file
+within a type: module package. Mite resolves and loads the full static graph
+using the normal ESM loader before evaluating it. Top-level await in any
+dependency raises ERR_REQUIRE_ASYNC_MODULE before module bodies start. A
+CommonJS/ESM evaluation cycle raises ERR_REQUIRE_CYCLE_MODULE. Use import()
+for asynchronous modules.
+
+The result exposes the live module namespace. A default export without an
+existing __esModule marker receives Node's CommonJS interop namespace with
+that marker. An export named module.exports overrides the require result.
+Successful loads are visible in require.cache and share evaluation with import.
+Package imports and exports also support the module-sync condition.
+
+The local Node differential tests cover a static ESM cycle, live updates, an
+indirect top-level await, mixed evaluation cycles, and thrown module bodies.
+Synchronous data URLs and automatic ESM syntax detection in untyped .js files
+remain outside this implementation. See [the native module graph design](../architecture/0211-synchronous-esm-require.md)
+and [Node's CommonJS module contract](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require).
 
 ## Module constructor and CommonJS dispatch
 
@@ -203,7 +226,7 @@ Replacing require.cache[file].exports changes ordinary require results; the firs
 ESM import retains the value produced by successful CommonJS evaluation. An actual
 cache deletion/reload refreshes that original value. Arbitrary source-file edits
 and resolver/cache-hook changes after analysis are not yet accepted. Full Node
-syntax-detection, synchronous require(ESM), native-addon or loader-hook parity does
+syntax-detection, native-addon or loader-hook parity does
 not follow from these namespace checks. Fresh native Linux/Windows validation of
 this slice remains open.
 
@@ -277,8 +300,8 @@ in the registering module have already resolved. Multiple hooks form a LIFO chai
 nextResolve calls the next hook or the ordinary native resolver. Omitting its context
 keeps the current context; supplied properties merge over it. The hook can change
 the specifier, parentURL or package conditions. Native conditions are node/import/
-node-addons for ESM and require/node/node-addons for CommonJS; module-sync remains
-absent because synchronous require(ESM) is unsupported.
+node-addons and module-sync for ESM and require, node, node-addons and module-sync
+for CommonJS.
 
 Context includes parentURL (a file or data URL for ESM; a file URL for require)
 and conditions. ESM also receives
@@ -300,7 +323,7 @@ local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtin
 and registered native host modules; ordinary module cache identity is preserved.
 Data-parent resolution supports builtins and absolute URLs; relative/package
 imports fail without a file base. Data JSON still requires its type attribute. Unsupported protocols/private bridge URLs fail
-explicitly. Native addon and require(ESM) restrictions remain in force.
+explicitly. Native addons and synchronous CommonJS loading of data URLs remain unavailable.
 
 Deregistration removes the hook from future chains, preserving an in-flight
 snapshot. A saved nextResolve remains usable after its original call and removal;

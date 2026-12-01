@@ -5,6 +5,7 @@
  */
 
 #include "modules/ModuleLoader.h"
+#include "adapters/ModuleGraph.h"
 #include "core/GCCaptures.h"
 #include "modules/BuiltinNames.h"
 #include "modules/ModulePaths.h"
@@ -13,6 +14,7 @@
 #include <AK/CharacterTypes.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Utf8View.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
@@ -68,6 +70,12 @@ void ModuleLoader::visit_capture_edges(GC::Cell::Visitor& visitor) const
 namespace fs = std::filesystem;
 
 GC_DEFINE_ALLOCATOR(ModuleSource);
+
+void ModuleSource::visit_edges(GC::Cell::Visitor& visitor)
+{
+    Base::visit_edges(visitor);
+    visitor.visit(require_facade_target);
+}
 
 using namespace ModulePaths;
 
@@ -126,6 +134,16 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
                                          JS::ImportedModulePayload payload) {
         auto load_request = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
             auto bytes = MUST(request.module_specifier.view().to_byte_string());
+            if (bytes == "mite:internal/require-namespace"sv && request.attributes.is_empty()) {
+                auto source
+                    = referrer.visit([](auto const& record) { return record->host_defined(); });
+                if (source && source->class_name() == "ModuleSource"sv) {
+                    if (auto target
+                        = static_cast<ModuleSource*>(source.ptr())->require_facade_target)
+                        return *target;
+                }
+            }
+
             if (bytes == "mite:internal/cjs"sv) {
                 bool shim = referrer.visit(
                     [&](auto const& record) { return m_commonjs_shims.contains(record.ptr()); });
@@ -831,6 +849,86 @@ GC::Ref<JS::NativeFunction> ModuleLoader::make_require(fs::path const&, GC::Ref<
     return require;
 }
 
+JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
+    fs::path const& filename, GC::Ptr<JS::Object> parent)
+{
+    auto path = path_string(filename);
+    if (!m_running_require_esm.insert(path).second)
+        return error(
+            "ERR_REQUIRE_CYCLE_MODULE", "Cannot require an ES module during its evaluation");
+    ScopeGuard finish = [&] { m_running_require_esm.erase(path); };
+
+    // Use the canonical ESM record. Static dependency loading enters the same
+    // synchronous host hooks as import; no timer or promise jobs are drained.
+    GC::Root module { TRY(load(path_to_url(filename))) };
+    auto resolved = [&](JS::PromiseCapability& capability) -> JS::ThrowCompletionOr<void> {
+        GC::Root promise { static_cast<JS::Promise&>(*capability.promise()) };
+        promise->set_is_handled();
+        if (promise->state() == JS::Promise::State::Rejected)
+            return JS::throw_completion(promise->result());
+        if (promise->state() != JS::Promise::State::Fulfilled)
+            return error("ERR_REQUIRE_ASYNC_MODULE", "Cannot require a pending ES module");
+
+        return {};
+    };
+
+    TRY(resolved(module->load_requested_modules(nullptr)));
+    switch (inspect_module_graph(*module)) {
+    case ModuleGraphState::Asynchronous:
+        return error(
+            "ERR_REQUIRE_ASYNC_MODULE", "Cannot require an ES module graph with top-level await");
+    case ModuleGraphState::Evaluating:
+        return error(
+            "ERR_REQUIRE_CYCLE_MODULE", "Cannot require an ES module during its evaluation");
+    case ModuleGraphState::Incomplete:
+        return error("ERR_REQUIRE_ASYNC_MODULE", "Cannot require an incomplete ES module graph");
+    case ModuleGraphState::Synchronous:
+        break;
+    }
+
+    TRY(module->link(m_vm));
+    auto evaluation = TRY(module->evaluate(m_vm));
+    TRY(resolved(*evaluation));
+
+    GC::Root exports { module_namespace(m_vm, *module) };
+    GC::RootVector<JS::Value> result;
+    if (TRY(exports->has_own_property("module.exports"_utf16))) {
+        result.append(TRY(exports->get("module.exports"_utf16)));
+    } else {
+        if (TRY(exports->has_own_property("default"_utf16))
+            && !TRY(exports->has_own_property("__esModule"_utf16))) {
+            // Use a genuine namespace with live re-exports and the Node interop
+            // marker. Ordinary import still returns the unmodified namespace.
+            auto source = u"export * from 'mite:internal/require-namespace';"
+                          u"export { default } from 'mite:internal/require-namespace';"
+                          u"export const __esModule = true;"sv;
+            GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
+                string(path_to_url(filename).serialize()), module.ptr()) };
+            auto parsed
+                = JS::SourceTextModule::parse(source, m_realm, view(path), {}, metadata.ptr());
+            VERIFY(!parsed.is_error());
+            GC::Root facade { parsed.release_value() };
+            TRY(resolved(facade->load_requested_modules(nullptr)));
+            TRY(facade->link(m_vm));
+            auto facade_evaluation = TRY(facade->evaluate(m_vm));
+            TRY(resolved(*facade_evaluation));
+            exports = module_namespace(m_vm, *facade).ptr();
+        }
+
+        result.append(exports.ptr());
+    }
+
+    GC::Root record { TRY(make_commonjs_module(filename, parent, false)) };
+    record->define_direct_property("exports"_utf16, result[0], JS::default_attributes);
+    record->define_direct_property("loaded"_utf16, JS::Value(true), JS::default_attributes);
+    auto key = Utf16String::from_utf8_with_replacement_character(view(path));
+    if (parent)
+        TRY(add_child(*parent, *record));
+
+    m_commonjs_cache->define_direct_property(key, record.ptr(), JS::default_attributes);
+    return result[0];
+}
+
 JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     fs::path const& filename, GC::Ptr<JS::Object> parent, bool main)
 {
@@ -848,8 +946,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
         return error("ERR_MITE_UNSUPPORTED_NATIVE_ADDON", "Native Node addons are not supported");
     bool json = filename.extension() == ".json";
     if (!json && TRY(is_es_module(filename)))
-        return error("ERR_MITE_UNSUPPORTED_REQUIRE_ESM",
-            "Synchronous require of ES modules is not implemented yet");
+        return require_es_module(filename, parent);
     GC::Root module { TRY(make_commonjs_module(filename, parent, main)) };
     GC::Root exports { TRY(module->get("exports"_utf16)).as_object() };
     if (main)
@@ -902,6 +999,13 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
 
         module->define_direct_property("loaded"_utf16, JS::Value(true), JS::default_attributes);
         return module->get("exports"_utf16);
+    };
+
+    auto identity = path_string(filename);
+    auto inserted = m_running_commonjs.insert(identity).second;
+    ScopeGuard finish = [&] {
+        if (inserted)
+            m_running_commonjs.erase(identity);
     };
 
     auto result = execute();

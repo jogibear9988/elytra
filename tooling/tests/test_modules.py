@@ -8,12 +8,61 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 from test_runtime import run
+
+
+def require_esm_fixtures(node, mite, host, fixtures):
+    sources = {
+        "node_modules/sync-graph/package.json": (
+            '{"type":"module","exports":{"module-sync":"./a.js","default":"./wrong.js"}}'
+        ),
+        "node_modules/sync-graph/a.js": (
+            "import { read } from './b.js'; export { read };"
+            "export let value = 1; export function bump() { value++; }"
+        ),
+        "node_modules/sync-graph/b.js": (
+            "import { value } from './a.js'; export function read() { return value; }"
+        ),
+        "default.mjs": (
+            "let value = 7; export { value as default }; export function bump() { value++; }"
+        ),
+        "override.mjs": "const replacement = {}; export { replacement as 'module.exports' };",
+        "async.mjs": "globalThis.asyncBodyStarted = true; await Promise.resolve();",
+        "side-effect.mjs": "globalThis.sideEffectStarted = true;",
+        "async-parent.mjs": "import './side-effect.mjs'; import './async.mjs';",
+        "cycle.mjs": (
+            "import {createRequire} from 'node:module'; createRequire(import.meta.url)('./cycle.mjs');"
+        ),
+        "mixed.cjs": "exports.value = 1; require('./mixed.mjs');",
+        "mixed.mjs": "import './mixed.cjs';",
+        "error.mjs": "throw Error('module evaluation fixture');",
+    }
+    with tempfile.TemporaryDirectory(prefix="mite-require-esm-") as directory:
+        root = Path(directory)
+        for name, source in sources.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        entry = root / "require-esm.cjs"
+        shutil.copyfile(fixtures / entry.name, entry)
+        commands = [(node, ""), (mite, "")]
+        if host:
+            commands.append((host, "HOST_SHUTDOWN\n"))
+        for binary, stderr in commands:
+            result = run(binary, entry)
+            assert result.returncode == 0 and result.stderr == stderr, result
+            assert (
+                result.stdout
+                == "PASS synchronous ESM, live namespace, package conditions and graph refusals\n"
+            ), result
+    print("PASS modules/require-esm.cjs")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mite", required=True)
+    parser.add_argument("--host")
     parser.add_argument("--node", default=shutil.which("node"))
     args = parser.parse_args()
     if not args.node:
@@ -79,6 +128,7 @@ def main():
         if not passed:
             failures += 1
             print(f"Node: {node}\nMite: {mite}", file=sys.stderr)
+    require_esm_fixtures(args.node, args.mite, args.host, fixtures)
     return int(bool(failures))
 
 

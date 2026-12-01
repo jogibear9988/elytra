@@ -37,6 +37,7 @@ target_link_libraries(firefly-renderer-process PUBLIC firefly-preload-config Lib
 target_compile_definitions(firefly-renderer-process
                            PRIVATE FIREFLY_LIBJS_REVISION="${firefly_process_revision}")
 include("${FIREFLY_SOURCE_DIR}/firefly/native/ipc/bootstrap/Targets.cmake")
+target_sources(LibJSObjects PRIVATE "${FIREFLY_SOURCE_DIR}/mite/runtime/adapters/ModuleGraph.cpp")
 include("${FIREFLY_SOURCE_DIR}/mite/cmake/ExecutionContextAdapter.cmake")
 mite_adapt_execution_context("${FIREFLY_SOURCE_DIR}")
 include("${CMAKE_CURRENT_LIST_DIR}/LinuxFFmpeg.cmake")
