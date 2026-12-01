@@ -44,6 +44,12 @@ options use the same TLS validation. See [Agent admission](http.md#agent-admissi
 TLS session caching is unavailable (`maxCachedSessions` is zero; nonzero options
 fail explicitly).
 
+HTTPS proxies accept the same manual [CONNECT request](http.md#connect-replies).
+The `connect(response, socket, head)` listener receives the authenticated
+`TLSSocket` connected to the proxy and the already-read tunnel bytes. The local
+Node differential checks the certificate, socket identity, binary head,
+continued traffic and graceful TLS shutdown.
+
 ## TLS options and activation
 
 The [TLS contract](tls.md) applies to ca, rejectUnauthorized, minVersion/maxVersion,
@@ -85,8 +91,10 @@ close; response abortion is sequenced after that error.
 ## Limits and measured differences
 
 - Server/createServer reject with ERR_MITE_UNSUPPORTED_API.
-  Client certificates, request-level createConnection, custom verifier/context, proxy/local bind,
-  sessions, upgrades, tunneling and HTTP/2 remain unavailable.
+  Client certificates, request-level createConnection, custom verifier/context, automatic proxy selection,
+  local binding, TLS session reuse and HTTP/2 remain unavailable. HTTPS 101
+  handoff is unverified. Starting TLS inside an existing tunnel requires
+  wrapping an established socket, which remains unsupported.
 - Default anchors and strict SAN/close_notify policy differ from Node; consult TLS.
 - A plaintext peer receives ClientHello, never an HTTP request. Node 24 wraps this
   failed negotiation as EPROTO; Mite preserves ERR_SSL_WRONG_VERSION_NUMBER. The

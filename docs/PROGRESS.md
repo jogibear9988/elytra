@@ -20716,3 +20716,27 @@ component job `46642192682` passed its compiled Designer and Code-OSS
 payload checks. The Windows AppContainer run `46642192149`
 recorded no expected WFP event. Hosted renderer and release
 acceptance remains open.
+
+## Hand off native HTTP client CONNECT replies
+
+Mite sends the target authority to the proxy on the request line and hands the first
+reply to `connect(response, socket, head)`. The header parser stops
+at the exact boundary, including for a 407 reply. The handoff releases
+the Agent slot, retires request cancellation and closes an unobserved
+connection. An empty CONNECT request sends no implicit body framing.
+
+On macOS ARM64 Release at Ladybird `931c0447d`, the native TCP peer
+differential passed all ten groups against Node 24.15, including
+continued duplex traffic, a pre-flush method change, and unobserved
+tunnel closure. All 172 CTest cases passed in 81.58 seconds, followed
+by a focused rerun with an explicit CONNECT Agent-slot assertion.
+Hosted platform coverage remains open.
+
+The handoff now runs on Ladybird `8a5257c5c`. An independent SSL peer
+also verified CONNECT over an authenticated connection to an HTTPS
+proxy. Node 24.15 and Mite handed the listener the original TLS socket
+and exactly the three bytes following the reply headers. Both clients
+continued duplex traffic and shut down TLS cleanly. The macOS ARM64
+Release suite passed all 172 cases in 46.32 seconds and Firefly
+rebuilt with the same Mite sources. Automatic proxy discovery and TLS
+wrapping over an existing tunnel remain Code-OSS dependencies.

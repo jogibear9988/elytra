@@ -92,6 +92,64 @@ function upgrade(path, signal, extra = {}) {
   });
 }
 
+function tunnel(path, { status = 200, changeMethod = false } = {}) {
+  const controller = new AbortController();
+
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path,
+      agent,
+      method: changeMethod ? 'GET' : 'CONNECT',
+      headers: changeMethod ? undefined : { Connection: 'keep-alive' },
+      signal: controller.signal
+    });
+    if (changeMethod) {
+      req.method = 'CONNECT';
+    }
+
+    req.on('error', reject);
+
+    req.on('response', () => reject(Error('CONNECT emitted response')));
+
+    req.once('connect', (res, socket, head) => {
+      sockets.add(socket);
+      assert.equal(res.statusCode, status);
+      assert.equal(res.upgrade, true);
+      assert.equal(agent.totalSocketCount, 0);
+      assert.deepEqual(head, headBytes);
+      if (status !== 200) {
+        assert.equal(res.headers['proxy-authenticate'], 'Basic realm="owned"');
+        socket.destroy();
+        resolve();
+        return;
+      }
+
+      queueMicrotask(() => {
+        controller.abort();
+        req.destroy();
+        socket.on('error', reject);
+        let received = '';
+
+        socket.on('data', (data) => {
+          received += data.toString();
+          if (received.length >= 5) {
+            assert.equal(received, 'reply');
+            socket.destroy();
+            resolve();
+          }
+        });
+
+        socket.write('ping');
+      });
+    });
+
+    req.flushHeaders();
+    req.end();
+  });
+}
+
 try {
   const abort = new AbortController();
   const switched = upgrade('/coalesced', abort.signal);
@@ -246,6 +304,31 @@ try {
     assert.equal(connectors, selected === undefined ? 1 : 0);
   }
   console.log('PASS defaultPort selects real connection and Host default across Agent modes');
+
+  await tunnel('target.test:443');
+  await tunnel('changed-method.test:443', { changeMethod: true });
+  console.log('PASS CONNECT releases Agent credit and passes the socket and binary head');
+
+  await tunnel('denied.test:443', { status: 407 });
+  console.log('PASS CONNECT authentication failure preserves status, headers and head');
+
+  await new Promise((resolve, reject) => {
+    const unobserved = http.request({
+      host: '127.0.0.1',
+      port,
+      path: 'unobserved.test:443',
+      method: 'CONNECT',
+      agent
+    });
+    unobserved.on('error', reject);
+
+    unobserved.on('response', () => reject(Error('Unobserved CONNECT emitted response')));
+
+    unobserved.on('close', resolve);
+    unobserved.end();
+  });
+  assert.equal((await response('/normal')).bytes.toString(), 'ok!');
+  console.log('PASS unobserved CONNECT closes the socket and ordinary HTTP still works');
 } finally {
   clearTimeout(timer);
   agent.destroy();

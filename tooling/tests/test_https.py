@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare encrypted HTTP clients and verify no HTTP requests pass failed TLS verification."""
 
-import _support  # Shared build-helper import path for standalone test CLIs.
-
 import argparse
 import json
 from pathlib import Path
@@ -39,9 +37,21 @@ class WirePeer(socketserver.StreamRequestHandler):
                     data = secure.recv(1)
                     assert data and len(headers) < 65536
                     headers += data
-                assert headers.startswith(b"GET / HTTP/1.1\r\n"), headers
+                prefix = (
+                    b"CONNECT destination.test:443 HTTP/1.1\r\n"
+                    if self.server.mode == "connect"
+                    else b"GET / HTTP/1.1\r\n"
+                )
+                assert headers.startswith(prefix), headers
                 self.server.request_seen = True
-                if self.server.mode == "truncated":
+                if self.server.mode == "connect":
+                    assert b"content-length:" not in headers.lower(), headers
+                    assert b"transfer-encoding:" not in headers.lower(), headers
+                    secure.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n\x00\xff\x80")
+                    with secure.makefile("rb") as tunnel:
+                        assert tunnel.read(4) == b"ping"
+                    secure.sendall(b"reply")
+                elif self.server.mode == "truncated":
                     secure.sendall(
                         b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort"
                     )
@@ -96,7 +106,8 @@ def main():
         for result in defaults
     ), defaults
     print("PASS HTTPS protocol/default/class identity and unavailable policy", flush=True)
-    for mode in ["plain", "chunked", "truncated"]:
+    for mode in ["plain", "chunked", "truncated", "connect"]:
+        fixture = "connect.mjs" if mode == "connect" else "raw-client.mjs"
         for exe in [args.mite] if args.native_only else [args.node, args.mite]:
             with WireServer(("127.0.0.1", 0), WirePeer) as server:
                 server.mode = mode
@@ -111,7 +122,7 @@ def main():
                     client = subprocess.run(
                         [
                             exe,
-                            str(root / "raw-client.mjs"),
+                            str(root / fixture),
                             str(server.server_address[1]),
                             str(certificates),
                             mode,

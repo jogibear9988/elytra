@@ -131,9 +131,6 @@ export default function createHttpClient(host, protocol, messages, agents) {
       throw error(TypeError, 'ERR_INVALID_HTTP_TOKEN', 'Invalid HTTP method');
     }
     method = method.toUpperCase();
-    if (method === 'CONNECT') {
-      unsupported('HTTP CONNECT');
-    }
     const path = opts.path ?? '/';
     if (typeof path !== 'string') {
       throw error(TypeError, 'ERR_INVALID_ARG_TYPE', 'path must be a string');
@@ -166,7 +163,7 @@ export default function createHttpClient(host, protocol, messages, agents) {
     };
   }
 
-  function validateConnection(upgrade, connection) {
+  function validateConnection(upgrade, connection, method) {
     const requested = upgrade !== undefined;
     if (requested) {
       const protocols = String(upgrade).split(',');
@@ -189,9 +186,16 @@ export default function createHttpClient(host, protocol, messages, agents) {
     if (tokens.some((value) => !token.test(value))) {
       throw error(TypeError, 'ERR_INVALID_HTTP_TOKEN', 'Invalid Connection token');
     }
-    if (!requested || !tokens.some((value) => value.toLowerCase() === 'upgrade')) {
+    if (
+      method !== 'CONNECT' &&
+      (!requested || !tokens.some((value) => value.toLowerCase() === 'upgrade'))
+    ) {
       unsupported('Persistent HTTP client connections');
     }
+  }
+
+  function responseParser(maximum, method) {
+    return native.createParser(maximum, true, method === 'HEAD', method === 'CONNECT');
   }
 
   function handoff(req, res, result, raw) {
@@ -232,7 +236,8 @@ export default function createHttpClient(host, protocol, messages, agents) {
     // Agent credit ends here, but the upgraded native socket remains user-owned.
     socket.emit('agentRemove');
     req.destroy();
-    if (!req.emit('upgrade', res, socket, head)) {
+    const event = c.method === 'CONNECT' ? 'connect' : 'upgrade';
+    if (!req.emit(event, res, socket, head)) {
       socket.destroy();
     }
   }
@@ -310,6 +315,7 @@ export default function createHttpClient(host, protocol, messages, agents) {
         res.req = req;
         req.res = res;
         res.statusCode = event.statusCode;
+        res.upgrade = event.upgrade;
         res.statusMessage = event.statusMessage;
         res.httpVersionMajor = event.major;
         res.httpVersionMinor = event.minor;
@@ -406,17 +412,18 @@ export default function createHttpClient(host, protocol, messages, agents) {
         }
         this.setHeader('Authorization', 'Basic ' + Buffer.from(opts.auth).toString('base64'));
       }
-      validateConnection(this.getHeader('upgrade'), this.getHeader('connection'));
+      validateConnection(this.getHeader('upgrade'), this.getHeader('connection'), this.method);
       if (config.callback) {
         this.once('response', config.callback);
       }
       // Validate transport security before parser/Agent admission can acquire resources.
       const transportOptions = transport.agentOptions?.(config, this);
-      const parser = native.createParser(config.maximum, true, this.method === 'HEAD');
+      const parser = responseParser(config.maximum, this.method);
       const c = {
         socket: null,
         transport,
         config,
+        method: this.method,
         socketDone: false,
         socketListeners: [],
         upgraded: false,
@@ -573,7 +580,6 @@ export default function createHttpClient(host, protocol, messages, agents) {
       }
       c.socket = socket;
       assignedSockets.set(socket, this);
-      const parser = c.parser;
 
       const listen = (name, callback, once = false) => {
         c.socketListeners.push([name, callback]);
@@ -586,13 +592,13 @@ export default function createHttpClient(host, protocol, messages, agents) {
 
       listen('data', (bytes) => {
         if (!c.failed) {
-          clientEvents(this, parser(bytes), bytes);
+          clientEvents(this, c.parser(bytes), bytes);
         }
       });
 
       listen('end', () => {
         if (!c.failed && !c.complete) {
-          const result = parser();
+          const result = c.parser();
           // A premature EOF after response headers belongs to the
           // response stream, not a second request parser error.
           if (result.error && c.current) {
@@ -709,7 +715,8 @@ export default function createHttpClient(host, protocol, messages, agents) {
 
     _prepare() {
       const s = outgoing.get(this);
-      if (clients.get(this)?.upgraded) {
+      const c = clients.get(this);
+      if (c.upgraded) {
         throw error(Error, 'ERR_STREAM_DESTROYED', 'HTTP request has upgraded');
       }
       if (s.prepared) {
@@ -726,7 +733,11 @@ export default function createHttpClient(host, protocol, messages, agents) {
 
       const has = (name) => headers.has(name);
 
-      validateConnection(headers.get('upgrade')?.value, headers.get('connection')?.value);
+      validateConnection(
+        headers.get('upgrade')?.value,
+        headers.get('connection')?.value,
+        this.method
+      );
       if (has('content-length') && has('transfer-encoding')) {
         throw error(
           Error,
@@ -740,7 +751,7 @@ export default function createHttpClient(host, protocol, messages, agents) {
       ) {
         unsupported('Request transfer encoding other than chunked');
       }
-      if (!has('content-length') && !has('transfer-encoding')) {
+      if (this.method !== 'CONNECT' && !has('content-length') && !has('transfer-encoding')) {
         if (s.endLength !== null) {
           if (s.endLength || !['GET', 'HEAD'].includes(this.method)) {
             headers.set('content-length', { name: 'Content-Length', value: s.endLength });
@@ -752,6 +763,10 @@ export default function createHttpClient(host, protocol, messages, agents) {
       s.chunked = headers.has('transfer-encoding');
       if (!has('connection')) {
         headers.set('connection', { name: 'Connection', value: 'close' });
+      }
+      if (this.method !== c.method) {
+        c.method = this.method;
+        c.parser = responseParser(c.config.maximum, c.method);
       }
       s.block = `${this.method} ${this.path} HTTP/1.1\r\n${headerLines(headers)}\r\n`;
       s.prepared = true;

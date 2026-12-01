@@ -52,10 +52,11 @@ class HTTPParser final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(HTTPParser);
 
 public:
-    explicit HTTPParser(size_t maximum, bool response, bool head)
+    explicit HTTPParser(size_t maximum, bool response, bool head, bool connect)
         : m_maximum(maximum)
         , m_response(response)
         , m_head(head)
+        , m_connect(response && connect)
     {
         llhttp_settings_init(&m_settings);
         m_settings.on_message_begin = [](llhttp_t* p) {
@@ -123,7 +124,7 @@ public:
             event.major = p->http_major;
             event.minor = p->http_minor;
             event.keep_alive = llhttp_should_keep_alive(p);
-            event.upgrade = p->upgrade;
+            event.upgrade = p->upgrade || s.m_connect;
             s.m_events.push_back(std::move(event));
             s.m_headers.clear();
             if (!s.m_response && p->upgrade) {
@@ -131,6 +132,9 @@ public:
                 return static_cast<int>(HPE_PAUSED);
             }
 
+            // Node also hands failed CONNECT replies to the connect listener.
+            if (s.m_connect)
+                return 2;
             return s.m_head ? 1 : 0;
         };
 
@@ -302,7 +306,7 @@ private:
     llhttp_t m_parser {};
     llhttp_settings_t m_settings {};
     size_t m_maximum, m_size {};
-    bool m_overflow {}, m_response {}, m_head {}, m_waiting_for_upgrade {};
+    bool m_overflow {}, m_response {}, m_head {}, m_connect {}, m_waiting_for_upgrade {};
     std::string m_url, m_status, m_field, m_value;
     std::vector<std::string> m_headers;
     std::vector<Event> m_events;
@@ -321,9 +325,9 @@ GC::Ref<JS::Object> create_http_host(JS::Realm& realm)
                     || std::trunc(maximum.as_double()) != maximum.as_double()
                     || maximum.as_double() < 1 || maximum.as_double() > 2147483647)
                     return vm.throw_completion<JS::TypeError>("Invalid HTTP header limit"_utf16);
-                auto parser
-                    = vm.heap().allocate<HTTPParser>(static_cast<size_t>(maximum.as_double()),
-                        vm.argument(1).to_boolean(), vm.argument(2).to_boolean());
+                auto parser = vm.heap().allocate<HTTPParser>(
+                    static_cast<size_t>(maximum.as_double()), vm.argument(1).to_boolean(),
+                    vm.argument(2).to_boolean(), vm.argument(3).to_boolean());
                 return JS::NativeFunction::create(realm,
                     GC::create_function(realm.vm().heap(), GC::captures(parser),
                         [](auto& parser, JS::VM& vm) { return parser->execute(vm); }),
