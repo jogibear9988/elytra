@@ -19890,6 +19890,21 @@ mode-specific worker fixtures and the production browser acceptance
 remain the verified scopes. Fresh hosted package and renderer
 validation is pending.
 
+## Drop redundant parent descriptors from origin-private file grants
+
+Origin-private writable handles retain the authenticated bucket and
+locator. Opening a staged writer resolves the parent from that locator.
+Publication uses the parent and filename captured by the write
+sequence. Moving the grant changes its locator. Native picker grants
+continue to retain their selected save targets.
+
+The macOS ARM64 descriptor probe at Ladybird `6ac468845` measured 64
+additional open descriptors for 32 aliases before the change and 32
+after it. The native session suite also passed staged writes after
+restoration and move, grant limits, sibling publication, conflicts
+with synchronous access and snapshot ownership. The focused result
+does not exercise the Windows implementation or a complete release.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

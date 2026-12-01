@@ -574,8 +574,12 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::remember_saved_file(Document
     StringView name, NonnullOwnPtr<Core::File> file, NonnullOwnPtr<SaveTarget> target,
     RefPtr<PrivateBucket> bucket, Optional<Vector<String>> private_path)
 {
+    bool origin_private = !!bucket;
     auto handle = TRY(
         remember(owner, name, Kind::File, move(file), true, move(bucket), move(private_path)));
+    if (origin_private)
+        return handle;
+
     auto stored = m_save_targets.try_set(handle.token, move(target));
     if (stored.is_error()) {
         release(owner, handle.token);
@@ -688,7 +692,7 @@ ErrorOr<String> FileAccessGrants::start_write(
 {
     auto entry = TRY(lookup(owner, token, Kind::File));
     auto target = m_save_targets.find(token);
-    if (!entry->writable || target == m_save_targets.end())
+    if (!entry->writable || (!entry->private_bucket && target == m_save_targets.end()))
         return Error::from_errno(EACCES);
     if (m_writers.size() >= max_cursors)
         return Error::from_errno(ENOSPC);
@@ -702,6 +706,9 @@ ErrorOr<String> FileAccessGrants::start_write(
             return Error::from_errno(EBUSY);
     }
 
+    // Private handles already carry a checked path within a held bucket.
+    auto basename = entry->private_bucket ? entry->private_path->last().to_byte_string()
+                                          : target->value->name;
     auto writer_token = new_token();
     auto name = TRY(String::formatted(".elytra-file-{}", writer_token)).to_byte_string();
 #ifdef AK_OS_WINDOWS
@@ -713,14 +720,12 @@ ErrorOr<String> FileAccessGrants::start_write(
     if (!entry->private_bucket)
         TRY(check_public_directory(parent->fd()));
 
-    auto original
-        = TRY(WindowsFileAccess::open_writable_child(*parent, target->value->name.view(), false));
+    auto original = TRY(WindowsFileAccess::open_writable_child(*parent, basename.view(), false));
     if (!entry->private_bucket
         && !TRY(WindowsFileAccess::is_same_entry(entry->descriptor(), *original)))
         return Error::from_errno(EAGAIN);
 
-    auto sequence
-        = TRY(WriteSequence::acquire(target->value->name, lock, move(parent), move(original)));
+    auto sequence = TRY(WriteSequence::acquire(basename, lock, move(parent), move(original)));
     auto file
         = TRY(WindowsFileAccess::create_stage(*sequence->parent, name.view(), *sequence->current));
     ArmedScopeGuard unlink_on_error = [&] { (void)WindowsFileAccess::discard_stage(*file); };
@@ -730,12 +735,11 @@ ErrorOr<String> FileAccessGrants::start_write(
               entry->private_path->span().slice(0, entry->private_path->size() - 1),
               Kind::Directory))
         : TRY(open_entry(target->value->parent->fd(), "."sv, Kind::Directory));
-    if (faccessat(parent->fd(), target->value->name.characters(), W_OK, AT_EACCESS) < 0)
+    if (faccessat(parent->fd(), basename.characters(), W_OK, AT_EACCESS) < 0)
         return Error::from_errno(errno);
 
     bool exclusive = lock == WriterLock::Exclusive;
-    auto original
-        = TRY(open_entry(parent->fd(), target->value->name.view(), Kind::File, exclusive));
+    auto original = TRY(open_entry(parent->fd(), basename.view(), Kind::File, exclusive));
     if (!entry->private_bucket) {
         TRY(check_public_directory(parent->fd()));
         if (!identical(TRY(Core::System::fstat(original->fd())),
@@ -743,8 +747,7 @@ ErrorOr<String> FileAccessGrants::start_write(
             return Error::from_errno(EAGAIN);
     }
 
-    auto sequence
-        = TRY(WriteSequence::acquire(target->value->name, lock, move(parent), move(original)));
+    auto sequence = TRY(WriteSequence::acquire(basename, lock, move(parent), move(original)));
     auto parent_fd = sequence->parent->fd();
     auto fd = openat(
         parent_fd, name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -933,8 +936,7 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
         return Error::from_errno(EBUSY);
 
     auto entry = m_entries.find(writer->entry_token);
-    auto target = m_save_targets.find(writer->entry_token);
-    VERIFY(entry != m_entries.end() && target != m_save_targets.end());
+    VERIFY(entry != m_entries.end());
     auto& sequence = *writer->sequence;
     if (!sequence.version.has_value())
         return Error::from_errno(EAGAIN);
@@ -965,10 +967,10 @@ ErrorOr<void> FileAccessGrants::finish_write(Document owner, String const& token
     }
 
     TRY(WindowsFileAccess::publish_stage(
-        *writer->file, *sequence.parent, target->value->name.view(), *sequence.version));
+        *writer->file, *sequence.parent, sequence.name.view(), *sequence.version));
 #else
     auto parent = sequence.parent->fd();
-    auto* name = target->value->name.characters();
+    auto* name = sequence.name.characters();
     auto original_fd = sequence.current->fd();
     if (writer->private_bucket) {
         auto const& path = *entry->value.private_path;
@@ -1587,8 +1589,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
     if (source_path.is_empty())
         return Error::from_errno(EXDEV);
     auto kind = source->kind;
-    auto save_target = m_save_targets.find(token);
-    if (!source->writable || (kind == Kind::File && save_target == m_save_targets.end()))
+    if (!source->writable)
         return Error::from_errno(EACCES);
 
     auto parent_path = source_path.span().slice(0, source_path.size() - 1);
@@ -1645,11 +1646,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
     auto& entry = m_entries.find(token)->value;
     entry.name = move(name);
     entry.private_path = move(new_path);
-    if (kind == Kind::File) {
-        auto& save = *save_target->value;
-        save.parent = move(new_parent);
-        save.name = move(destination_name);
-    }
 
     return result;
 }
