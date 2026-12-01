@@ -15,6 +15,8 @@ build checkout while its CMake cache points to it.
 For a pin update, port patches that no longer apply in a separate scratch
 worktree and run the renderer gate with the resulting patch stack. Verify that
 any generated C++ or Rust adapters still consume the intended patch sources.
+The `check-firefly-cssom-view` target runs the geometry patch's browser tests
+from the patched checkout. It is included in the macOS and Linux release checks.
 
 When rebasing the browser session adapters, review the tab creation and
 prepared-page adoption checks in `tooling/prepare_view_preferences.py`

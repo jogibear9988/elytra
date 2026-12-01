@@ -20475,6 +20475,19 @@ files from `90640131c41a2e0b5675d3f04a39488919f59930` passed all
 seven patched `getBoxQuads` assertions in a hidden window. These
 browser results are evidence for `f6c21ce0a`.
 
+## Run the patched CSSOM View WPTs in Firefly CI
+
+The native macOS Release and Linux renderer workflows now run
+`check-firefly-cssom-view`. It serves the two existing WPTs from the
+exact patched engine checkout over loopback and checks their
+reported results in a hidden production BrowserWindow. The test
+requires all seven pinned block, flex and SVG assertions to run and
+pass. It needs no separate WPT download.
+
+Both suites passed on the completed macOS ARM64 `f6c21ce0a` Release
+binary using the patch's own test files. The hosted gates and the
+local `5773c58ab` renderer run remain pending.
+
 ## Resume
 
 1. Read this file, the specification, and `git status` / recent commits.

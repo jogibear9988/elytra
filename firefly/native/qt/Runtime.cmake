@@ -403,6 +403,16 @@ endif()
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/dialog/Targets.cmake")
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/file-picker/Targets.cmake")
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/gpu/Targets.cmake")
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_custom_target(
+        check-firefly-cssom-view
+        COMMAND
+            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_cssom_view.py"
+            --firefly "$<TARGET_FILE:firefly>" --wpt-root
+            "${CMAKE_SOURCE_DIR}/Tests/LibWeb/Text/input/wpt-import"
+        DEPENDS firefly
+        VERBATIM)
+endif()
 add_custom_target(
     check-firefly-fork
     COMMAND "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_firefly_fork.py"

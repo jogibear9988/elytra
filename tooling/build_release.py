@@ -259,6 +259,7 @@ def main():
                 "check-firefly-file-access-sessions",
                 "check-firefly-file-access",
                 "check-firefly-opfs-wpt",
+                "check-firefly-cssom-view",
             ]
         )
     run("cmake", "--build", "build/renderer", "--target", *native_services, "--parallel", args.jobs)
