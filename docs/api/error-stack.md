@@ -44,21 +44,23 @@ can be inherited; accessors are not invoked. The limit is sampled at capture tim
 More than 4096 requested-and-available frames fails explicitly with
 ERR_MITE_UNSUPPORTED_API rather than silently truncating.
 
-This setting governs captureStackTrace. Ordinary new Error/native thrown errors
-retain LibJS's constructor/stack behavior; global V8-style stack limits and hooks
-for all engine errors are not established. The fatal fallback reporter retains
-its side-effect-free native trace rather than invoking arbitrary user accessors.
+LibJS also samples the limit when constructing ordinary errors. Mite formats
+the resulting script-visible frames, which stay independent of any longer
+stack retained for a debugger. The fatal fallback reporter retains its
+side-effect-free native trace.
 
 ## Error.prepareStackTrace(error, callSites)
 
-For an uncached captured stack, a callable hook runs lazily with this equal to the
-original Error constructor, the actual capture target and a real CallSite array.
+For an uncached ordinary or explicitly captured stack, a callable hook runs
+lazily with this equal to the original Error constructor, the actual error
+or capture target and a real CallSite array.
 Its arbitrary return value is cached. Non-functions are ignored; hook/accessor
 exceptions propagate without partial caching and permit retry. Cached/manual
 values bypass later hook changes. Nested reads during a hook use the default
-formatter, including reads of another captured target. Recursive name/message
-formatting fails explicitly with ERR_MITE_UNSUPPORTED_API and can be retried after
-fixing the accessor.
+formatter. Recursive name/message formatting of explicitly captured stacks fails
+with ERR_MITE_UNSUPPORTED_API and permits retry after fixing the accessor. For a
+zero-frame ordinary error, LibJS's native accessor first distinguishes an empty
+trace from disabled capture.
 
 ```js
 Error.prepareStackTrace = (error, sites) => ({
@@ -78,7 +80,7 @@ Supported CallSite methods:
 | getFunctionName() | Actual engine call name, or null when unnamed |
 | getFileName(), getScriptNameOrSourceURL() | Captured engine filename, or null when absent |
 | getLineNumber(), getColumnNumber() | Actual source coordinates, or null without a source range |
-| isNative() | Whether this frame belongs to a LibJS native function; V8's classification can differ |
+| isNative() | Actual LibJS function metadata for explicit captures. An ordinary frame with a script location returns false; ordinary frames without source metadata throw ERR_MITE_UNSUPPORTED_API |
 | toString() | Engine-specific source/name display without the stack line prefix |
 
 Methods are shared, non-enumerable, writable and configurable. Borrowed methods

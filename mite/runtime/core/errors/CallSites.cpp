@@ -74,7 +74,10 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> install_call_sites(JS::Realm& realm)
                 [](auto& map, auto& get, auto& field,
                     JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
                     GC::Root record { TRY(receiver_record(vm, *map, *get)) };
-                    return record->get(field);
+                    auto value = TRY(record->get(field));
+                    if (field == "native"_utf16 && value.is_undefined())
+                        return unsupported(vm);
+                    return value;
                 }),
             0, JS::Attribute::Writable | JS::Attribute::Configurable);
     }
@@ -125,7 +128,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> make_call_site(
         captured.source.has_value() ? JS::Value(captured.source->start.line) : JS::js_null(), 0);
     record->define_direct_property("column"_utf16,
         captured.source.has_value() ? JS::Value(captured.source->start.column) : JS::js_null(), 0);
-    record->define_direct_property("native"_utf16, JS::Value(captured.native), 0);
+    record->define_direct_property("native"_utf16,
+        captured.native.has_value() ? JS::Value(*captured.native) : JS::js_undefined(), 0);
     record->define_direct_property(
         "display"_utf16, JS::PrimitiveString::create(vm, captured.display), 0);
     GC::Root records { TRY(factory.get("records"_utf16)).as_object() };

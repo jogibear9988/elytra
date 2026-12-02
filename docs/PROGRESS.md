@@ -22460,3 +22460,19 @@ A hosted warm-cache build time has yet to be measured.
 The c39be35c integrated standalone Mite build passed 169 Windows x64
 tests in run 46843479174, including the native file watcher suite.
 Desktop and release acceptance remain separate.
+
+## Format ordinary LibJS errors through the application stack hook
+
+Mite now invokes Error.prepareStackTrace for ordinary constructed and
+engine-thrown errors. The formatter receives the actual error and
+LibJS's script-visible frames from the original capture. The WeakMap
+cache remains receiver-owned, an exception from the formatter permits
+retry, and nested access uses the native fallback. The fatal reporter
+continues using its side-effect-free native traceback.
+
+The Node 24.15, Mite CLI and embedded differential suites passed the
+ordinary, thrown, retry and prior-read cache cases alongside the
+existing explicit capture and GC checks. All 173 local Mite tests
+passed. The macOS offscreen Firefly runtime rebuilt successfully.
+Code-OSS uses this hook to attribute extension errors. The fresh
+workbench rerun and native Linux/Windows validation are pending.

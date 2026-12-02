@@ -53,6 +53,7 @@ def main():
         ("call-sites.mjs", 2),
         ("reentrant.mjs", 1),
         ("bindings.mjs", 1),
+        ("ordinary.mjs", 2),
     ]:
         expected = None
         for name, binary in runtimes:

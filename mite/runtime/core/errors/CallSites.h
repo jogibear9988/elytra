@@ -17,7 +17,7 @@ struct CapturedSite {
     Utf16String name;
     Optional<JS::SourceRange> source;
     Utf16String display;
-    bool native { false };
+    Optional<bool> native;
 };
 
 JS::ThrowCompletionOr<GC::Ref<JS::Object>> install_call_sites(JS::Realm&);
