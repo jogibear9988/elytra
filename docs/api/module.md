@@ -378,7 +378,7 @@ shortCircuit:true. The default resolver returns a null format for ambiguous
 .js and extensionless files. The loader reads that source after the resolve
 chain returns. Format hints must agree with known native types. For a file
 extension handled by a load hook, a resolve hook may instead supply a custom
-format hint. The resolve hook accepts actual local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
+format hint. The resolve hook accepts local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
 and registered native host modules; ordinary module cache identity is preserved.
 Data-parent resolution supports builtins and absolute URLs; relative/package
 imports fail without a file base. Data JSON still requires its type attribute. Unsupported protocols/private bridge URLs fail
@@ -457,10 +457,16 @@ into an ES module. Use a custom format hint in the resolve hook or pass
 result must return `format: 'module'` with JavaScript source. A hook can also
 supply the source directly with `shortCircuit: true`.
 
-Custom extensions are supported through ESM imports. Known JavaScript and
-JSON formats retain their type. Use a resolve hook for redirects. Native
-addons, custom URL protocols and virtual files remain unavailable. Builtins
-and native host modules use their existing loaders.
+A resolve hook can use `shortCircuit: true` to assign a missing local file URL
+to a virtual ES module. A load hook must supply its source. Relative imports
+in that source use the virtual URL's directory and aliases reuse the same
+module record. A virtual module cannot use the CommonJS, JSON or native addon
+file extension.
+
+Custom extensions and virtual modules are supported through ESM imports.
+Known JavaScript and JSON formats retain their type. Use a resolve hook for
+redirects. Native addons and custom URL protocols remain unavailable.
+Builtins and native host modules use their existing loaders.
 
 ## syncBuiltinESMExports()
 

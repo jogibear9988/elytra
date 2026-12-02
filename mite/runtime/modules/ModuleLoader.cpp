@@ -182,8 +182,10 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             if (result.is_object())
                 hook_result = &result.as_object();
             Optional<Utf16String> format_hint;
-            auto url = hook_result ? TRY(hook_result_url(*hook_result, parent, &format_hint))
-                                   : TRY(resolve(string(bytes), parent));
+            bool virtual_file = false;
+            auto url = hook_result
+                ? TRY(hook_result_url(*hook_result, parent, &format_hint, &virtual_file))
+                : TRY(resolve(string(bytes), parent));
             if (hook_result) {
                 auto changed = TRY(hook_result->get("importAttributes"_utf16));
                 if (!changed.is_undefined()) {
@@ -217,7 +219,7 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             if (!json_file && json_type)
                 return error(
                     "ERR_IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE", "Module is not of type json", true);
-            return load(url, false, attributes.ptr(), std::move(format_hint));
+            return load(url, false, attributes.ptr(), std::move(format_hint), false, virtual_file);
         };
 
         auto result = load_request();
@@ -452,7 +454,7 @@ JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path, boo
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifier,
     std::string const& referrer, std::vector<std::string> const* conditions,
-    ResolutionPurpose purpose)
+    ResolutionPurpose purpose, bool* virtual_file)
 {
     auto metadata = purpose == ResolutionPurpose::Metadata;
     auto manifest = purpose == ResolutionPurpose::PackageManifest;
@@ -516,7 +518,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
         return error("ERR_INVALID_MODULE_SPECIFIER",
             "Encoded path separators are not allowed in module URLs", true);
     auto bytes = url->file_path();
-    if (metadata || manifest) {
+    if (metadata || manifest || virtual_file) {
         for (size_t index = 0; index < encoded_path.length(); ++index) {
             if (encoded_path[index] == '%'
                 && (index + 2 >= encoded_path.length()
@@ -547,6 +549,15 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
         return url.release_value();
     if (manifest && fs::is_directory(status))
         return url.release_value();
+    if (virtual_file
+        && (filesystem_error == std::errc::no_such_file_or_directory
+            || (!filesystem_error && status.type() == fs::file_type::not_found))) {
+        // A trusted short-circuit resolver and a later source hook jointly own
+        // this identity. The URL passed ordinary local-file admission checks.
+        *virtual_file = true;
+        return url.release_value();
+    }
+
     if (fs::is_directory(status))
         return error("ERR_UNSUPPORTED_DIR_IMPORT",
             "Directory import is not supported: " + path_string(path));
@@ -589,7 +600,8 @@ bool ModuleLoader::is_standard_module_extension(fs::path const& extension)
 }
 
 JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url, bool require_esm,
-    JS::Value import_attributes, Optional<Utf16String> format_hint, bool from_require)
+    JS::Value import_attributes, Optional<Utf16String> format_hint, bool from_require,
+    bool virtual_file)
 {
     auto identity = string(url.serialize());
     if (auto found = m_modules.find(identity); found != m_modules.end()) {
@@ -653,13 +665,15 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
     auto path = url_path(url);
     auto extension = path.extension();
     bool unknown_extension = !is_standard_module_extension(extension);
+    if (virtual_file && !m_load_hook_dispatcher)
+        return error("ERR_MODULE_NOT_FOUND", "Missing load hook for virtual module: " + identity);
     if (unknown_extension
         && (!m_load_hook_dispatcher || !import_attributes.is_object() || extension == ".node"))
         return error("ERR_UNKNOWN_FILE_EXTENSION",
             "Unknown module file extension: " + path_string(extension), true);
     std::optional<std::string> source;
     bool commonjs = false;
-    if (extension != ".json" && !require_esm && !unknown_extension) {
+    if (extension != ".json" && !require_esm && !unknown_extension && !virtual_file) {
         auto type = TRY(explicit_es_module(path));
         if (type.has_value()) {
             commonjs = !*type;
@@ -788,7 +802,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
     Utf16String text;
     if (m_load_hook_dispatcher && (import_attributes.is_object() || from_require)) {
         auto hint = LoadHookOptions::Hint::Resolved;
-        if (unknown_extension)
+        if (virtual_file || unknown_extension)
             hint = LoadHookOptions::Hint::Unspecified;
         else if ((source.has_value() || require_esm) && !format_hint.has_value())
             hint = from_require ? LoadHookOptions::Hint::Unspecified

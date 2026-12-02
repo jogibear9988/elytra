@@ -21919,3 +21919,18 @@ cached module identity. The rebuilt shared Firefly Release host passed
 the same fixture. All 172 standalone suites, the pristine Ladybird
 check and 28,555 documentation link checks passed on macOS ARM64.
 Fresh native validation of custom extensions remains open.
+
+## Resolve virtual ES modules under local file URLs
+
+A short-circuit resolve hook can now assign a missing local file URL to an
+ES module when a load hook is available to provide its source. Resolution
+keeps ordinary local-file admission checks. The module retains its URL,
+relative import base and canonical cache behavior without creating a file.
+Ordinary missing files and virtual requests without usable source still fail.
+
+Node 24.15, standalone Mite and the embedded host passed virtual imports,
+real relative dependencies, a missing-source rejection, Unicode URLs and
+cache identity through an alias. The rebuilt shared Firefly Release host
+passed the same fixture. All 172 standalone suites, the pristine Ladybird
+check and 28,556 documentation link checks passed on macOS ARM64.
+Fresh native validation of virtual file URLs remains open.

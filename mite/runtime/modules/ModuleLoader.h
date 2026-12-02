@@ -156,8 +156,8 @@ private:
         std::vector<std::filesystem::path> const* lookup_paths = nullptr,
         ResolutionPurpose = ResolutionPurpose::Load);
 
-    JS::ThrowCompletionOr<URL::URL> hook_result_url(
-        JS::Object&, std::string const&, Optional<Utf16String>* format_hint = nullptr);
+    JS::ThrowCompletionOr<URL::URL> hook_result_url(JS::Object&, std::string const&,
+        Optional<Utf16String>* format_hint = nullptr, bool* virtual_file = nullptr);
 
     void install_resolve_hook_host(JS::Object&);
 
@@ -219,7 +219,7 @@ private:
 
     JS::ThrowCompletionOr<URL::URL> resolve(std::string const& specifier,
         std::string const& referrer, std::vector<std::string> const* conditions = nullptr,
-        ResolutionPurpose = ResolutionPurpose::Load);
+        ResolutionPurpose = ResolutionPurpose::Load, bool* virtual_file = nullptr);
 
     // An absent format defers syntax detection until loading.
     JS::ThrowCompletionOr<Optional<bool>> explicit_es_module(
@@ -227,7 +227,7 @@ private:
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false,
         JS::Value import_attributes = JS::js_undefined(), Optional<Utf16String> format_hint = {},
-        bool from_require = false);
+        bool from_require = false, bool virtual_file = false);
 
     Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(
         std::string const&);

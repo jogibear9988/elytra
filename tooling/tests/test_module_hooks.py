@@ -82,6 +82,7 @@ def main():
             "commonjs-load.mjs",
             "json-file-load.mjs",
             "source-format.mjs",
+            "virtual-file.mjs",
         ]:
             source = root / name
             loaded = run(args.node, source, "--expose-gc")

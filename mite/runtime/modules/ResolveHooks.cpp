@@ -49,8 +49,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_resolve_hooks(std::string con
         JS::Value(purpose == ResolutionPurpose::Metadata));
 }
 
-JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
-    JS::Object& result, std::string const& parent, Optional<Utf16String>* format_hint)
+JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(JS::Object& result,
+    std::string const& parent, Optional<Utf16String>* format_hint, bool* virtual_file)
 {
     auto value = TRY(result.get("url"_utf16));
     if (!value.is_string())
@@ -66,7 +66,17 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
         if (!m_host_modules.contains(text.substr(10)))
             return error("ERR_UNSUPPORTED_ESM_URL_SCHEME", "Unregistered host module URL");
     } else {
-        parsed = TRY(resolve(text, parent));
+        bool allow_virtual = virtual_file && m_load_hook_dispatcher && parsed->scheme() == "file"sv;
+        parsed = TRY(resolve(text, parent, nullptr, ResolutionPurpose::Load,
+            allow_virtual ? virtual_file : nullptr));
+        if (allow_virtual && *virtual_file) {
+            auto short_circuit = TRY(result.get("shortCircuit"_utf16));
+            auto path = url_path(*parsed);
+            auto extension = path.extension();
+            if (!short_circuit.is_boolean() || !short_circuit.as_bool() || extension == ".node"
+                || extension == ".json" || extension == ".cjs")
+                return error("ERR_MODULE_NOT_FOUND", "Cannot find module: " + path_string(path));
+        }
     }
 
     auto format = TRY(result.get("format"_utf16));
@@ -84,7 +94,9 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
             auto extension = path.extension();
             allow_loader_format = format_hint && m_load_hook_dispatcher && extension != ".node"
                 && !is_standard_module_extension(extension);
-            if (!allow_loader_format)
+            if (virtual_file && *virtual_file)
+                expected = "module";
+            else if (!allow_loader_format)
                 expected = extension == ".json" ? "json"
                     : TRY(is_es_module(path))   ? "module"
                                                 : "commonjs";
