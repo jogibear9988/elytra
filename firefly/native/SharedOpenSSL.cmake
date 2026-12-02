@@ -1,17 +1,19 @@
-# Optional renderer-graph consolidation. Keep the independent Mite graph unchanged.
-option(FIREFLY_SHARED_OPENSSL "Use one explicit OpenSSL provider in macOS Firefly apps" OFF)
+# Keep RequestServer and LibCrypto on the same OpenSSL state. The independent Mite graph does not
+# include this file.
+option(FIREFLY_SHARED_OPENSSL "Use one explicit OpenSSL provider in Firefly apps" OFF)
 if(NOT FIREFLY_SHARED_OPENSSL)
     return()
 endif()
-if(NOT APPLE
-   OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64"
-   OR NOT BUILD_SHARED_LIBS
-   OR NOT FIREFLY_BUILD_RUNTIME
-   OR (CMAKE_OSX_ARCHITECTURES AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
-    message(
-        FATAL_ERROR
-            "Shared OpenSSL is currently supported only in the macOS ARM64 shared Firefly runtime graph"
-    )
+if(NOT BUILD_SHARED_LIBS OR NOT FIREFLY_BUILD_RUNTIME)
+    message(FATAL_ERROR "Shared OpenSSL requires the shared Firefly desktop runtime")
+endif()
+if(APPLE)
+    if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64"
+       OR (CMAKE_OSX_ARCHITECTURES AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
+        message(FATAL_ERROR "Shared OpenSSL requires macOS ARM64")
+    endif()
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Shared OpenSSL requires macOS ARM64 or Linux")
 endif()
 foreach(archive OPENSSL_CRYPTO_LIBRARY OPENSSL_SSL_LIBRARY)
     if(NOT EXISTS "${${archive}}" OR NOT "${${archive}}" MATCHES "\\.a$")
@@ -29,6 +31,10 @@ set_target_properties(
 target_link_libraries(
     firefly-openssl
     PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${OPENSSL_SSL_LIBRARY},${OPENSSL_CRYPTO_LIBRARY}>")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Threads REQUIRED)
+    target_link_libraries(firefly-openssl PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 target_include_directories(firefly-openssl SYSTEM PUBLIC "${OPENSSL_INCLUDE_DIR}")
 foreach(original OpenSSL::Crypto OpenSSL::SSL)
     foreach(property INTERFACE_COMPILE_DEFINITIONS INTERFACE_COMPILE_OPTIONS)
@@ -89,4 +95,7 @@ add_custom_target(
     COMMAND "$<TARGET_FILE:firefly-openssl-probe>"
     DEPENDS firefly-openssl-probe
     USES_TERMINAL VERBATIM)
-add_dependencies(check-firefly check-firefly-openssl)
+# Linux invokes the provider probe directly and has no aggregate desktop check.
+if(TARGET check-firefly)
+    add_dependencies(check-firefly check-firefly-openssl)
+endif()

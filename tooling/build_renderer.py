@@ -187,7 +187,9 @@ def main():
         command.extend([f"-DVCPKG_MANIFEST_DIR={manifest}", "-DFIREFLY_BUILD_RUNTIME=OFF"])
     else:
         command.extend([f"-DVCPKG_MANIFEST_DIR={upstream}", "-DFIREFLY_BUILD_RUNTIME=OFF"])
-    command.append(f"-DFIREFLY_SHARED_OPENSSL={'ON' if args.shared_openssl else 'OFF'}")
+    # Linux's sandboxed RequestServer and LibCrypto must share the initialized provider.
+    shared_openssl = args.shared_openssl or (sys.platform == "linux" and args.target == "firefly")
+    command.append(f"-DFIREFLY_SHARED_OPENSSL={'ON' if shared_openssl else 'OFF'}")
     command.append(f"-DELYTRA_OPTIMIZE_SIZE={'ON' if args.optimize_size else 'OFF'}")
     command.append(f"-DLADYBIRD_BASELINE_CPU_TARGET={'ON' if args.baseline_cpu else 'OFF'}")
     environment = {**os.environ, "VCPKG_MAX_CONCURRENCY": str(args.jobs)}

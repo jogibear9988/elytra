@@ -19,6 +19,7 @@
     });
     __fireflyFunctionProbe({ mode: 'start-listeners' });
     const canceled = !document.dispatchEvent(new Event('firefly-listener', { cancelable: true }));
+    document.dispatchEvent(new Event('firefly-listener-secondary'));
     document.dispatchEvent(new Event('firefly-error-control'));
     let denied = false;
     try {
@@ -27,6 +28,7 @@
       denied = e instanceof TypeError;
     }
     const continued = document.dispatchEvent(new Event('firefly-listener', { cancelable: true }));
+    document.dispatchEvent(new Event('firefly-listener-secondary'));
     controller.abort();
     document.dispatchEvent(new Event('firefly-listener', { cancelable: true }));
     setTimeout(() => {
@@ -39,7 +41,8 @@
         sourceErrors === 0 &&
         document.documentElement.getAttribute('data-source-listener') === '1:true' &&
         document.documentElement.getAttribute('data-source-listener-gets') === '1' &&
-        document.documentElement.getAttribute('data-source-listener-object') === 'true';
+        document.documentElement.getAttribute('data-source-listener-object') === 'true' &&
+        document.documentElement.getAttribute('data-source-secondary') === '1';
       delete Event.prototype.sourceEventPoison;
       if (!ok) {
         document.querySelector('#status').textContent = 'LISTENER_WORLD_MISSING';

@@ -14,6 +14,16 @@ from test_renderer import ROOT, run
 from unittest.mock import patch
 
 
+PASSIVE_MAIN_SCOPES = {
+    "event-loop-turn",
+    # Hosted displays, appearance and power state may change during the recording.
+    "screen-changed",
+    "theme-changed",
+    "power-monitor-event",
+}
+DURATION_FIELDS = {"cat", "dur", "name", "ph", "pid", "tid", "ts"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firefly", type=Path, required=True)
@@ -53,10 +63,12 @@ def main():
                 ), trace
             trace = json.loads(explicit.read_text())
             measured = [event for event in trace["traceEvents"] if event["ph"] == "X"]
-            assert measured and len(measured) <= 8192, trace
+            assert len(measured) <= 8192, trace
+            assert any(event["name"] == "event-loop-turn" for event in measured), measured
             assert all(
-                event["cat"] == "firefly.main"
-                and event["name"] == "event-loop-turn"
+                set(event) == DURATION_FIELDS
+                and event["cat"] == "firefly.main"
+                and event["name"] in PASSIVE_MAIN_SCOPES
                 and event["ts"] > 0
                 and event["dur"] >= 0
                 for event in measured

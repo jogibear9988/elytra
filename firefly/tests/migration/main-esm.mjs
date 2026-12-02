@@ -150,10 +150,21 @@ const fetched = await new Promise((resolve, reject) => {
 if (fetched !== body.toString()) {
   throw Error('Native main-process HTTP client/server');
 }
-const win = new BrowserWindow({ width: 640, height: 400 });
+const win = new BrowserWindow({ width: 640, height: 400, show: false });
 await win.loadURL(`http://127.0.0.1:${server.address().port}/`);
-if (win.webContents.getTitle() !== 'RENDERER_ISOLATED') {
-  throw Error('ESM/HTTP renderer isolation');
+// Navigation can finish before the page's awaited import rejection sets its title.
+const deadline = performance.now() + 5000;
+let title = win.webContents.getTitle();
+while (
+  title !== 'RENDERER_ISOLATED' &&
+  title !== 'CAPABILITY_LEAK' &&
+  performance.now() < deadline
+) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  title = win.webContents.getTitle();
+}
+if (title !== 'RENDERER_ISOLATED') {
+  throw Error(`ESM/HTTP renderer isolation: ${title}`);
 }
 await new Promise((resolve) => server.close(resolve));
 console.log(JSON.stringify({ esm: true, http: true, os: true, rendererIsolated: true }));

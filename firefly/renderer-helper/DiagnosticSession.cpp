@@ -373,6 +373,10 @@ namespace {
                         };
                         document.addEventListener('firefly-listener',listener,{signal:controller.signal});
                         document.addEventListener('firefly-listener',listener,{signal:controller.signal});
+                        let secondaryCount=0;
+                        document.addEventListener('firefly-listener-secondary',()=>{
+                            document.documentElement.setAttribute('data-source-secondary',String(++secondaryCount));
+                        },{signal:controller.signal});
                         const object={get handleEvent(){
                             document.documentElement.setAttribute('data-source-listener-gets',String(++gets));
                             return function(event){document.documentElement.setAttribute('data-source-listener-object',String(this===object && event.currentTarget===document));};

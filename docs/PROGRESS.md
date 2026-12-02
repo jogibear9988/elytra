@@ -22148,3 +22148,196 @@ backend, checked raw filename bytes and subtree moves, and exercised
 the Parcel binding against real filesystem changes. The API and
 Code-OSS compatibility docs record the Linux runtime result. The
 full Linux Code-OSS desktop workflow remains unverified.
+
+## Declare the Windows renderer preload's LibGC dependency
+
+Windows renderer run `46747364652` reached the preload's Process.cpp and
+failed to find `pthread.h` included by LibGC's public Heap header. The
+preload compilation consumes LibGC directly. Declare that dependency on
+the Firefly target so it receives the Windows pthread include directory
+and library through LibGC's public LibThreading dependency. The refreshed
+Ladybird source and patch set remain untouched.
+
+The formatted CMake change, pristine pin check and native macOS ARM64
+Release preload target passed. Windows requires a fresh hosted build on
+this commit.
+The macOS isolation probe and its two-process wire and byte-channel
+prerequisites also passed without opening a desktop window.
+
+## Accept documented desktop notifications in the macOS tracing gate
+
+The size-optimized hosted run `46747363828` built the binaries and
+reached the native release tests. It failed before packaging because
+the tracing probe required every main duration to be an event-loop
+turn. The runner also recorded two screen changes. Native bridge
+callbacks are part of the documented main category.
+
+The test now requires at least one event-loop duration, allows only
+the known passive desktop callback names in this windowless fixture,
+and checks the exact duration fields. Category filtering, process
+identity, private file permissions and payload exclusion are still
+checked. The native macOS tracing fixture and source style passed.
+The hosted size profile still needs a successful package run.
+
+## Exercise two real abort subscriptions in the renderer listener gate
+
+Linux renderer run `46749130596` passed the refreshed SDK and ELF codec
+loader checks, protocol/file stream tests and native isolation. Its
+owned-helper listener fixture failed because it expected two canceled
+abort subscriptions after registering the same listener twice. The DOM
+deduplicates registrations with the same type, callback and capture.
+
+The fixture keeps the duplicate as a control and adds a distinct
+signal-backed listener. It checks that both callbacks become inactive
+on detach, and the helper gate requires exactly five canceled
+listeners and two canceled subscriptions at the root-world detach.
+The native macOS headless helper fixture, including its cross-process
+wire prerequisites, and source style passed. Fresh Linux execution on
+the repaired candidate remains pending.
+
+## Share OpenSSL state across the native Linux Firefly graph
+
+The native Linux renderer run 46765316888 built the X11 frontend and
+reached the real desktop workload. Its RequestServer aborted at the first
+streaming SHA-256 initialization for a transferred HTTP cache entry.
+Upstream initializes OpenSSL in RequestServer before installing its
+sandbox. The Linux desktop build now uses one pinned OpenSSL provider for
+RequestServer, LibCrypto and the other linked consumers, avoiding a
+separate OpenSSL instance in the cache hash path. The sandbox, disk cache,
+Ladybird pin and independent Mite graph are unchanged.
+
+The hosted runtime build requires both ELF consumers to name that provider
+and runs an explicit EVP fetch/init/update/final known-answer test before
+the actual desktop and relocation gates. The provider target compiled
+locally against pinned OpenSSL 3.6.5 on macOS ARM64. Its digest and verified
+TLS 1.2/1.3 round trips and hostname rejection passed on that host.
+The ELF linkage, original HTTP cache failure and relocated Linux apps
+require native CI verification before promoting the candidate.
+
+## Verify report recovery independently of Ladybird process names
+
+Hosted macOS run 46765316907 produced both reports before failing in the
+test's filename lookup. The pinned Ladybird store uses executable names
+for completed reports, including ladybird and ladybird-render.
+
+The native acceptance fixture records the main report immediately after
+the recovery launch. It then requires a distinct report from the actual
+owned renderer PID and confirms the recovered main report did not change.
+Both reports still require the expected signal, frozen application
+metadata, privacy exclusions, file permissions and ownership.
+
+The targeted macOS ARM64 test passed with the existing Release Firefly
+SDK and pristine Ladybird 677f1ade2, including both real SIGABRT paths,
+recovery, annotation separation and clean-exit cleanup. Hosted package
+and relocation gates remain required for release.
+
+## Keep the selected-file callback declaration consistent across the Windows DLL
+
+Native Windows renderer run 46765316767 failed to compile both file-origin
+fixtures. The friend declaration for did_select omitted the export attribute
+of its existing namespace declaration. Both declarations now use WEB_API,
+matching the worker-scope declarations. Ladybird and the selected-file
+provenance logic are unchanged.
+
+Clang with the Windows x64 MSVC target reproduced the original inconsistent
+dllimport error from the declarations. The updated declarations passed in
+both DLL producer and consumer modes. The full hosted Windows renderer
+run is still required.
+
+## Keep the Linux shared OpenSSL probe independently buildable
+
+Linux renderer runs 46777256046 and 46786638162 reached desktop configuration,
+which tried to attach the shared OpenSSL probe to the macOS-only aggregate
+check-firefly target. The aggregate dependency is now conditional. Linux
+continues to build and execute check-firefly-openssl directly. A two-graph
+CMake fixture passed generation with and without the aggregate. Native Linux
+renderer validation remains open.
+
+## Keep Winsock macros out of Windows renderer diagnostics
+
+Native Windows renderer runs 46777256068 and 46786638099 failed when
+ProtocolArguments pulled in Winsock macros before LibCore's socket declarations.
+The UTF-16 command-line conversion now lives in its own implementation file.
+All eight diagnostic consumers link that implementation without importing the
+Windows SDK through the shared header. Local Clang syntax checking and the
+CMake consumer audit passed. Native Windows compilation remains open.
+
+## Wait for the renderer's actual isolation result
+
+Optimized macOS runs 46778910522 and 46787850610 rejected the renderer's
+node:fs import and then sampled the title immediately after navigation.
+The migration fixture now waits for its explicit isolation or capability-leak
+title and reports the observed title on failure. The timeout remains bounded.
+A local hidden Cocoa window on the current Release SDK passed the real
+HTTP, ESM and renderer isolation fixture. Fresh hosted packaging is pending.
+
+## Format the isolation fixture before rerunning release checks
+
+The hosted source-style gate flagged the line wrapping in the new isolation
+poll. The pinned formatter now accepts the fixture, and its JavaScript
+syntax check and the release-artifact verifier fixtures passed locally.
+The formatting leaves the hidden Cocoa fixture's behavior unchanged.
+
+## Link the argument adapter into the isolated preload probe
+
+Linux run 46827640701 reached the final renderer probe link and found an
+undefined ProtocolArguments constructor path. The helper probe compiles the
+same main.cpp as the renderer probe and now joins the common argument-library
+dependency list. The generated Ninja command plan from the shared CMake
+wired both translation units into the probe. The pinned source formatter
+passed. Full native Linux renderer and relocation acceptance remain pending.
+
+## Link the shared argument adapter into the protocol renderer acceptance
+
+Linux run 46830010828 passed the repaired preload probe, native file/stream
+transport and owned helper tests. The trusted scheme test then linked its
+separate RendererProbe.cpp without the ProtocolArguments implementation.
+The probe now links the same argument library.
+
+An audit mapped every source that instantiates ProtocolArguments to its
+actual CMake executable definitions. The generated Ninja links include the
+library for all ten targets in the owned-helper graph and all seven in the
+Windows diagnostics graph without the experimental helper. The pinned
+formatter passed. Hosted desktop and release acceptance remain pending.
+
+## Exercise real MessageEvent delivery with the updated renderer SDK
+
+The native DOM port probe reads the Rust-backed MessageEvent through the
+same typed observer as Firefly's renderer. The mixed-traffic test embeds
+its page-owned script in the HTML fixture so it runs under the regular
+renderer sandbox without asking the filesystem to load a sibling script.
+
+On macOS ARM64, both offscreen targets passed. The native probe verified
+ordered delivery and close, and all six renderer scenarios passed,
+including the real principal-world saturated handoff. Hosted Linux and
+Windows acceptance and the optimized package remain pending.
+
+## Keep Windows renderer observation strict during process teardown
+
+An older hosted Windows renderer build passed the real DOM and PNG
+checks, then received access denied while querying a helper image. When
+a query returns that error, the test now allows up to 100 ms for the
+same process handle to signal exit. A process that stays live still
+fails the observation. The test still requires the actual renderer PID
+and the exact image paths of all three helper types.
+
+The unsupported-host guard and simulated handle results for confirmed
+exit, continued liveness and other API errors passed locally. A native
+Windows rerun is needed to determine whether teardown explains the CI
+failure.
+
+The maintained source formatters pass for the C++ and HTML port fixtures
+after normalizing the native include order and inline script indentation.
+
+## Integrate the release renderer and Code-OSS workspace runtime
+
+This integration combines the refreshed release renderer, shared Linux
+OpenSSL and native CI fixtures with the standalone Mite and Code-OSS
+workspace changes. The overlapping progress notes retain the validation
+from both branches. The Ladybird gitlink and manifest stay on the same
+verified pristine 677f1ade2 checkout.
+
+The merged macOS ARM64 offscreen build passed renderer isolation, the
+real DOM port observer, all six renderer port scenarios and the native
+protocol-renderer fixture. Hosted runs for this merge and the complete
+optimized package are still required.

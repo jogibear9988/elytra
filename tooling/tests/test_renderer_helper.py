@@ -183,7 +183,8 @@ def main():
             listeners.stderr,
         )
     ]
-    assert canceled and any(n >= 4 and s >= 2 for n, s in canceled), listeners
+    # The duplicate registration must add neither a listener nor an abort subscription.
+    assert (5, 2) in canceled, listeners
     handlers = run(probe, "--headless=manual", (fixture / "handlers.html").as_uri())
     pid = pid_of(handlers)
     failures = [

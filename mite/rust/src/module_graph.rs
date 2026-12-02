@@ -1,6 +1,6 @@
 //! Native module-record access for Mite's synchronous CommonJS-to-ESM boundary.
 
-use crate::libjs_for_mite::api::{JSModule, JSObject, JSVM, Module, vm_from_abi};
+use crate::libjs_for_mite::api::{vm_from_abi, JSModule, JSObject, Module, JSVM};
 use crate::libjs_for_mite::runtime::cyclic_module::ModuleStatus;
 use std::collections::HashSet;
 
