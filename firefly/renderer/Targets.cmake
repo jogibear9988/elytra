@@ -262,6 +262,7 @@ endif()
 foreach(
     probe
     firefly-renderer-probe
+    firefly-preload-probe
     firefly-resource-renderer-probe
     firefly-protocol-server-probe
     firefly-protocol-files-probe

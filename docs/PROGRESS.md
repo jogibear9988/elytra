@@ -21221,3 +21221,12 @@ The hosted source-style gate flagged the line wrapping in the new isolation
 poll. The pinned formatter now accepts the fixture, and its JavaScript
 syntax check and the release-artifact verifier fixtures passed locally.
 The formatting leaves the hidden Cocoa fixture's behavior unchanged.
+
+## Link the argument adapter into the isolated preload probe
+
+Linux run 46827640701 reached the final renderer probe link and found an
+undefined ProtocolArguments constructor path. The helper probe compiles the
+same main.cpp as the renderer probe and now joins the common argument-library
+dependency list. The generated Ninja command plan from the shared CMake
+wired both translation units into the probe. The pinned source formatter
+passed. Full native Linux renderer and relocation acceptance remain pending.
