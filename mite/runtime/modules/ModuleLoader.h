@@ -157,7 +157,7 @@ private:
         ResolutionPurpose = ResolutionPurpose::Load);
 
     JS::ThrowCompletionOr<URL::URL> hook_result_url(
-        JS::Object&, std::string const&, bool* supplied_format = nullptr);
+        JS::Object&, std::string const&, Optional<Utf16String>* format_hint = nullptr);
 
     void install_resolve_hook_host(JS::Object&);
 
@@ -165,11 +165,15 @@ private:
 
     static std::optional<std::string> read_module_source(std::filesystem::path const&);
 
+    static bool is_standard_module_extension(std::filesystem::path const&);
+
     struct LoadHookOptions {
         enum class Hint { Resolved, Ambiguous, Unspecified };
         Hint format_hint { Hint::Resolved };
+        Optional<Utf16String> explicit_hint {};
         size_t source_byte_limit {};
         bool from_require {};
+        bool unknown_extension {};
     };
 
     JS::ThrowCompletionOr<Utf16String> run_load_hooks(std::string const& identity,
@@ -222,7 +226,7 @@ private:
         std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false,
-        JS::Value import_attributes = JS::js_undefined(), bool supplied_format = false,
+        JS::Value import_attributes = JS::js_undefined(), Optional<Utf16String> format_hint = {},
         bool from_require = false);
 
     Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(

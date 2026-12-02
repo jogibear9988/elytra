@@ -21868,8 +21868,9 @@ in drive-path form. The differential fixture checks exact spelling on each
 platform.
 
 Node 24.15, standalone Mite and the embedded host passed the updated
-module fixture on macOS ARM64. A fresh native Windows run must verify both
-manifest lookup and the remaining Windows startup module-path fixture.
+module fixture on macOS ARM64. Windows run 46796957951 passed all 169 suites
+at 04364508, including manifest lookup and startup module paths. It uploaded
+the standalone Mite x64 ZIP after an extraction check.
 
 ## Transform CommonJS through synchronous load hooks
 
@@ -21884,8 +21885,9 @@ Node 24.15, standalone Mite and the embedded host passed direct require,
 named ESM exports, transformed reexports, byte views, cache/rollback and
 synchronous require of ESM. The rebuilt shared Firefly Release host passed
 the same functional fixture. All 172 standalone suites, the pristine Ladybird
-check and 28,553 documentation link checks passed on macOS ARM64. Fresh
-native Linux and Windows acceptance remains open for CommonJS load hooks.
+check and 28,553 documentation link checks passed on macOS ARM64. Linux
+run 46798212008 passed all 170 tests at 98b59976, including the CommonJS
+load-hook fixture. Fresh Windows acceptance remains open for this path.
 
 ## Transform file-backed JSON in synchronous load hooks
 
@@ -21901,3 +21903,19 @@ invalid JSON with a short-circuit replacement and isolated query variants.
 The rebuilt shared Firefly Release host passed the same functional checks.
 All 172 local suites and 28,554 documentation link checks passed on macOS
 ARM64. Fresh native Windows and Linux acceptance remains open for this path.
+
+## Translate existing local files with custom extensions
+
+Synchronous load hooks can now translate an existing local file with an
+unknown extension into an ES module. A resolve hook may supply a custom
+format hint or the load hook may pass it to nextLoad to obtain raw local
+source. The final result must be JavaScript ESM. Canonical file identity
+and relative imports are preserved, and unhandled extensions fail
+explicitly. Native addons and non-file protocols remain outside this path.
+
+Node 24.15, standalone Mite and the embedded host passed static imports,
+custom format hints, short-circuit sources, unhandled extensions and
+cached module identity. The rebuilt shared Firefly Release host passed
+the same fixture. All 172 standalone suites, the pristine Ladybird
+check and 28,555 documentation link checks passed on macOS ARM64.
+Fresh native validation of custom extensions remains open.

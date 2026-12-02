@@ -181,8 +181,8 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             auto result = TRY(run_resolve_hooks(string(bytes), parent, false, attributes.ptr()));
             if (result.is_object())
                 hook_result = &result.as_object();
-            bool supplied_format = false;
-            auto url = hook_result ? TRY(hook_result_url(*hook_result, parent, &supplied_format))
+            Optional<Utf16String> format_hint;
+            auto url = hook_result ? TRY(hook_result_url(*hook_result, parent, &format_hint))
                                    : TRY(resolve(string(bytes), parent));
             if (hook_result) {
                 auto changed = TRY(hook_result->get("importAttributes"_utf16));
@@ -217,7 +217,7 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             if (!json_file && json_type)
                 return error(
                     "ERR_IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE", "Module is not of type json", true);
-            return load(url, false, attributes.ptr(), supplied_format);
+            return load(url, false, attributes.ptr(), std::move(format_hint));
         };
 
         auto result = load_request();
@@ -582,8 +582,14 @@ JS::ThrowCompletionOr<DataModule::Result> ModuleLoader::data_module(
     VERIFY_NOT_REACHED();
 }
 
+bool ModuleLoader::is_standard_module_extension(fs::path const& extension)
+{
+    return extension.empty() || extension == ".mjs" || extension == ".js" || extension == ".cjs"
+        || extension == ".json";
+}
+
 JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url, bool require_esm,
-    JS::Value import_attributes, bool supplied_format, bool from_require)
+    JS::Value import_attributes, Optional<Utf16String> format_hint, bool from_require)
 {
     auto identity = string(url.serialize());
     if (auto found = m_modules.find(identity); found != m_modules.end()) {
@@ -609,8 +615,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         if (m_load_hook_dispatcher && import_attributes.is_object()) {
             text = TRY(run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes,
                 std::move(data.source),
-                { .format_hint = supplied_format ? LoadHookOptions::Hint::Resolved
-                                                 : LoadHookOptions::Hint::Unspecified,
+                { .format_hint = LoadHookOptions::Hint::Unspecified,
+                    .explicit_hint = format_hint,
                     .source_byte_limit = DataModule::source_limit }));
         } else {
             text = Utf16String::from_utf8_with_replacement_character(view(data.source));
@@ -646,13 +652,14 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
 
     auto path = url_path(url);
     auto extension = path.extension();
-    if (!extension.empty() && extension != ".mjs" && extension != ".js" && extension != ".cjs"
-        && extension != ".json")
+    bool unknown_extension = !is_standard_module_extension(extension);
+    if (unknown_extension
+        && (!m_load_hook_dispatcher || !import_attributes.is_object() || extension == ".node"))
         return error("ERR_UNKNOWN_FILE_EXTENSION",
             "Unknown module file extension: " + path_string(extension), true);
     std::optional<std::string> source;
     bool commonjs = false;
-    if (extension != ".json" && !require_esm) {
+    if (extension != ".json" && !require_esm && !unknown_extension) {
         auto type = TRY(explicit_es_module(path));
         if (type.has_value()) {
             commonjs = !*type;
@@ -706,8 +713,9 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         std::optional<CommonJSAnalysis> analysis;
         if (m_load_hook_dispatcher && import_attributes.is_object()) {
             analysis.emplace();
-            auto hint = source.has_value() && !supplied_format ? LoadHookOptions::Hint::Ambiguous
-                                                               : LoadHookOptions::Hint::Resolved;
+            auto hint = source.has_value() && !format_hint.has_value()
+                ? LoadHookOptions::Hint::Ambiguous
+                : LoadHookOptions::Hint::Resolved;
             auto transformed = TRY(run_load_hooks(
                 identity, "commonjs"sv, import_attributes, source, { .format_hint = hint }));
             analysis->sources.emplace(path_string(path), std::move(transformed));
@@ -780,11 +788,17 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
     Utf16String text;
     if (m_load_hook_dispatcher && (import_attributes.is_object() || from_require)) {
         auto hint = LoadHookOptions::Hint::Resolved;
-        if ((source.has_value() || require_esm) && !supplied_format)
+        if (unknown_extension)
+            hint = LoadHookOptions::Hint::Unspecified;
+        else if ((source.has_value() || require_esm) && !format_hint.has_value())
             hint = from_require ? LoadHookOptions::Hint::Unspecified
                                 : LoadHookOptions::Hint::Ambiguous;
-        text = TRY(run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes,
-            source, { .format_hint = hint, .from_require = from_require }));
+        text = TRY(
+            run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes, source,
+                { .format_hint = hint,
+                    .explicit_hint = format_hint,
+                    .from_require = from_require,
+                    .unknown_extension = unknown_extension }));
     } else {
         if (!source.has_value())
             source = read_module_source(path);
@@ -1143,8 +1157,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
     // synchronous host hooks as import; no timer or promise jobs are drained.
     // An extensionless require has already selected ESM from the source,
     // independently of the package type used for ordinary imports.
-    GC::Root module { TRY(load(
-        path_to_url(filename), filename.extension().empty(), JS::js_undefined(), false, true)) };
+    GC::Root module { TRY(
+        load(path_to_url(filename), filename.extension().empty(), JS::js_undefined(), {}, true)) };
     auto resolved = [&](JS::PromiseCapability& capability) -> JS::ThrowCompletionOr<void> {
         GC::Root promise { static_cast<JS::Promise&>(*capability.promise()) };
         promise->set_is_handled();

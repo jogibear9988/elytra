@@ -58,7 +58,7 @@ JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string cons
     arguments.append(JS::PrimitiveString::create(m_vm, Utf16String::from_utf8(view(identity))));
     auto resolved_format
         = JS::Value(JS::PrimitiveString::create(m_vm, Utf16String::from_utf8(format)));
-    arguments.append(resolved_format);
+    arguments.append(options.unknown_extension ? JS::js_undefined() : resolved_format);
     arguments.append(import_attributes);
     // Existing source from file format discovery or data decoding is reused.
     // An explicitly typed file can short-circuit its source read.
@@ -68,7 +68,9 @@ JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string cons
             m_vm, Utf16String::from_utf8_with_replacement_character(view(*source)));
     arguments.append(snapshot);
     auto format_hint = JS::js_undefined();
-    if (options.format_hint == LoadHookOptions::Hint::Resolved)
+    if (options.explicit_hint.has_value())
+        format_hint = JS::PrimitiveString::create(m_vm, *options.explicit_hint);
+    else if (options.format_hint == LoadHookOptions::Hint::Resolved)
         format_hint = resolved_format;
     else if (options.format_hint == LoadHookOptions::Hint::Ambiguous)
         format_hint = JS::js_null();

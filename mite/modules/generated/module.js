@@ -115,7 +115,15 @@ function createResolveHooks(host) {
     };
     function invoke(index, input) {
       if (index < 0) {
-        return { format, source: originalSource ?? host.readFileModuleSource(url) };
+        const sourceFormat = format ?? input.format;
+        if (!sourceFormat) {
+          throw failure(
+            "ERR_UNKNOWN_FILE_EXTENSION",
+            `Unknown module file extension: ${url}`,
+            TypeError
+          );
+        }
+        return { format: sourceFormat, source: originalSource ?? host.readFileModuleSource(url) };
       }
       let called = false;
       const nextLoad = (nextURL, changes) => {

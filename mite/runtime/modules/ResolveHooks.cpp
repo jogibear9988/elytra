@@ -50,7 +50,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_resolve_hooks(std::string con
 }
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
-    JS::Object& result, std::string const& parent, bool* supplied_format)
+    JS::Object& result, std::string const& parent, Optional<Utf16String>* format_hint)
 {
     auto value = TRY(result.get("url"_utf16));
     if (!value.is_string())
@@ -75,22 +75,27 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
             return error(
                 "ERR_INVALID_RETURN_PROPERTY_VALUE", "Resolve hook format must be a string", true);
         auto expected = std::string("builtin");
+        bool allow_loader_format = false;
         if (parsed->scheme() == "data"sv) {
             expected
                 = TRY(data_module(*parsed)).format == DataModule::Format::Json ? "json" : "module";
         } else if (parsed->scheme() == "file"sv) {
             auto path = url_path(*parsed);
-            expected = path.extension() == ".json" ? "json"
-                : TRY(is_es_module(path))          ? "module"
-                                                   : "commonjs";
+            auto extension = path.extension();
+            allow_loader_format = format_hint && m_load_hook_dispatcher && extension != ".node"
+                && !is_standard_module_extension(extension);
+            if (!allow_loader_format)
+                expected = extension == ".json" ? "json"
+                    : TRY(is_es_module(path))   ? "module"
+                                                : "commonjs";
         }
 
-        if (hook_text(format) != expected)
+        if (!allow_loader_format && hook_text(format) != expected)
             return error("ERR_MITE_UNSUPPORTED_API", "Resolve format overrides are unsupported");
+        if (format_hint)
+            *format_hint = format.as_string().utf16_string();
     }
 
-    if (supplied_format)
-        *supplied_format = !format.is_nullish();
     return parsed.release_value();
 }
 

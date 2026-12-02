@@ -68,10 +68,21 @@ def main():
             "json-hook-require.json": '{"value":1}',
             "json-hook-import.json": "invalid on-disk JSON",
             "json-hook-query.json": '{"value":1}',
+            "source-value.settings": "main settings",
+            "source-hinted.settings": "other settings",
+            "source-short.settings": "invalid module syntax !",
+            "source-unhandled.settings": "unhandled source",
+            "source-graph.mjs": "export { default, url } from './source-value.settings';",
         }
         for name, contents in fixtures.items():
             (root / name).write_text(contents, encoding="utf-8")
-        for name in ["file-load.mjs", "data-load.mjs", "commonjs-load.mjs", "json-file-load.mjs"]:
+        for name in [
+            "file-load.mjs",
+            "data-load.mjs",
+            "commonjs-load.mjs",
+            "json-file-load.mjs",
+            "source-format.mjs",
+        ]:
             source = root / name
             loaded = run(args.node, source, "--expose-gc")
             assert loaded == run(args.mite.resolve(), source, "--expose-gc")

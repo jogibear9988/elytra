@@ -376,8 +376,9 @@ fresh Windows/Linux acceptance; see [data-module evidence](data-modules.md#valid
 Return a synchronous object with an absolute url. Call nextResolve or return
 shortCircuit:true. The default resolver returns a null format for ambiguous
 .js and extensionless files. The loader reads that source after the resolve
-chain returns. Optional concrete format hints must agree with the native module
-type. The resolve hook accepts actual local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
+chain returns. Format hints must agree with known native types. For a file
+extension handled by a load hook, a resolve hook may instead supply a custom
+format hint. The resolve hook accepts actual local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
 and registered native host modules; ordinary module cache identity is preserved.
 Data-parent resolution supports builtins and absolute URLs; relative/package
 imports fail without a file base. Data JSON still requires its type attribute. Unsupported protocols/private bridge URLs fail
@@ -450,9 +451,16 @@ or fragment retain separate URL identities and use their own transformed
 source. An already cached CommonJS JSON value takes precedence for a plain
 file import.
 
-File coverage is limited to existing JavaScript and JSON modules. Use a resolve
-hook for redirects. Builtins and native host modules use their existing
-loaders. Format switching and custom protocols remain unavailable.
+A load hook can turn an existing local file with an unrecognized extension
+into an ES module. Use a custom format hint in the resolve hook or pass
+`nextLoad(url, { format: 'text-settings' })` to read its source. The final
+result must return `format: 'module'` with JavaScript source. A hook can also
+supply the source directly with `shortCircuit: true`.
+
+Custom extensions are supported through ESM imports. Known JavaScript and
+JSON formats retain their type. Use a resolve hook for redirects. Native
+addons, custom URL protocols and virtual files remain unavailable. Builtins
+and native host modules use their existing loaders.
 
 ## syncBuiltinESMExports()
 
