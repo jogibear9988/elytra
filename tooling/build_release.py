@@ -44,6 +44,39 @@ def archive_macos_product(stage, name, item, archive):
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", directory, archive)
 
 
+def write_package_measurements(destination, build, sizes, archives=None):
+    """Keep actual package sizes available independently of release acceptance."""
+    if destination is None:
+        return
+    metadata = {
+        key: build[key]
+        for key in (
+            "commit",
+            "version",
+            "cpuBaseline",
+            "cppLTO",
+            "cppSizeOptimization",
+            "sharedOpenSSL",
+        )
+    }
+    report = {
+        "build": metadata,
+        "bundles": {
+            name: sizes[name]["bytes"] for name in ("Firefly", "Web Component Designer", "Code-OSS")
+        },
+        "archives": archives or {},
+    }
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", prefix=".package-size-", dir=destination.parent, delete=False
+    ) as output:
+        temporary = Path(output.name)
+    try:
+        temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def verify_extracted_macos_apps(archives, revision):
     # Test the actual release bytes, in a path separate from the SDK and the
     # packaged staging tree. Keep evidence if native ownership or acceptance fails.
@@ -113,6 +146,11 @@ def main():
         "--snapshot", help="Version label for a non-release CI package, e.g. 0.1.0-dev.123"
     )
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument(
+        "--package-size-report",
+        type=Path,
+        help="Write measured bundle and archive bytes outside the verified release asset set",
+    )
     parser.add_argument(
         "--lto",
         action="store_true",
@@ -418,6 +456,9 @@ def package_release(args, version_tag, build, work):
         "--code-oss",
         code_oss,
     )
+    metadata = json.loads((stage / "BUILD.json").read_text())
+    sizes = json.loads((stage / "SIZE.json").read_text())
+    write_package_measurements(args.package_size_report, metadata, sizes)
     run(
         sys.executable,
         "tooling/tests/test_public_preload.py",
@@ -461,12 +502,9 @@ def package_release(args, version_tag, build, work):
         archive = destination / f"{name}-{version_tag}-{suffix}.zip"
         archive_macos_product(stage, name, item, archive)
         archives[name] = archive
-    revision = json.loads((stage / "BUILD.json").read_text())["ladybird"]["revision"]
-    verify_extracted_macos_apps(archives, revision)
-    sizes = json.loads((stage / "SIZE.json").read_text())
-    sizes["archives"] = {
-        file.name: file.stat().st_size for file in destination.iterdir() if file.is_file()
-    }
+    sizes["archives"] = {archive.name: archive.stat().st_size for archive in archives.values()}
+    write_package_measurements(args.package_size_report, metadata, sizes, sizes["archives"])
+    verify_extracted_macos_apps(archives, metadata["ladybird"]["revision"])
     (destination / f"SIZE-{suffix}.json").write_text(json.dumps(sizes, indent=2) + "\n")
     manifest = {file.name: digest(file) for file in destination.iterdir() if file.is_file()}
     (destination / f"SHA256SUMS-{suffix}.json").write_text(json.dumps(manifest, indent=2) + "\n")

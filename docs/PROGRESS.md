@@ -22416,3 +22416,16 @@ including main, renderer, extension host, file watcher and terminal
 logs. The app exited zero with every owned process stopped and no
 forced cleanup. This passing run does not explain the earlier
 intermittent extension-host exits. Hosted packaging is still pending.
+
+## Keep real package sizes when a later acceptance step fails
+
+The macOS build writes bundle bytes after signing and archive bytes
+before extracted-app acceptance. The GitHub summary reads that snapshot
+with its source SHA and optimization profile. A failed gate labels the
+measurements as unaccepted and leaves the verified asset installation
+and upload gates in force.
+
+Local release-policy tests passed. The workflow summary was exercised
+for successful, failed-after-measurement and unmeasured builds. The
+documentation site and links passed. A hosted run with this reporter
+remains pending.

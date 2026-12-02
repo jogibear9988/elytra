@@ -5,6 +5,11 @@ filesystem allocation are different measurements. SIZE.json records uncompressed
 bundle/component bytes; the CI release report also records archive bytes. A package
 with fewer bytes still has to pass native behavior, relocation and security gates.
 
+The macOS workflow records bundle bytes after packaging and archive bytes
+after compression. The job summary includes available measurements and
+the exact build profile when a later acceptance step fails. A successful
+job is required to upload the release archives.
+
 ## Measured baseline
 
 Local macOS ARM64, source 6c3bc8f, Ladybird 51ef0d743ceca25863847f8cea208c1c6f7031ce,

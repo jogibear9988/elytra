@@ -96,6 +96,7 @@ jobs:
       - name: Bootstrap pinned native dependencies
         run: python tooling/bootstrap.py --prefetch-renderer-assets
       - name: Compile Release, test, package production dependencies and strip native symbols
+        id: release
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           SNAPSHOT_NUMBER: ${{ github.run_number }}
@@ -103,8 +104,9 @@ jobs:
           SHARED_OPENSSL: ${{ inputs.shared_openssl || false }}
         shell: bash
         run: |
+          set -o pipefail
           mkdir -p build
-          options=()
+          options=(--package-size-report "$RUNNER_TEMP/elytra-package-sizes.json")
           if [ "$OPTIMIZE_SIZE" = true ]; then options+=(--optimize-size); fi
           if [ "$SHARED_OPENSSL" = true ]; then options+=(--shared-openssl); fi
           if [ -n "$RELEASE_TAG" ]; then
@@ -114,29 +116,40 @@ jobs:
           fi
       - name: Report measured framework, Designer and Code-OSS sizes
         if: always()
+        env:
+          RELEASE_OUTCOME: ${{ steps.release.outcome }}
         run: |
           python3 - <<'PY'
-          import json,os,pathlib,zipfile
-          assets=pathlib.Path('build/release-assets')
-          files=list(assets.glob('SIZE-*.json'))
-          if files:
-              data=json.loads(files[0].read_text())
+          import json,os,pathlib
+          report=pathlib.Path(os.environ['RUNNER_TEMP']) / 'elytra-package-sizes.json'
+          if report.is_file():
+              data=json.loads(report.read_text())
+              metadata=data['build']
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
-                  framework,=(name for name in data['archives'] if name.startswith('firefly-'))
-                  with zipfile.ZipFile(assets / framework) as archive:
-                      metadata=json.loads(archive.read('archive-firefly/BUILD.json'))
-                  out.write('## Build profile\n\n| Project | CPU baseline | C++ LTO | C++ size flag |\n| --- | --- | --- | --- |\n')
+                  out.write(f"## Build profile for `{metadata['commit'][:12]}`\n\n")
+                  out.write(f"Shared OpenSSL: {metadata['sharedOpenSSL']}\n\n")
+                  out.write('| Project | CPU baseline | C++ LTO | C++ size flag |\n| --- | --- | --- | --- |\n')
                   for name in ['mite','firefly']:
                       profile=metadata.get('cppSizeOptimization',{}).get(name,{})
                       flag=profile.get('flag','not recorded') if profile.get('enabled')=='ON' else profile.get('enabled','not recorded')
                       out.write(f"| {name} | {metadata.get('cpuBaseline',{}).get(name,'not recorded')} | {metadata.get('cppLTO',{}).get(name,'not recorded')} | {flag} |\n")
                   out.write('\n')
-                  out.write('## Release package sizes\n\nProduction npm dependencies; stripped local/debug native symbols. Actual dynamic exports and notices retained.\n\n| Bundle | Uncompressed file bytes |\n| --- | ---: |\n')
-                  for name in ['Firefly','Web Component Designer','Code-OSS']:
-                      out.write(f"| {name} | {data[name]['bytes']/1024**2:.1f} MiB |\n")
-                  out.write('\n### Compressed downloads\n\n')
-                  for name,size in data['archives'].items():out.write(f'- {name}: {size/1024**2:.1f} MiB\n')
+                  out.write('## Measured package sizes\n\n')
+                  if os.environ['RELEASE_OUTCOME'] == 'success':
+                      out.write('Native and package acceptance passed.\n\n')
+                  else:
+                      out.write('These measurements precede completed acceptance. The release assets require a successful build.\n\n')
+                  out.write('| Bundle | Uncompressed file bytes |\n| --- | ---: |\n')
+                  for name,size in data['bundles'].items():
+                      out.write(f"| {name} | {size/1024**2:.1f} MiB |\n")
+                  if data['archives']:
+                      out.write('\n### Compressed archives\n\n')
+                      for name,size in data['archives'].items():
+                          out.write(f'- {name}: {size/1024**2:.1f} MiB\n')
                   out.write('\nExperimental macOS ARM64 only; not notarized. Windows/Linux packages remain incomplete.\n')
+          else:
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                  out.write('The build stopped before bundle sizes were available.\n')
           PY
       - name: Preserve completed dependency downloads
         if: always() && steps.dependencies.outcome == 'success' && steps.dependencies.outputs.cache-hit != 'true'

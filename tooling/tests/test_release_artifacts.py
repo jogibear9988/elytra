@@ -11,7 +11,7 @@ from unittest.mock import patch
 import warnings
 import zipfile
 
-from build_release import install_release_assets
+from build_release import install_release_assets, write_package_measurements
 from verify_release_artifacts import decode_json, digest, verify, verify_remote, notes
 
 REPOSITORY = "example/elytra"
@@ -111,9 +111,40 @@ def test_install_release_assets(root):
     assert not list(root.glob("*-previous"))
 
 
+def test_package_measurements(root):
+    destination = root / "measured.json"
+    build = {
+        "commit": REVISION,
+        "version": "0.1.0-dev.5",
+        "cpuBaseline": {"mite": "ON", "firefly": "ON"},
+        "cppLTO": {"mite": "OFF", "firefly": "OFF"},
+        "cppSizeOptimization": {"firefly": {"enabled": "ON", "flag": "-Oz"}},
+        "sharedOpenSSL": "ON",
+    }
+    sizes = {
+        "Firefly": {"bytes": 1000, "components": {"native": 999}},
+        "Web Component Designer": {"bytes": 2000},
+        "Code-OSS": {"bytes": 3000},
+    }
+    write_package_measurements(destination, build, sizes)
+    expected = {
+        "build": build,
+        "bundles": {"Firefly": 1000, "Web Component Designer": 2000, "Code-OSS": 3000},
+        "archives": {},
+    }
+    assert json.loads(destination.read_text()) == expected
+
+    archives = {"web-component-designer-v0.1.0-dev.5-macos-arm64.zip": 750}
+    write_package_measurements(destination, build, sizes, archives)
+    assert json.loads(destination.read_text()) == {**expected, "archives": archives}
+    assert list(root.iterdir()) == [destination]
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="elytra-release-install-") as directory:
         test_install_release_assets(Path(directory))
+    with tempfile.TemporaryDirectory(prefix="elytra-release-measurements-") as directory:
+        test_package_measurements(Path(directory))
     with tempfile.TemporaryDirectory(prefix="elytra-release-policy-") as directory:
         root = Path(directory)
         run = fixture(root)
