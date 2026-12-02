@@ -149,8 +149,8 @@ class WindowsProcesses:
                 result["capabilityCount"] = int(W.DWORD.from_buffer(capabilities).value)
             return result
 
-    def alive(self, process):
-        state = self.kernel.WaitForSingleObject(process, 0)
+    def alive(self, process, timeout_ms=0):
+        state = self.kernel.WaitForSingleObject(process, timeout_ms)
         if state not in (0, 258):
             raise C.WinError(C.get_last_error())
         return state == 258
@@ -168,9 +168,11 @@ class WindowsProcesses:
             try:
                 return self.inspect_handle(process, pid)
             except OSError as error:
-                # A helper can exit between a query and the final liveness read.
-                # Do not turn a live-process permission/API failure into a skipped record.
-                if not self.alive(process):
+                # During teardown a helper can deny queries before Windows signals
+                # its process handle. Wait briefly on that same handle for access
+                # denied; a process that stays live must still fail observation.
+                timeout_ms = 100 if getattr(error, "winerror", None) == 5 else 0
+                if not self.alive(process, timeout_ms):
                     raise ProcessLookupError(pid) from error
                 raise
 

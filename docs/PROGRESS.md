@@ -21285,3 +21285,17 @@ On macOS ARM64, both offscreen targets passed. The native probe verified
 ordered delivery and close, and all six renderer scenarios passed,
 including the real principal-world saturated handoff. Hosted Linux and
 Windows acceptance and the optimized package remain pending.
+
+## Keep Windows renderer observation strict during process teardown
+
+An older hosted Windows renderer build passed the real DOM and PNG
+checks, then received access denied while querying a helper image. When
+a query returns that error, the test now allows up to 100 ms for the
+same process handle to signal exit. A process that stays live still
+fails the observation. The test still requires the actual renderer PID
+and the exact image paths of all three helper types.
+
+The unsupported-host guard and simulated handle results for confirmed
+exit, continued liveness and other API errors passed locally. A native
+Windows rerun is needed to determine whether teardown explains the CI
+failure.
