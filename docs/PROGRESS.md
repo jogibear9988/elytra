@@ -22777,3 +22777,18 @@ Release objects using the existing SDK's generated compiler arguments.
 Each object references the QuotaExceededError constructor. The updated
 browser assertions require a fresh linked renderer build and remain
 pending in hosted CI.
+
+## Derive the extensionless fork URL from the Node reference
+
+Windows run 46867545162 passed 169 of 170 runtime tests. The
+extensionless fork test failed on the Node reference because the runner
+used a Windows short path containing a tilde. Node correctly reports
+`%7E` in the canonical module URL and Python's Path.as_uri leaves the
+tilde literal.
+
+The test now places the source under an explicit tilde directory on
+every host and uses Node's direct execution of the same file to obtain
+the reference URL. Both runtimes must emit that exact URL in the
+extensionless fork, preserve the original argv and prefer an exact
+entry when present. The macOS ARM64 fork and module-path CTest checks
+passed. The updated native Windows runtime and Code-OSS gate are pending.
