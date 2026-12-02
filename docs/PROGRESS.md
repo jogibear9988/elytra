@@ -21677,3 +21677,5 @@ now accepts the build's existing definition while retaining support for the
 standalone package probe. The binding, loader and registry behavior are
 unchanged. The next Windows runtime run must execute the original package
 fixture before marking the integration accepted.
+The shorter package registry probe also compiles with the runtime's macro
+definition so this header conflict is covered before the full Mite build.

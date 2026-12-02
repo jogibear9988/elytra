@@ -52,7 +52,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force build/device-id-probe | Out-Null
           Set-Location build/device-id-probe
-          clang-cl /nologo /std:c++20 /EHsc /W4 /WX ../../firefly/compat/code-oss/device-id/WindowsRegistry.cpp ../../firefly/tests/code-oss/WindowsDeviceIdRegistry.cpp /Fe:probe.exe /link advapi32.lib
+          clang-cl /nologo /std:c++20 /EHsc /W4 /WX /DWIN32_LEAN_AND_MEAN=1 ../../firefly/compat/code-oss/device-id/WindowsRegistry.cpp ../../firefly/tests/code-oss/WindowsDeviceIdRegistry.cpp /Fe:probe.exe /link advapi32.lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./probe.exe
       - name: Compile and launch the relocated native fixture
