@@ -131,7 +131,7 @@ public:
         return 0;
     }
 
-    ErrorOr<int> run_probe()
+    ErrorOr<int> run_probe(Optional<Utf16String> const& await_page_title)
     {
         auto const& options = browser_options();
         if (options.urls.size() != 1)
@@ -147,7 +147,10 @@ public:
             move(theme), { options.window_width, options.window_height });
         auto& loop = *m_loop;
         auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [&] {
-            warnln("Firefly renderer probe timed out");
+            if (await_page_title.has_value())
+                warnln("Firefly renderer probe timed out waiting for title: {}", *await_page_title);
+            else
+                warnln("Firefly renderer probe timed out");
             loop.quit(1);
         });
         RefPtr<Core::Timer> screenshot_timer;
@@ -158,14 +161,14 @@ public:
             loop.quit(1);
         };
 
-        view->on_load_finish = [&](auto const& url) {
-            if (loaded || !options.urls.first().equals(url, URL::ExcludeFragment::Yes))
+        bool captured = false;
+        auto capture = [&] {
+            if (captured || !loaded || mode == WebView::HeadlessMode::Manual)
                 return;
-            loaded = true;
-            outln("WebContent PID: {}", view->web_content_pid());
-            fflush(stdout); // The parent may inspect this owned live helper in manual mode.
-            if (mode == WebView::HeadlessMode::Manual)
+            if (await_page_title.has_value() && view->title() != *await_page_title)
                 return;
+
+            captured = true;
             if (mode == WebView::HeadlessMode::Screenshot) {
                 screenshot_timer = Core::Timer::create_single_shot(
                     AK::Duration::from_seconds(options.screenshot_delay), [&] {
@@ -196,6 +199,17 @@ public:
                     loop.quit(1);
                 });
         };
+
+        view->on_load_finish = [&](auto const& url) {
+            if (loaded || !options.urls.first().equals(url, URL::ExcludeFragment::Yes))
+                return;
+            loaded = true;
+            outln("WebContent PID: {}", view->web_content_pid());
+            fflush(stdout); // The parent may inspect this owned live helper in manual mode.
+            capture();
+        };
+
+        view->on_title_change = [&](auto const&) { capture(); };
 
         view->load_from_browser_ui(options.urls.first());
         deadline->start();
@@ -252,12 +266,25 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Vector<StringView> isolated_arguments;
     isolated_arguments.append(arguments.strings.first());
     isolated_arguments.append("--temporary-profile"sv);
-    for (auto argument : arguments.strings.slice(1))
-        isolated_arguments.append(argument);
+    Optional<Utf16String> await_page_title;
+    constexpr auto title_option = "--await-page-title="sv;
+    for (auto argument : arguments.strings.slice(1)) {
+        if (argument.starts_with(title_option)) {
+            auto title = argument.substring_view(title_option.length());
+            if (title.is_empty() || await_page_title.has_value())
+                return Error::from_string_literal("The renderer probe requires one nonempty title");
+            await_page_title = Utf16String::from_utf8_with_replacement_character(title);
+        } else {
+            isolated_arguments.append(argument);
+        }
+    }
+
+    if (check_session_routing && await_page_title.has_value())
+        return Error::from_string_literal("Session routing does not wait for a page title");
     arguments.strings = isolated_arguments.span();
     auto application
         = TRY(Firefly::RendererApplication::create_checked(arguments, helper.selected));
     if (check_session_routing)
         return application->check_session_routing();
-    return application->run_probe();
+    return application->run_probe(await_page_title);
 }

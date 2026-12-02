@@ -21258,3 +21258,18 @@ Release renderer passed the new Wasm fixture, which calls a genuine
 JavaScript import from guest bytecode and verifies its return value.
 The check runs in the macOS package gate. Revalidating native-tier
 support on a future pin and hosted package verification remain open.
+
+## Wait for the renderer DOM fixture's asynchronous result
+
+Hosted Linux run 46834414937 reached the DOM gate, where the headless
+probe took its text snapshot after navigation but before the asynchronous
+Node import refusal updated the document. The test page now publishes a
+completion title after setting the DOM text. The probe can wait for that
+title and the target navigation before capturing the text. All existing
+capability and process-isolation checks remain required.
+
+A local macOS ARM64 Release probe reproduced the premature snapshot
+with the delayed fixture. The explicit completion title produced the
+real rendered text and confirmed the blocked Node import and absent Mite
+globals. The screenshot and separate helper checks passed. Fresh
+native Linux sandbox/renderer verification remains open.
