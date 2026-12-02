@@ -638,13 +638,15 @@ export default function createChildProcessModule(host) {
       if (
         flag === '--experimental-require-module' ||
         flag === '--no-experimental-require-module' ||
-        (typeof flag === 'string' && flag.startsWith('--require=') && flag.length > 10)
+        (typeof flag === 'string' &&
+          ((flag.startsWith('--require=') && flag.length > 10) ||
+            (flag.startsWith('--import=') && flag.length > 9)))
       ) {
         flags.push(flag);
-      } else if (flag === '--require' || flag === '-r') {
+      } else if (flag === '--require' || flag === '-r' || flag === '--import') {
         const request = sourceFlags[++i];
         if (typeof request !== 'string' || !request || request.startsWith('-')) {
-          fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'fork --require must name a module');
+          fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'fork preload flag must name a module');
         }
         flags.push(flag, request);
       } else if (!inheritFlags) {

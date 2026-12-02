@@ -337,10 +337,21 @@ and synchronous ES modules admitted by the normal require loader. Multiple
 preloads run in command-line order. A preload can register resolve or load
 hooks for later imports and requires.
 
-Native Workers and forked runtimes inherit require preloads by default. An
-explicit empty `execArgv` clears the inherited flags. A worker or fork can
-supply its own require flags. Asynchronous `--import` startup preloads are
-outside this API.
+## Startup import preloads
+
+Use `--import <module>` or `--import=<module>` for asynchronous startup modules.
+Mite completes the CommonJS preloads first, then imports each requested module
+in order and awaits its evaluation before running the entry. Use a package
+specifier, a path relative to the startup working directory, or a supported
+module URL. The regular ESM loader, cache and module hooks apply.
+
+A failed import stops startup. A preload with indefinitely pending top-level
+await can leave the entry unexecuted when the event loop becomes idle. An entry
+module that has started and then stalls in top-level await retains exit code 13.
+
+Native Workers and forked runtimes inherit both kinds of preload by default.
+An explicit `execArgv` supplies the child’s own loader flags. An empty array
+clears inherited flags.
 
 ## registerHooks(options)
 

@@ -21950,3 +21950,20 @@ synchronous ESM preload, startup hook execution, a missing preload and
 inheritance through real Workers and forks. All 172 standalone suites,
 the pristine Ladybird check and 28,560 documentation link checks passed
 on macOS ARM64. Native Linux and Windows validation remains open.
+
+## Await asynchronous ESM startup imports
+
+Mite accepts --import and --import= before a file, eval or stdin entry.
+It finishes CommonJS preloads first, then imports each ESM preload in command
+order through the ordinary loader. Entry startup follows promise settlement
+on the existing host loop, so an unrelated live timer does not delay it.
+Workers and forks inherit supported preload flags and accept explicit overrides.
+
+Node 24.15, standalone Mite and the rebuilt shared Firefly Release host
+passed the differential order, cache, source-hook, inherited and explicit
+child flag checks. The bare embedded host also passed successful, failed
+and pending startup checks. An unreferenced pending preload exits without
+starting the entry, and pending top-level await in the actual entry still
+exits 13. All 172 standalone suites, generated adapter reproduction and the
+pristine Ladybird check passed on macOS ARM64. Fresh Linux and Windows
+acceptance remains open.

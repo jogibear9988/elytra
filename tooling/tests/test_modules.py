@@ -191,6 +191,101 @@ def require_preload_fixtures(node, mite, firefly_probe, fixtures):
     print("PASS CLI preload order, error handling and Worker/fork inheritance")
 
 
+def import_preload_fixtures(node, mite, host, firefly_probe, fixtures):
+    with tempfile.TemporaryDirectory(prefix="mite import preload Grüße # ") as directory:
+        root = Path(directory).resolve()
+        sources = {
+            "first.cjs": "globalThis.startupOrder = ['require'];",
+            "async.mjs": (
+                "import assert from 'node:assert/strict';"
+                "import { registerHooks } from 'node:module';"
+                "assert.equal(import.meta.main, false);"
+                "globalThis.startupInterval = setInterval(() => {}, 1000);"
+                "await new Promise(resolve => setTimeout(resolve, 5));"
+                "globalThis.startupOrder.push('asynchronous');"
+                "registerHooks({ load(url, context, next) {"
+                "const old = next(url, context);"
+                "return url.endsWith('/payload.mjs') ? "
+                "{ ...old, source: String(old.source).replace('original', 'transformed') } : old;"
+                "} });"
+            ),
+            "node_modules/preload-package/package.json": (
+                '{"type":"module","exports":{"import":"./index.mjs"}}'
+            ),
+            "node_modules/preload-package/index.mjs": (
+                "(globalThis.startupOrder ??= []).push('package');"
+            ),
+            "nested/payload.mjs": "export default 'original';",
+            "nested/child.cjs": (
+                "const { parentPort } = require('node:worker_threads');"
+                "clearInterval(globalThis.startupInterval);"
+                "const order = globalThis.startupOrder ?? [];"
+                "if (parentPort) parentPort.postMessage(order); else process.send(order);"
+            ),
+            "pending.mjs": "await new Promise(() => {});",
+            "rejected.mjs": "await Promise.reject(new Error('preload rejection fixture'));",
+            "cjs-entry.cjs": "console.log(globalThis.preloadValue);",
+        }
+        for name, source in sources.items():
+            filename = root / name
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            filename.write_text(source, encoding="utf-8")
+        entry = root / "nested/startup-import.mjs"
+        shutil.copyfile(fixtures / entry.name, entry)
+        commands = [(node, ""), (mite, "")]
+        if host:
+            commands.append((host, "HOST_SHUTDOWN\n"))
+        if firefly_probe:
+            commands.append((firefly_probe, ""))
+
+        for binary, stderr in commands:
+
+            def invoke(*args):
+                return subprocess.run(
+                    [str(Path(binary).resolve()), *map(str, args)],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=25,
+                )
+
+            if binary != host:
+                result = invoke(
+                    "--import",
+                    "./async.mjs",
+                    "--import=preload-package",
+                    "--import=./async.mjs",
+                    "--import=data:text/javascript,globalThis.startupOrder.push('inline')",
+                    "-r",
+                    "./first.cjs",
+                    entry,
+                )
+                assert result.returncode == 0 and result.stderr == stderr, result
+                assert (
+                    result.stdout
+                    == "PASS asynchronous startup imports before entry and in children\n"
+                ), result
+            data = "--import=data:text/javascript,globalThis.preloadValue%3D42"
+            for arguments in [("-p", "globalThis.preloadValue"), ("cjs-entry.cjs",)]:
+                result = invoke(data, *arguments)
+                assert (result.returncode, result.stdout, result.stderr) == (0, "42\n", stderr), (
+                    result
+                )
+            pending = invoke("--import=./pending.mjs", "cjs-entry.cjs")
+            assert (pending.returncode, pending.stdout, pending.stderr) == (0, "", stderr), pending
+            pending_main = invoke(data, "pending.mjs")
+            assert pending_main.returncode == 13 and not pending_main.stdout, pending_main
+            for module, message in [
+                ("./missing.mjs", "missing.mjs"),
+                ("./rejected.mjs", "preload rejection fixture"),
+            ]:
+                failed = invoke("--import", module, "cjs-entry.cjs")
+                assert failed.returncode == 1 and not failed.stdout, failed
+                assert message in failed.stderr, failed
+    print("PASS CLI asynchronous ESM preload, pending/failed states and Worker/fork inheritance")
+
+
 def module_input_fixtures(node, mite, firefly_probe):
     with tempfile.TemporaryDirectory(prefix="mite module input Grüße # ") as directory:
         root = Path(directory).resolve()
@@ -369,6 +464,7 @@ def main():
     require_esm_fixtures(args.node, args.mite, args.host, args.firefly_probe, fixtures)
     module_input_fixtures(args.node, args.mite, args.firefly_probe)
     require_preload_fixtures(args.node, args.mite, args.firefly_probe, fixtures)
+    import_preload_fixtures(args.node, args.mite, args.host, args.firefly_probe, fixtures)
     return int(bool(failures))
 
 

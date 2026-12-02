@@ -396,7 +396,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
             TRY(m_realm.global_object().get("setImmediate"_utf16)), JS::default_attributes);
         host->define_direct_property("native"_utf16,
             create_worker_host(m_vm, m_realm, m_event_loop, m_global_module_search,
-                m_require_module, m_require_preloads),
+                m_require_module, m_require_preloads, m_import_preloads),
             JS::default_attributes);
         host->define_direct_property(
             "events"_utf16, TRY(builtin("events")), JS::default_attributes);

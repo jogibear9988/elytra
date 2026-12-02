@@ -856,10 +856,10 @@ function createWorkers(host) {
             if (flag === "--experimental-require-module" || flag === "--no-experimental-require-module") {
               continue;
             }
-            if (typeof flag === "string" && flag.startsWith("--require=") && flag.length > 10) {
+            if (typeof flag === "string" && (flag.startsWith("--require=") && flag.length > 10 || flag.startsWith("--import=") && flag.length > 9)) {
               continue;
             }
-            if (flag === "--require" || flag === "-r") {
+            if (flag === "--require" || flag === "-r" || flag === "--import") {
               const request = execArgv[++i];
               if (typeof request === "string" && request && !request.startsWith("-")) {
                 continue;

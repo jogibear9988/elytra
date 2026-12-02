@@ -34,7 +34,8 @@ public:
     void visit_capture_edges(GC::Cell::Visitor&) const;
 
     ModuleLoader(JS::VM&, JS::Realm&, EventLoop&, std::filesystem::path entry_path,
-        std::vector<std::string> require_preloads = {});
+        std::vector<std::string> require_preloads = {},
+        std::vector<std::string> import_preloads = {});
 
     ~ModuleLoader();
 
@@ -63,6 +64,8 @@ public:
     JS::ThrowCompletionOr<bool> is_es_module(std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<void> run_require_preloads();
+
+    JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_import_preloads(JS::NativeFunction& on_ready);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_entry();
 
@@ -245,6 +248,7 @@ private:
     static URL::URL path_to_url(std::filesystem::path const&);
 
     std::vector<std::string> m_require_preloads;
+    std::vector<std::string> m_import_preloads;
     bool m_is_preloading {};
     bool m_fork_child { false };
     bool m_global_module_search { true };

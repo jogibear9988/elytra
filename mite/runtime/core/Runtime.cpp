@@ -6,6 +6,7 @@
 #include "core/Runtime.h"
 #include "core/DnsResultOrder.h"
 #include "core/EventLoop.h"
+#include "core/GCCaptures.h"
 #include "core/console/Formatting.h"
 #include "core/errors/StackTrace.h"
 #include "modules/ModuleLoader.h"
@@ -25,6 +26,7 @@
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/ExecutionContext.h>
+#include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/Object.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/Promise.h>
@@ -46,7 +48,7 @@ static constexpr char runtime_usage[]
       "       mite [--expose-gc] [--input-type=module] -e <source>\n"
       "       mite [--input-type=module|commonjs] - [arguments...]\n"
       "       mite [--expose-gc] -p <source>\n"
-      "       mite [-r module | --require=module] <script.js> [arguments...]\n"
+      "       mite [-r module | --require=module | --import=module] <script.js> [arguments...]\n"
       "       mite --no-global-search-paths <script.js> [arguments...]\n"
       "       mite --no-experimental-require-module <script.js> [arguments...]\n"
       "       mite --version";
@@ -188,6 +190,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     bool print_completion = false;
     std::vector<std::string> exec_options;
     std::vector<std::string> require_preloads;
+    std::vector<std::string> import_preloads;
     std::string dns_result_order;
     std::string filename;
     std::filesystem::path native_filename;
@@ -254,24 +257,22 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
             continue;
         }
 
-        constexpr std::string_view require_option = "--require";
-        if (option == "-r" || option == require_option || option.starts_with("--require=")) {
+        bool is_require
+            = option == "-r" || option == "--require" || option.starts_with("--require=");
+        if (is_require || option == "--import" || option.starts_with("--import=")) {
+            auto& requests = is_require ? require_preloads : import_preloads;
+            char const* name = is_require ? "--require" : "--import";
             exec_options.emplace_back(argv[argument++]);
-            if (option.starts_with("--require=")) {
-                if (option.size() == require_option.size() + 1) {
-                    fputs("mite: --require requires a module\n", stderr);
-                    return 9;
-                }
-
-                require_preloads.emplace_back(option.substr(require_option.size() + 1));
-            } else {
-                if (argument == argc || std::string_view(argv[argument]).starts_with("-")) {
-                    fputs("mite: --require requires a module\n", stderr);
-                    return 9;
-                }
-
-                require_preloads.emplace_back(argv[argument]);
+            auto equal = option.find('=');
+            if (equal != std::string_view::npos && equal + 1 < option.size()) {
+                requests.emplace_back(option.substr(equal + 1));
+            } else if (equal == std::string_view::npos && argument < argc
+                && argv[argument][0] != '\0' && argv[argument][0] != '-') {
+                requests.emplace_back(argv[argument]);
                 exec_options.emplace_back(argv[argument++]);
+            } else {
+                fprintf(stderr, "mite: %s requires a module\n", name);
+                return 9;
             }
 
             continue;
@@ -443,6 +444,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.expose_gc = expose_gc;
     session.exec_argv = std::move(exec_options);
     session.require_preloads = std::move(require_preloads);
+    session.import_preloads = std::move(import_preloads);
     session.dns_result_order = std::move(dns_result_order);
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
@@ -576,7 +578,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     }
 
     // CLI captures immutable process trust before entering this reusable owner session.
-    Mite::ModuleLoader modules(*vm, realm, event_loop, entry_path, session.require_preloads);
+    Mite::ModuleLoader modules(
+        *vm, realm, event_loop, entry_path, session.require_preloads, session.import_preloads);
     bool host_active = true;
     auto stop_host = [&] {
         if (!host_active)
@@ -618,10 +621,14 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     auto drive
         = [&] { return hooks.drive ? hooks.drive(event_loop) : event_loop.run_until_idle(); };
     auto preloaded = modules.run_require_preloads();
-    auto module_format = !preloaded.is_error() && session.input == OwnerSession::Input::File
-        ? modules.is_es_module(entry_path)
-        : JS::ThrowCompletionOr<bool>(session.input == OwnerSession::Input::EvalModule);
-    auto finish_module = [&](JS::ThrowCompletionOr<GC::Ref<JS::Promise>> result) -> int {
+    auto detect_module = [&]() -> JS::ThrowCompletionOr<bool> {
+        if (session.input == OwnerSession::Input::File)
+            return modules.is_es_module(entry_path);
+        return session.input == OwnerSession::Input::EvalModule;
+    };
+
+    auto finish_module = [&](JS::ThrowCompletionOr<GC::Ref<JS::Promise>> result,
+                             bool const* entry_started = nullptr) -> int {
         if (result.is_error()) {
             event_loop.uncaught_exception(result.error_value(), true);
             return event_loop.status() ? event_loop.status() : drive();
@@ -630,7 +637,7 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
         GC::Root completion { result.release_value() };
         event_loop.observe_entry_promise(*completion);
         auto status = drive();
-        if (hooks.exit_code.has_value() || status
+        if (hooks.exit_code.has_value() || status || (entry_started && !*entry_started)
             || completion->state() != JS::Promise::State::Pending)
             return status;
 
@@ -649,58 +656,94 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
         return 13;
     };
 
+    auto evaluate_application
+        = [&](bool module_format) -> JS::ThrowCompletionOr<ModuleLoader::InlineEvaluation> {
+        if (module_format) {
+            if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
+                fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-begin\n",
+                    static_cast<int>(uv_os_getpid()));
+            auto result = session.input == OwnerSession::Input::EvalModule
+                ? modules.run_module_eval(source)
+                : modules.run_entry();
+            if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
+                fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-submitted error=%d\n",
+                    static_cast<int>(uv_os_getpid()), result.is_error());
+            return ModuleLoader::InlineEvaluation { TRY(move(result)) };
+        }
+
+        if (session.input == OwnerSession::Input::File)
+            return ModuleLoader::InlineEvaluation { TRY(modules.run_commonjs_entry()) };
+
+        auto result = TRY(modules.run_cli_eval(
+            source, session.input == OwnerSession::Input::EvalAuto, print_completion));
+        if (print_completion && result.has<JS::Value>()) {
+            // Print the actual script completion before driving asynchronous work.
+            auto text = TRY(result.get<JS::Value>().to_utf16_string(*vm));
+            write_text(stdout, text);
+            fputc('\n', stdout);
+            fflush(stdout);
+        }
+
+        return result;
+    };
+
     int status = 0;
     if (preloaded.is_error()) {
         event_loop.uncaught_exception(preloaded.error_value());
         status = event_loop.status() ? event_loop.status() : drive();
-    } else if (module_format.is_error()) {
-        report(module_format.error_value());
-        status = 1;
-    } else if (module_format.value()) {
-        if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
-            fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-begin\n",
-                static_cast<int>(uv_os_getpid()));
-        auto result = session.input == OwnerSession::Input::EvalModule
-            ? modules.run_module_eval(source)
-            : modules.run_entry();
-        if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
-            fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-submitted error=%d\n",
-                static_cast<int>(uv_os_getpid()), result.is_error());
-        status = finish_module(move(result));
-    } else if (session.input == OwnerSession::Input::File) {
-        auto result = modules.run_commonjs_entry();
-        if (result.is_error()) {
-            event_loop.uncaught_exception(result.error_value());
-            status = event_loop.status() ? event_loop.status() : drive();
-        } else {
-            status = drive();
-        }
-    } else {
-        auto result = modules.run_cli_eval(
-            source, session.input == OwnerSession::Input::EvalAuto, print_completion);
-        if (result.is_error()) {
-            event_loop.uncaught_exception(result.error_value());
-            status = event_loop.status() ? event_loop.status() : drive();
-        } else if (result.value().has<GC::Ref<JS::Promise>>()) {
-            status = finish_module(result.value().get<GC::Ref<JS::Promise>>());
-        } else {
-            // Print the actual script completion before driving asynchronous work.
-            // This uses normal string conversion, including errors from user hooks.
-            auto completion = result.release_value().get<JS::Value>();
-            if (print_completion) {
-                auto text = completion.to_utf16_string(*vm);
-                if (text.is_error()) {
-                    event_loop.uncaught_exception(text.error_value());
-                    status = event_loop.status();
-                } else {
-                    write_text(stdout, text.value());
-                    fputc('\n', stdout);
-                    fflush(stdout);
-                }
+    } else if (!session.import_preloads.empty()) {
+        auto evaluate = [&]() -> JS::ThrowCompletionOr<JS::Value> {
+            auto format = TRY(detect_module());
+            auto result = TRY(evaluate_application(format));
+            // A CommonJS or script completion may itself be a Promise. The CLI
+            // only observes the execution promise for an actual ESM entry.
+            if (result.has<GC::Ref<JS::Promise>>())
+                return result.get<GC::Ref<JS::Promise>>().ptr();
+            return JS::js_undefined();
+        };
+
+        // The reaction runs on this VM owner thread while drive() is active.
+        // Revoke its native references before this startup scope ends.
+        struct PendingEntry final : NativeCaptureOwner<PendingEntry> {
+            explicit PendingEntry(decltype(evaluate)& callback)
+                : callback(callback)
+            {
             }
 
-            if (!status)
+            void visit_capture_edges(GC::Cell::Visitor&) const
+            {
+            }
+
+            decltype(evaluate)& callback;
+            bool started { false };
+        } entry(evaluate);
+
+        GC::Root ready { JS::NativeFunction::create(realm,
+            GC::create_function(vm->heap(), GC::captures(native_reference(entry)),
+                [](auto& owner, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                    auto* startup = owner.try_get();
+                    if (!startup)
+                        return JS::js_undefined();
+                    startup->started = true;
+                    return startup->callback();
+                }),
+            0, "startApplication"_utf16) };
+        status = finish_module(modules.run_import_preloads(*ready), &entry.started);
+    } else {
+        auto module_format = detect_module();
+        if (module_format.is_error()) {
+            report(module_format.error_value());
+            status = 1;
+        } else {
+            auto result = evaluate_application(module_format.value());
+            if (result.is_error()) {
+                event_loop.uncaught_exception(result.error_value(), module_format.value());
+                status = event_loop.status() ? event_loop.status() : drive();
+            } else if (result.value().has<GC::Ref<JS::Promise>>()) {
+                status = finish_module(result.value().get<GC::Ref<JS::Promise>>());
+            } else {
                 status = drive();
+            }
         }
     }
 

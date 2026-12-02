@@ -355,6 +355,7 @@ namespace {
         bool global_module_search;
         bool require_module;
         std::vector<std::string> require_preloads;
+        std::vector<std::string> import_preloads;
         std::unordered_map<uint32_t, Worker*> workers;
         bool stopping {};
         uv_async_t local_port_ref {};
@@ -500,10 +501,11 @@ namespace {
 
 GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& loop,
     bool global_module_search, bool require_module,
-    std::vector<std::string> const& require_preloads)
+    std::vector<std::string> const& require_preloads,
+    std::vector<std::string> const& import_preloads)
 {
-    auto service = std::make_shared<Service>(
-        vm, realm, loop, current_child, global_module_search, require_module, require_preloads);
+    auto service = std::make_shared<Service>(vm, realm, loop, current_child, global_module_search,
+        require_module, require_preloads, import_preloads);
     if (service->child && !service->child->initialized)
         service->child->attach(vm, realm, loop);
     loop.on_shutdown([service] { service->stop(); });
@@ -549,12 +551,17 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                             session.require_module = option == "--experimental-require-module";
                         } else if (option.starts_with("--require=") && option.size() > 10) {
                             session.require_preloads.push_back(option.substr(10));
-                        } else if ((option == "--require" || option == "-r") && i + 1 < count) {
+                        } else if (option.starts_with("--import=") && option.size() > 9) {
+                            session.import_preloads.push_back(option.substr(9));
+                        } else if ((option == "--require" || option == "-r" || option == "--import")
+                            && i + 1 < count) {
                             auto request = TRY(string(vm, TRY(options.get(++i)), 32768));
                             if (request.empty() || request.starts_with('-'))
                                 return vm.throw_completion<JS::TypeError>(
                                     "Invalid worker preload"_utf16);
-                            session.require_preloads.push_back(request);
+                            auto& preloads = option == "--import" ? session.import_preloads
+                                                                  : session.require_preloads;
+                            preloads.push_back(request);
                             session.exec_argv.push_back(std::move(request));
                         } else {
                             return vm.throw_completion<JS::TypeError>(
@@ -565,8 +572,14 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                     if (!session.require_module)
                         session.exec_argv.emplace_back("--no-experimental-require-module");
                     session.require_preloads = service.require_preloads;
+                    session.import_preloads = service.import_preloads;
                     for (auto const& request : session.require_preloads) {
                         session.exec_argv.emplace_back("--require");
+                        session.exec_argv.push_back(request);
+                    }
+
+                    for (auto const& request : session.import_preloads) {
+                        session.exec_argv.emplace_back("--import");
                         session.exec_argv.push_back(request);
                     }
                 }

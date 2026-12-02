@@ -124,8 +124,9 @@ JS::Completion ModuleLoader::error(char const* code, std::string const& message,
 }
 
 ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, fs::path entry_path,
-    std::vector<std::string> require_preloads)
+    std::vector<std::string> require_preloads, std::vector<std::string> import_preloads)
     : m_require_preloads(std::move(require_preloads))
+    , m_import_preloads(std::move(import_preloads))
     , m_vm(vm)
     , m_realm(realm)
     , m_event_loop(event_loop)
@@ -278,6 +279,41 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
         properties.set("main"_utf16, JS::Value(&module == m_main_es_module.ptr()));
         return properties;
     };
+}
+
+JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::run_import_preloads(
+    JS::NativeFunction& on_ready)
+{
+    std::error_code ec;
+    auto directory = fs::current_path(ec);
+    if (ec)
+        return error("ERR_MODULE_NOT_FOUND", "Cannot resolve the startup working directory");
+
+    // Anchor the entire sequence to the same working directory. Hand module
+    // names across as values, and use the ordinary dynamic import machinery.
+    auto parent = string(path_to_url(directory).serialize());
+    if (!parent.ends_with('/'))
+        parent += '/';
+    GC::Root metadata { m_vm.heap().allocate<ModuleSource>(parent) };
+    auto script
+        = MUST(JS::Script::parse(u"(async (requests) => {"
+                                 u"    for (let index = 0; index < requests.length; ++index)"
+                                 u"        await import(requests[index]);"
+                                 u"})"_utf16,
+            m_realm, "internal/preload"sv, {}, metadata.ptr()));
+    auto preload = GC::make_root(TRY(m_vm.run(*script)));
+    GC::RootVector<JS::Value> requests;
+    for (auto const& request : m_import_preloads) {
+        requests.append(JS::PrimitiveString::create(
+            m_vm, Utf16String::from_utf8_with_replacement_character(view(request))));
+    }
+
+    auto pending = GC::make_root(TRY(JS::call(
+        m_vm, preload.value(), JS::js_undefined(), JS::Array::create_from(m_realm, requests))));
+    GC::Root completion { TRY(JS::new_promise_capability(m_vm, m_promise_constructor.ptr())) };
+    static_cast<JS::Promise&>(pending.value().as_object())
+        .perform_then(&on_ready, JS::js_undefined(), completion.ptr());
+    return static_cast<JS::Promise&>(*completion->promise());
 }
 
 JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_eval(std::string const& source)

@@ -256,7 +256,7 @@ The worker installs `process.on('message', callback)` and responds through
 | silent | false by default: inherit stdin/stdout/stderr. true creates three ordinary pipes. |
 | stdio | pipe/ignore/inherit string or four entries with the sole ipc entry at index3. First three slots follow spawn. |
 | execPath | Omitted or exactly current process.execPath. Foreign runtime executables are unsupported. |
-| execArgv | Omission inherits the parent’s supported loader flags. An explicit array accepts synchronous require-module controls and [require preloads](module.md#startup-require-preloads). |
+| execArgv | Omission inherits the parent’s supported loader flags. An explicit array accepts synchronous require-module controls and [require](module.md#startup-require-preloads) and [import](module.md#startup-import-preloads) preloads. |
 | serialization | Omitted or json. Advanced serialization and handle/socket transfer are unsupported. |
 | detached / windowsHide / windowsVerbatimArguments / timeout / killSignal / signal | Existing spawn subset; platform acceptance remains separately scoped. |
 
