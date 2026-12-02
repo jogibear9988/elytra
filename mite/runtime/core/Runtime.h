@@ -46,7 +46,7 @@ struct HostHooks {
 // Parsed, native-only inputs for one VM owner. Workers bypass CLI/process-global
 // startup entirely and create/destroy the complete session on their own thread.
 struct OwnerSession {
-    enum class Input { File, EvalScript, EvalModule };
+    enum class Input { File, EvalAuto, EvalCommonJS, EvalModule };
 
     std::filesystem::path entry_path;
     std::string source;

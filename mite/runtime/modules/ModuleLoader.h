@@ -9,6 +9,7 @@
 #include "core/GCCaptures.h"
 #include "modules/DataModule.h"
 #include <AK/JsonValue.h>
+#include <AK/Variant.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Module.h>
@@ -63,6 +64,10 @@ public:
     JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_module_eval(std::string const& source);
 
     JS::ThrowCompletionOr<JS::Value> run_eval(std::string const&);
+
+    using InlineEvaluation = Variant<JS::Value, GC::Ref<JS::Promise>>;
+    JS::ThrowCompletionOr<InlineEvaluation> run_cli_eval(
+        std::string const& source, bool detect_module, bool print_completion);
 
     JS::ThrowCompletionOr<JS::Value> run_commonjs_entry();
 
@@ -189,7 +194,11 @@ private:
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false);
 
-    JS::ThrowCompletionOr<GC::Ref<JS::Promise>> evaluate_entry(GC::Ref<JS::Module>);
+    Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(
+        std::string const&);
+
+    JS::ThrowCompletionOr<GC::Ref<JS::Promise>> evaluate_entry(
+        GC::Ref<JS::Module>, bool main = true);
 
     JS::ThrowCompletionOr<DataModule::Result> data_module(URL::URL const&, bool decode = false);
 
@@ -209,6 +218,7 @@ private:
     GC::Root<JS::Object> m_commonjs_constructor;
     GC::Root<JS::Object> m_filesystem_native;
     GC::Root<JS::Object> m_main_module;
+    GC::Root<JS::Module> m_main_es_module;
     GC::Root<JS::Module> m_commonjs_bridge;
     GC::Root<JS::Object> m_commonjs_lexer;
     GC::Root<JS::Object> m_commonjs_esm_exports;

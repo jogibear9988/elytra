@@ -44,7 +44,7 @@
 static constexpr char runtime_usage[]
     = "Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n"
       "       mite [--expose-gc] [--input-type=module] -e <source>\n"
-      "       mite --input-type=module < stdin\n"
+      "       mite [--input-type=module|commonjs] - [arguments...]\n"
       "       mite [--expose-gc] -p <source>\n"
       "       mite --version";
 
@@ -179,7 +179,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     bool expose_gc = false;
     bool eval_mode = false;
     bool eval_source_provided = false;
-    bool module_input = false;
+    std::optional<OwnerSession::Input> input_type;
     bool print_completion = false;
     std::vector<std::string> exec_options;
     std::string dns_result_order;
@@ -251,16 +251,19 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
                 type = option.substr(input_type_option.size() + 1);
             }
 
-            if (type != "module") {
-                fputs("mite: --input-type only supports module\n", stderr);
+            if (type == "module")
+                input_type = OwnerSession::Input::EvalModule;
+            else if (type == "commonjs")
+                input_type = OwnerSession::Input::EvalCommonJS;
+            else {
+                fputs("mite: --input-type must be module or commonjs\n", stderr);
                 return 9;
             }
 
-            module_input = true;
             continue;
         }
 
-        if (option == "-" && module_input)
+        if (option == "-")
             break;
 
         bool print_option = option == "-p" || option == "--print";
@@ -300,21 +303,22 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     }
 
     int application_argument = argument;
-    if (eval_mode && !eval_source_provided && argument < argc) {
+    bool stdin_entry = argument < argc && std::string_view(argv[argument]) == "-";
+    if (eval_mode && !eval_source_provided && argument < argc && !stdin_entry) {
         // A bare print flag followed later by a filename (for example after a
         // native option or --) still selects that script, not piped evaluation.
         eval_mode = false;
         print_completion = false;
     }
 
-    if (module_input) {
-        if (print_completion) {
+    if (input_type.has_value()) {
+        if (print_completion && *input_type == OwnerSession::Input::EvalModule) {
             fputs(
                 "mite: ERR_EVAL_ESM_CANNOT_PRINT: --print cannot be used with ESM input\n", stderr);
             return 1;
         }
 
-        if (!eval_mode && argument < argc && std::string_view(argv[argument]) != "-") {
+        if (!eval_mode && argument < argc && !stdin_entry) {
             fputs("mite: ERR_INPUT_TYPE_NOT_ALLOWED: --input-type requires --eval or stdin\n",
                 stderr);
             return 1;
@@ -323,7 +327,8 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         eval_mode = true;
     }
 
-    if (eval_mode) {
+    if (eval_mode || stdin_entry) {
+        eval_mode = true;
         if (!eval_source_provided) {
             // Optional --print source means evaluate real piped stdin, not an
             // invented empty expression. Interactive evaluation needs a REPL.
@@ -338,8 +343,8 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
                 source.append(bytes, count);
                 if (count != sizeof(bytes)) {
                     if (ferror(stdin)) {
-                        fputs(module_input ? "mite: cannot read module source from stdin\n"
-                                           : "mite: cannot read print source from stdin\n",
+                        fputs(print_completion ? "mite: cannot read print source from stdin\n"
+                                               : "mite: cannot read source from stdin\n",
                             stderr);
                         return 1;
                     }
@@ -349,7 +354,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
             }
         }
 
-        filename = "[eval]";
+        filename = eval_source_provided ? "[eval]" : "[stdin]";
     } else {
         if (argument == argc) {
             fputs("mite: expected a script or --eval/--print source after options\n", stderr);
@@ -388,9 +393,8 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     }
 
     OwnerSession session;
-    session.input = module_input ? OwnerSession::Input::EvalModule
-        : eval_mode              ? OwnerSession::Input::EvalScript
-                                 : OwnerSession::Input::File;
+    session.input = eval_mode ? input_type.value_or(OwnerSession::Input::EvalAuto)
+                              : OwnerSession::Input::File;
     session.entry_path = eval_mode ? std::filesystem::current_path() / filename : native_filename;
     session.source = std::move(source);
     session.print_completion = print_completion;
@@ -570,6 +574,34 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     auto module_format = session.input == OwnerSession::Input::File
         ? modules.is_es_module(entry_path)
         : JS::ThrowCompletionOr<bool>(session.input == OwnerSession::Input::EvalModule);
+    auto finish_module = [&](JS::ThrowCompletionOr<GC::Ref<JS::Promise>> result) -> int {
+        if (result.is_error()) {
+            event_loop.uncaught_exception(result.error_value(), true);
+            return event_loop.status() ? event_loop.status() : drive();
+        }
+
+        GC::Root completion { result.release_value() };
+        event_loop.observe_entry_promise(*completion);
+        auto status = drive();
+        if (hooks.exit_code.has_value() || status
+            || completion->state() != JS::Promise::State::Pending)
+            return status;
+
+        // EventLoop owns settled rejection promotion. Only a genuinely pending
+        // entry without further work needs the special exit status.
+        auto requested = process->get("exitCode"_utf16);
+        if (requested.is_error()) {
+            report(requested.error_value());
+            return 1;
+        }
+
+        if (requested.value().is_int32())
+            return requested.value().as_i32();
+
+        fputs("Unsettled top-level await in entry module\n", stderr);
+        return 13;
+    };
+
     int status = 0;
     if (module_format.is_error()) {
         report(module_format.error_value());
@@ -584,30 +616,7 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
         if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
             fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-submitted error=%d\n",
                 static_cast<int>(uv_os_getpid()), result.is_error());
-        if (result.is_error()) {
-            event_loop.uncaught_exception(result.error_value(), true);
-            status = event_loop.status() ? event_loop.status() : drive();
-        } else {
-            GC::Root completion { result.release_value() };
-            event_loop.observe_entry_promise(*completion);
-            status = drive();
-            if (!hooks.exit_code.has_value() && !status
-                && completion->state() == JS::Promise::State::Pending) {
-                auto requested = process->get("exitCode"_utf16);
-                if (requested.is_error()) {
-                    report(requested.error_value());
-                    status = 1;
-                } else if (requested.value().is_int32()) {
-                    status = requested.value().as_i32();
-                } else {
-                    fputs("Unsettled top-level await in entry module\n", stderr);
-                    status = 13;
-                }
-            }
-            // EventLoop owns entry rejection promotion and recovery. Reporting
-            // the settled promise here would emit a second fatal error after a
-            // real uncaughtException handler already accepted it.
-        }
+        status = finish_module(move(result));
     } else if (session.input == OwnerSession::Input::File) {
         auto result = modules.run_commonjs_entry();
         if (result.is_error()) {
@@ -617,14 +626,17 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
             status = drive();
         }
     } else {
-        auto result = modules.run_eval(source);
+        auto result = modules.run_cli_eval(
+            source, session.input == OwnerSession::Input::EvalAuto, print_completion);
         if (result.is_error()) {
             event_loop.uncaught_exception(result.error_value());
             status = event_loop.status() ? event_loop.status() : drive();
+        } else if (result.value().has<GC::Ref<JS::Promise>>()) {
+            status = finish_module(result.value().get<GC::Ref<JS::Promise>>());
         } else {
             // Print the actual script completion before driving asynchronous work.
             // This uses normal string conversion, including errors from user hooks.
-            auto completion = result.release_value();
+            auto completion = result.release_value().get<JS::Value>();
             if (print_completion) {
                 auto text = completion.to_utf16_string(*vm);
                 if (text.is_error()) {

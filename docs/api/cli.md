@@ -20,6 +20,7 @@ mite script.js [arguments...]
 mite script.mjs [arguments...]
 mite script.cjs [arguments...]
 mite -e 'console.log("hello")'
+mite -e 'console.log(require("node:path").basename(process.cwd()))'
 mite --input-type=module -e 'import { readFile } from "node:fs/promises"; console.log(typeof readFile)'
 printf '%s\n' 'await Promise.resolve(); console.log(import.meta.main)' | mite --input-type=module
 mite -p '1 + 2'
@@ -32,8 +33,9 @@ mite --version
 | Input | Contract |
 | --- | --- |
 | Entry file | Load according to extension/package type; trailing arguments are exposed through process.argv |
-| -e source / --eval source | Evaluate source text as a script by default |
-| --input-type=module | Read eval or piped stdin input as an ES module; supported with -e, no filename, or the explicit stdin entry - |
+| -e source / --eval source | Evaluate source text with automatic CommonJS or ESM format selection |
+| - | Read piped JavaScript from stdin and preserve the following application arguments |
+| --input-type=module / --input-type=commonjs | Select the format explicitly for eval or piped stdin |
 | -p [source] / --print [source] | Evaluate as a script and print its completion using JavaScript string conversion; without an inline expression/file, read actual piped stdin. Interactive REPL input is rejected. Objects do not receive Node util.inspect formatting |
 | --expose-gc | Install the opt-in native synchronous gc function described below; keep the exact flag in process.execArgv |
 | -- | End runtime option parsing; later literals are application arguments or the entry filename |
@@ -63,16 +65,21 @@ local Node differential test; Windows path and interactive-console parity still
 require their separate native platform results.
 
 Use .mjs for ESM and .cjs for CommonJS. Mite honors the package type and can
-detect ESM syntax in untyped .js and extensionless files. Default eval runs as a
-script without CommonJS wrapper globals. See the [module guide](../concepts/modules-and-packages.md).
+detect ESM syntax in untyped .js and extensionless files. For inline and
+piped source, Mite first checks whether the source parses as a script.
+CommonJS input receives require, module, exports, __filename and __dirname
+as globals. Relative require calls resolve from the working directory.
+`--input-type=commonjs` uses that script path explicitly. See the
+[module guide](../concepts/modules-and-packages.md).
 
-With `--input-type=module`, inline and piped source use the regular ESM loader.
-Relative imports resolve from the working directory. The in-memory entry
-exposes a synthetic `[eval1]` file URL through import.meta and supports
-top-level await. `--print` with this flag fails with ERR_EVAL_ESM_CANNOT_PRINT.
-With a filename it fails with ERR_INPUT_TYPE_NOT_ALLOWED. These paths pass
-local Node comparisons on macOS ARM64. Native Linux and Windows checks remain
-pending. See the [Node 24 input-type reference](https://nodejs.org/download/release/v24.15.0/docs/api/cli.html#--input-typetype).
+When syntax detection selects ESM or the caller passes `--input-type=module`,
+the regular ESM loader handles relative imports and top-level await.
+The in-memory entry exposes a synthetic `[eval1]` file URL through import.meta.
+Explicit module input sets import.meta.main. Syntax-detected eval leaves it false.
+`--print` rejects ESM input. Using either input type with a script filename
+fails with ERR_INPUT_TYPE_NOT_ALLOWED. Local macOS ARM64 differential tests
+cover these paths. Native Linux and Windows checks remain pending. See the
+[Node 24 input-type reference](https://nodejs.org/download/release/v24.15.0/docs/api/cli.html#--input-typetype).
 
 ## Completion and exit status
 
@@ -130,10 +137,9 @@ errors. These results do not establish V8 GC-option parity or new platform suppo
 
 ## Unsupported flags and environment
 
-The CLI supports the flags documented above. Automatic ESM detection for eval
-input, other --input-type values, --inspect, --test, --loader, watch mode,
-TypeScript transformation, REPL and single-executable compilation are
-unavailable. NODE_OPTIONS is not a
+The CLI supports the flags documented above. Other --input-type values,
+--inspect, --test, --loader, watch mode, TypeScript transformation, REPL
+and single-executable compilation are unavailable. NODE_OPTIONS is not a
 supported way to configure Mite. Existing npm tooling can prepare JavaScript but is
 not embedded in the runtime.
 

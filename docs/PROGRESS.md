@@ -21679,3 +21679,23 @@ unchanged. The next Windows runtime run must execute the original package
 fixture before marking the integration accepted.
 The shorter package registry probe also compiles with the runtime's macro
 definition so this header conflict is covered before the full Mite build.
+
+## Match Node's CommonJS and automatic ESM eval paths
+
+Inline JavaScript and the explicit stdin entry now select between script
+and ESM grammar before execution. The explicit commonjs input type uses
+script parsing. CommonJS eval installs the actual module object and
+require function for the current directory and exposes the eval or stdin
+labels. It leaves the host's internal factory evaluation unchanged.
+The script path keeps its completion value for print, and detected ESM
+uses the ordinary entry-promise handling. import.meta.main now tracks
+the actual entry module record. It is false for syntax-detected eval
+and true for explicit module input and ordinary ESM entries.
+
+Node 24.15, standalone Mite and the shared Firefly Release host passed
+the inline and stdin comparison on macOS ARM64. Fixtures cover actual
+CommonJS require/cache/children, require stacks, lexical shadowing,
+automatic ESM, explicit modes, print refusal and argument metadata.
+All 172 local suites and 28,522 documentation checks passed, and the
+Ladybird checkout is pristine. Native Linux/Windows validation of the
+new CLI behavior remains open.

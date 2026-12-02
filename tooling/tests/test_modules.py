@@ -108,6 +108,7 @@ def module_input_fixtures(node, mite, firefly_probe):
         root = Path(directory).resolve()
         (root / "dependency.mjs").write_text("export const value = 42;")
         (root / "[eval1]").write_text("export const onDisk = true;")
+        (root / "dependency.cjs").write_text("exports.value = 42;")
         source = """
 import { value } from './dependency.mjs';
 import { onDisk } from './[eval1]';
@@ -138,6 +139,8 @@ console.log(JSON.stringify({
             (["--eval", source, "--input-type", "module", "arg"], None),
             (["--input-type=module"], source),
             (["--input-type=module", "-", "argument"], source),
+            (["-e", source, "--", "detected"], None),
+            (["-", "detected"], source),
         ]:
             reference = execute(node, arguments, stdin)
             for binary in candidates:
@@ -158,7 +161,51 @@ console.log(JSON.stringify({
                 assert result.returncode == status and not result.stdout, result
                 assert marker.lower() in result.stderr.lower(), result
 
-    print("PASS module eval and stdin, metadata, argv, await and failure status")
+        commonjs = """
+const dependency = require('./dependency.cjs');
+const dependencyPath = require.resolve('./dependency.cjs');
+let missing;
+try { require('./missing.cjs'); } catch (error) {
+  missing = [error.code, error.requireStack];
+}
+console.log(JSON.stringify({
+  value: dependency.value, dependencyPath, missing,
+  filename: __filename, dirname: __dirname, id: module.id, path: module.filename,
+  loaded: module.loaded, parent: typeof module.parent, main: typeof require.main,
+  child: module.children[0] === require.cache[dependencyPath],
+  cachedEntry: Object.hasOwn(require.cache, module.filename),
+  realGlobals: require === globalThis.require && exports === module.exports &&
+    module === globalThis.module && this === globalThis,
+  argv: process.argv.slice(1), execArgv: process.execArgv
+}));
+"""
+        for arguments, stdin in [
+            (["-e", commonjs, "--", "inline argument"], None),
+            (["--input-type=commonjs", "-e", commonjs], None),
+            (["--input-type", "commonjs"], commonjs),
+            (["-", "stdin argument"], commonjs),
+            (["-p", "require('./dependency.cjs').value"], None),
+            (["-p"], "require('./dependency.cjs').value + Number(__filename === '[stdin]')"),
+            (["-e", "let __dirname = 42; console.log(__dirname, typeof require)"], None),
+        ]:
+            reference = execute(node, arguments, stdin)
+            for binary in candidates:
+                result = execute(binary, arguments, stdin)
+                assert reference.returncode == result.returncode == 0, (reference, result)
+                assert reference.stderr == result.stderr == "", (reference, result)
+                assert reference.stdout == result.stdout, (reference, result)
+
+        for arguments, marker in [
+            (["--input-type=commonjs", "-e", "export const test = true"], "SyntaxError"),
+            (["-p", "import.meta.url"], "--print cannot be used with ESM input"),
+        ]:
+            for binary in [node, *candidates]:
+                result = execute(binary, arguments, "")
+                assert result.returncode == 1 and not result.stdout and marker in result.stderr, (
+                    result
+                )
+
+    print("PASS CommonJS and ESM inline/stdio, syntax detection, metadata and failure status")
 
 
 def main():
