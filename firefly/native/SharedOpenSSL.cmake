@@ -95,4 +95,7 @@ add_custom_target(
     COMMAND "$<TARGET_FILE:firefly-openssl-probe>"
     DEPENDS firefly-openssl-probe
     USES_TERMINAL VERBATIM)
-add_dependencies(check-firefly check-firefly-openssl)
+# Linux invokes the provider probe directly and has no aggregate desktop check.
+if(TARGET check-firefly)
+    add_dependencies(check-firefly check-firefly-openssl)
+endif()

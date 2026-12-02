@@ -21187,3 +21187,12 @@ Clang with the Windows x64 MSVC target reproduced the original inconsistent
 dllimport error from the declarations. The updated declarations passed in
 both DLL producer and consumer modes. The full hosted Windows renderer
 run is still required.
+
+## Keep the Linux shared OpenSSL probe independently buildable
+
+Linux renderer runs 46777256046 and 46786638162 reached desktop configuration,
+which tried to attach the shared OpenSSL probe to the macOS-only aggregate
+check-firefly target. The aggregate dependency is now conditional. Linux
+continues to build and execute check-firefly-openssl directly. A two-graph
+CMake fixture passed generation with and without the aggregate. Native Linux
+renderer validation remains open.
