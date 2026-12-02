@@ -30,6 +30,10 @@
 #include "hub/SandboxLaunch.h"
 #include "modules/ModuleLoader.h"
 #include "platform/process/SignalPolicy.h"
+#ifdef _WIN32
+#include "../../compat/code-oss/device-id/WindowsHost.h"
+#endif
+
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
@@ -190,8 +194,13 @@ public:
                 "systemPreferences", "net", "globalShortcut", "dialog" };
 
             TRY(modules.register_host_module("firefly", api.as_object(), names));
-            if (electron_compat)
+            if (electron_compat) {
                 TRY(modules.register_host_module("electron", api.as_object(), names));
+#ifdef _WIN32
+                TRY(CodeOSS::DeviceId::install_windows_host(modules, realm));
+#endif
+            }
+
             return {};
         };
 

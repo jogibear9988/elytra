@@ -1,47 +1,12 @@
 /** Use a process-private HKCU mapping to exercise the exact production registry calls. */
 #include "../../compat/code-oss/device-id/WindowsRegistry.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "TemporaryUserRegistry.h"
 
 #include <cstdio>
 
 namespace {
 constexpr wchar_t device_key[] = L"SOFTWARE\\Microsoft\\DeveloperTools";
-
-struct TemporaryUserRegistry {
-    std::wstring name;
-    HKEY root {};
-    bool redirected {};
-
-    ~TemporaryUserRegistry()
-    {
-        if (redirected)
-            RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
-        if (root) {
-            RegCloseKey(root);
-            RegDeleteTreeW(HKEY_CURRENT_USER, name.c_str());
-        }
-    }
-
-    bool install()
-    {
-        name = L"Software\\Elytra.DeviceIdTest-" + std::to_wstring(GetCurrentProcessId()) + L"-"
-            + std::to_wstring(GetTickCount64());
-        DWORD disposition {};
-        auto status = RegCreateKeyExW(HKEY_CURRENT_USER, name.c_str(), 0, nullptr,
-            REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr, &root, &disposition);
-        if (status != ERROR_SUCCESS || disposition != REG_CREATED_NEW_KEY) {
-            if (root)
-                RegCloseKey(root);
-            root = nullptr;
-            return false;
-        }
-
-        redirected = RegOverridePredefKey(HKEY_CURRENT_USER, root) == ERROR_SUCCESS;
-        return redirected;
-    }
-};
 
 bool expect(bool condition, char const* message)
 {

@@ -177,6 +177,21 @@ if(BUILD_TESTING)
     target_link_libraries(mite-embedded-host PRIVATE mite-runtime)
     # The documented build target must produce every enabled CTest fixture.
     add_dependencies(mite mite-embedded-host)
+    if(WIN32)
+        add_executable(
+            firefly-code-oss-device-id-host
+            firefly/tests/code-oss/WindowsDeviceIdHost.cpp
+            firefly/compat/code-oss/device-id/WindowsHost.cpp
+            firefly/compat/code-oss/device-id/WindowsRegistry.cpp)
+        target_link_libraries(firefly-code-oss-device-id-host PRIVATE mite-runtime advapi32)
+        add_dependencies(mite firefly-code-oss-device-id-host)
+        add_test(
+            NAME firefly-code-oss-windows-device-id
+            COMMAND
+                "${Python3_EXECUTABLE}"
+                "${CMAKE_SOURCE_DIR}/tooling/tests/test_code_oss_windows_deviceid.py" --probe
+                "$<TARGET_FILE:firefly-code-oss-device-id-host>")
+    endif()
     add_executable(mite-policy-host-probe mite/tests/policy-watcher/HostProbe.cpp)
     target_link_libraries(mite-policy-host-probe PRIVATE mite-runtime)
     add_dependencies(mite mite-policy-host-probe)

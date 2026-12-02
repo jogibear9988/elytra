@@ -21628,3 +21628,25 @@ location. Source formatting and whitespace checks passed locally.
 The native check is pending, and Windows Code-OSS still requires
 binding admission from the original JavaScript loader and a signed
 native desktop/package run.
+
+## Connect the original Code-OSS device ID loader on Windows
+
+The native Windows package component run 46779870699 passed the real
+registry test, the relocated launcher and the physical Designer and
+Code-OSS payload checks. Firefly's Windows Electron-compatible main
+process now registers the two registry functions. The owned Code-OSS
+entry uses a resolve hook for the original storage file's exact CommonJS
+request. The pinned package bytes and ordinary native-addon refusal are
+preserved, and the renderer receives no registry access.
+
+The Windows runtime suite now includes an embedded host using the same
+native binding and launcher with the original package, pinned UUID and
+fs-extra dependencies, and a process-local registry remap. It checks
+real UUID creation and readback, argument and size limits, and refusal
+of the same native request from an unrelated caller. Its native run
+requires Windows CI.
+
+The native binding passed a C++ syntax check, the macOS Firefly Release
+application target built, and the 172 local runtime tests passed. The
+sample seal, launcher syntax and 28,518 documentation checks passed.
+The native Windows Workbench and package remain unaccepted.

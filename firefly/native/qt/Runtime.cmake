@@ -331,9 +331,15 @@ target_link_libraries(
            firefly-locale
            firefly-safe-storage)
 if(WIN32)
+    target_sources(
+        firefly-application
+        PRIVATE "${FIREFLY_SOURCE_DIR}/firefly/compat/code-oss/device-id/WindowsHost.cpp"
+                "${FIREFLY_SOURCE_DIR}/firefly/compat/code-oss/device-id/WindowsRegistry.cpp")
     target_link_libraries(
-        firefly-application PUBLIC firefly-windows-desktop-services firefly-windows-window-geometry
-                                   firefly-windows-clipboard firefly-windows-helper-launch)
+        firefly-application
+        PUBLIC firefly-windows-desktop-services firefly-windows-window-geometry
+               firefly-windows-clipboard firefly-windows-helper-launch
+        PRIVATE advapi32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(firefly-application PUBLIC firefly-linux-desktop-services
                                                      firefly-x11-clipboard)

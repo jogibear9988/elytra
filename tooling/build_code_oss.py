@@ -30,6 +30,22 @@ process.env.VSCODE_DEV = '1';
 process.env.ELYTRA_CODE_OSS_LOCAL_DESKTOP = '1';
 // Code-OSS requests suppression of the OS crash handler, which Firefly rejects.
 process.argv.splice(2, 0, '--disable-crash-reporter');
+if (process.platform === 'win32') {
+  const { registerHooks } = await import('node:module');
+  const storageURL = new URL('./node_modules/@vscode/deviceid/dist/storage.js', import.meta.url).href;
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (
+        specifier === '../build/Release/windows.node' &&
+        context.parentURL === storageURL &&
+        context.conditions.includes('require')
+      ) {
+        return { url: 'mite-host:firefly-device-id-registry', shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    }
+  });
+}
 await import('./src/main.js');
 """
 

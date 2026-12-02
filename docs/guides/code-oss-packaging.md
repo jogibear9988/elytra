@@ -76,6 +76,11 @@ dangling or escaping links, payload changes, missing files and unrecorded additi
 are rejected. Finder metadata is excluded from the seal.
 The verifier also checks the pinned original device ID package files, including
 its loader, storage implementation and license, against their upstream hashes.
+The Windows sample entry resolves the original storage file's exact native
+request to a Firefly main-process binding for the Windows registry. Other
+native addon requests follow the normal unsupported-addon path. The owned
+entry is part of the sample seal, so stages from before this change need a
+fresh build. The native Windows desktop and release packaging still require acceptance.
 
 Executable-bit inventory checks describe the native mode reported by the host.
 Windows Python `chmod` does not provide POSIX execute-bit semantics; a source-only
