@@ -21610,3 +21610,21 @@ Release host passed local macOS ARM64 module fixtures. The 172-suite
 standalone run and 28,516 documentation checks passed, and the Ladybird
 checkout is pristine. Native Windows/Linux validation, extensionless
 WebAssembly and full load-hook support remain open.
+
+## Add the native Windows device ID storage component
+
+Code-OSS's original @vscode/deviceid 0.1.5 module uses a native registry
+binding on Windows. The owned component reads and writes the same
+DeveloperTools REG_SZ value in the current user's 64-bit registry view.
+It uses wide Win32 calls, handles the unterminated strings written by the
+original addon, and rejects invalid types and oversized writes without
+changing the existing value.
+
+The Windows package component workflow now compiles this provider and
+uses a process-local HKCU remap to exercise the production key and
+value through an isolated registry subtree. It checks Unicode, missing
+values, compatibility with existing values and the actual storage
+location. Source formatting and whitespace checks passed locally.
+The native check is pending, and Windows Code-OSS still requires
+binding admission from the original JavaScript loader and a signed
+native desktop/package run.

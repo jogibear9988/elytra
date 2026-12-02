@@ -8,6 +8,8 @@ on:
       - 'tooling/download_windows_llvm.py'
       - 'tooling/prefetch_native_assets.py'
       - 'firefly/packaging/LauncherWindows.cpp'
+      - 'firefly/compat/code-oss/device-id/**'
+      - 'firefly/tests/code-oss/WindowsDeviceIdRegistry.cpp'
       - 'tooling/tests/test_windows_launcher.py'
       - 'tooling/native_package/pe.py'
       - 'tooling/native_package/payload.py'
@@ -45,6 +47,14 @@ jobs:
       - name: Native Visual Studio compiler
         shell: pwsh
         run: '& ./.github/actions/windows-environment/setup.ps1'
+      - name: Verify the native Code-OSS device ID registry in a private hive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/device-id-probe | Out-Null
+          Set-Location build/device-id-probe
+          clang-cl /nologo /std:c++20 /EHsc /W4 /WX ../../firefly/compat/code-oss/device-id/WindowsRegistry.cpp ../../firefly/tests/code-oss/WindowsDeviceIdRegistry.cpp /Fe:probe.exe /link advapi32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./probe.exe
       - name: Compile and launch the relocated native fixture
         run: python tooling/tests/test_windows_launcher.py
       - name: Assemble and run the relocated PE application fixture
