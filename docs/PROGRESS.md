@@ -22404,3 +22404,15 @@ drift. The sample integrity controls and website link checks passed.
 The native macOS Firefly window-constraints suite also passed the
 always-on-top public test using hidden windows. The recompiled Code-OSS
 end-to-end workbench check is in progress.
+
+## Verify live Code-OSS logs and the original editor workflow
+
+A freshly sealed sample with the audited logger passed the macOS ARM64
+offscreen workbench fixture with the original extension code. It passed
+workspace switch, file and text search, settings, save and independent
+file readback, external reload, three parent continuations and the
+owned Bash terminal. Code-OSS wrote 16 nonempty physical log files,
+including main, renderer, extension host, file watcher and terminal
+logs. The app exited zero with every owned process stopped and no
+forced cleanup. This passing run does not explain the earlier
+intermittent extension-host exits. Hosted packaging is still pending.
