@@ -42,7 +42,6 @@ def main():
             "page.html",
             "mixed.mjs",
             "mixed-preload.mjs",
-            "mixed-page.js",
         ):
             shutil.copyfile(ROOT / "firefly/tests/renderer-ports" / name, root / name)
         config = root / "config"

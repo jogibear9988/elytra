@@ -21273,3 +21273,15 @@ with the delayed fixture. The explicit completion title produced the
 real rendered text and confirmed the blocked Node import and absent Mite
 globals. The screenshot and separate helper checks passed. Fresh
 native Linux sandbox/renderer verification remains open.
+
+## Exercise real MessageEvent delivery with the updated renderer SDK
+
+The native DOM port probe reads the Rust-backed MessageEvent through the
+same typed observer as Firefly's renderer. The mixed-traffic test embeds
+its page-owned script in the HTML fixture so it runs under the regular
+renderer sandbox without asking the filesystem to load a sibling script.
+
+On macOS ARM64, both offscreen targets passed. The native probe verified
+ordered delivery and close, and all six renderer scenarios passed,
+including the real principal-world saturated handoff. Hosted Linux and
+Windows acceptance and the optimized package remain pending.
