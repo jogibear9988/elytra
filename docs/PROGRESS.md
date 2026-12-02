@@ -22608,3 +22608,18 @@ Node 24.15, Mite and the embedded host passed the readline differential,
 including actual line delivery with history disabled, initial array
 identity, invalid size/type errors and listener ownership. The original
 editor language workflow will be rerun against the rebuilt Firefly host.
+
+## Resolve extensionless JavaScript entry paths for CLI and fork
+
+After the readline repair the pinned JSON client sent its initialization
+request, and the language-server log showed the child refusing the
+extensionless entry path. The original client intentionally passes
+`server/out/node/jsonServerMain` to child_process.fork. Mite now tries
+the .js sibling when the supplied path has no regular file. Exact files
+retain precedence. The source path supplies package scope and import.meta.url,
+and argv retains the original entry argument.
+
+The local Node/Mite fork differential passed an extensionless ESM child in
+a real type:module package, preserved argv and module URL, and checked exact
+file precedence. The real compiled JSON language server also passed
+initialize and shutdown over an extensionless IPC fork under Node and Mite.

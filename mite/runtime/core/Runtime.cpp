@@ -415,6 +415,18 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
 
         filename = Mite::ModulePaths::path_string(native_filename);
         bool is_file = std::filesystem::is_regular_file(native_filename, error);
+        // Keep argv[1] as supplied. The resolved filename supplies the source,
+        // package scope and import.meta.url for the child runtime.
+        if (!is_file && native_filename.has_filename()
+            && (!error || error == std::errc::no_such_file_or_directory)) {
+            auto javascript = native_filename;
+            javascript += ".js";
+            if (std::filesystem::is_regular_file(javascript, error)) {
+                native_filename = std::move(javascript);
+                is_file = true;
+            }
+        }
+
         std::ifstream input;
         if (is_file && !error)
             input.open(native_filename, std::ios::binary);

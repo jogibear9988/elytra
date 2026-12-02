@@ -21,7 +21,11 @@ mite --help
 mite --version
 ```
 
-Script arguments are available in `process.argv`. `.mjs` is ESM, `.cjs` is CommonJS;
+Script arguments are available in `process.argv`. If a script path has no
+matching file, Mite also tries the path with `.js` appended. This applies to
+`child_process.fork()`. The original entry argument stays in `process.argv[1]`,
+and the resolved file determines the module format and `import.meta.url`.
+`.mjs` is ESM, `.cjs` is CommonJS;
 `.js` follows package.json type. ESM supports static/dynamic imports, top-level await,
 live bindings and JSON imports with `with {type: 'json'}`. Native
 [data-URL modules](data-modules.md) support bounded JavaScript/JSON sources,

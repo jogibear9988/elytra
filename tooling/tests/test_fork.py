@@ -9,6 +9,7 @@ capture-pipe inheritance or a parent waiting for its child to terminate.
 import _support
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -37,6 +38,45 @@ def run(executable, fixture, directory):
     else:
         assert not result.stderr, result
     return result.stdout
+
+
+def extensionless_entry(executable, directory):
+    package = directory / "language-server"
+    package.mkdir(exist_ok=True)
+    (package / "package.json").write_text('{"type":"module"}')
+    server = package / "server.js"
+    server.write_text(
+        "process.send({ url: import.meta.url, argv: process.argv.slice(1) });process.disconnect();"
+    )
+    entry = server.with_suffix("")
+    driver = package / "launcher.mjs"
+    driver.write_text(
+        """import { fork } from 'node:child_process';
+const child = fork(process.argv[2], ['--node-ipc'], {silent: true});
+child.stderr.pipe(process.stderr);
+child.on('message', (message) => console.log(JSON.stringify(message)));
+child.on('exit', (code) => { process.exitCode = code; });
+"""
+    )
+    result = subprocess.run(
+        [executable, str(driver), str(entry)],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0 and not result.stderr, result
+    assert json.loads(result.stdout) == {
+        "url": server.resolve().as_uri(),
+        "argv": [str(entry), "--node-ipc"],
+    }, result
+    # A real extensionless file still takes precedence over its .js sibling.
+    entry.write_text("console.log('exact entry');")
+    exact = subprocess.run(
+        [executable, str(entry)], cwd=directory, capture_output=True, text=True, timeout=15
+    )
+    assert (exact.returncode, exact.stdout, exact.stderr) == (0, "exact entry\n", ""), exact
+    entry.unlink()
 
 
 def independent(executable, directory, label):
@@ -96,6 +136,11 @@ def main():
                 flush=True,
             )
         for name, binary in executables:
+            extensionless_entry(binary, work)
+            print(
+                "PASS " + name + " extensionless IPC fork preserves argv and source identity",
+                flush=True,
+            )
             policy = run(binary, "channel-policy", work)
             assert policy == "PASS controlled IPC factory automatic/explicit reference policy\n", (
                 policy
