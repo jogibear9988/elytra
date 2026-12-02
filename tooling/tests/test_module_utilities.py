@@ -181,6 +181,13 @@ def main():
         assert synced == run(args.mite.resolve(), source, "--expose-gc")
         assert synced == run(args.host.resolve(), source, host=True)
         print(synced, end="", flush=True)
+        source = fixtures / "get-builtin-module.mjs"
+        builtins = run(args.node, source, "--expose-gc")
+        assert builtins == run(args.mite.resolve(), source, "--expose-gc")
+        assert builtins == run(args.host.resolve(), source, host=True)
+        if args.firefly_probe:
+            assert builtins == run(args.firefly_probe.resolve(), source)
+        print(builtins, end="", flush=True)
         print(run(args.mite.resolve(), fixtures / "mite-only.mjs"), end="", flush=True)
     global_module_path_fixture(args.node, args.mite, args.host)
 

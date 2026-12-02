@@ -70,7 +70,7 @@ static constexpr std::string_view events_exports[] = { "EventEmitter", "errorMon
 static constexpr std::string_view process_exports[] = { "nextTick", "cwd", "chdir", "env", "pid",
     "ppid", "platform", "arch", "execPath", "execArgv", "argv", "argv0", "version", "versions",
     "release", "exit", "kill", "emitWarning", "hrtime", "uptime", "cpuUsage", "resourceUsage",
-    "stdout", "stderr", "title", "features" };
+    "stdout", "stderr", "title", "features", "getBuiltinModule" };
 static constexpr std::string_view path_exports[] = { "resolve", "normalize", "isAbsolute", "join",
     "relative", "dirname", "basename", "extname", "format", "parse", "toNamespacedPath",
     "_makeLong", "sep", "delimiter", "win32", "posix" };
@@ -227,6 +227,14 @@ static BuiltinDefinition const* definition_for(std::string const& name)
     return nullptr;
 }
 
+static std::string public_builtin_name(JS::Value id)
+{
+    auto name = string(id.as_string().utf16_string().to_well_formed_utf8());
+    if (name.starts_with("node:"))
+        name.erase(0, 5);
+    return name;
+}
+
 // The legacy API flattens native constants into a fresh, immutable object.
 // Build from the providers so earlier public fs/os mutations cannot add exports.
 static JS::ThrowCompletionOr<GC::Ref<JS::Object>> legacy_constants(JS::Realm& realm)
@@ -365,11 +373,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
             +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
                 if (!vm.argument(0).is_string())
                     return JS::Value(false);
-                auto bytes = MUST(vm.argument(0).as_string().utf16_string_view().to_byte_string());
-                auto name = string(bytes);
-                if (name.starts_with("node:"))
-                    name.erase(0, 5);
-                return JS::Value(definition_for(name) != nullptr);
+                return JS::Value(definition_for(public_builtin_name(vm.argument(0))) != nullptr);
             },
             1, JS::default_attributes);
     }
@@ -718,6 +722,22 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_sig
     m_require_module = require_module;
     if (m_global_module_search)
         TRY(initialize_global_module_paths());
+    m_process->define_native_function(m_realm, "getBuiltinModule"_utf16,
+        GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+            [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& loader = owner.get();
+                if (!vm.argument(0).is_string())
+                    return loader.error(
+                        "ERR_INVALID_ARG_TYPE", "Builtin module ID must be a string", true);
+                auto name = public_builtin_name(vm.argument(0));
+                if (!definition_for(name))
+                    return JS::js_undefined();
+                // Use the canonical registry directly, as with a prefixed require,
+                // without invoking application resolution hooks or its mutable cache.
+                return TRY(loader.builtin(name));
+            }),
+        1, JS::default_attributes);
+
     // Portable EventTarget plus authored cancellation state; no LibWeb/Node host.
     auto parsed_globals = JS::Script::parse(
         Utf16String::from_utf8(

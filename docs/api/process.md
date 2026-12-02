@@ -28,6 +28,7 @@ console.log(hrtime.bigint() - start, cpuUsage(before));
 | `title` | Native main-process title; ordinary worker-local metadata |
 | `version`, `versions`, `release` | Mite/upstream versions; no versions.node claim |
 | `features.require_module` | Reports whether synchronous ESM loading through [require](module.md#synchronous-require-of-es-modules) is enabled |
+| `getBuiltinModule(id)` | Synchronous lookup in the native builtin registry |
 | `cwd()`, `chdir(path)` | Native working directory and ordinary OS failures |
 | `env` | Native environment proxy; string conversion for values, own-key enumeration and supported data descriptors |
 | `exit([code])`, `exitCode` | Immediate exit or eventual runtime result; integer/string exit-code policy |
@@ -45,6 +46,18 @@ Runtime/process identity is not an OS sandbox: main-process code is privileged.
 Environment access retains platform-specific casing and OS rules. Enumeration,
 modification and exit semantics are scoped by existing runtime tests; full Node
 process property/descriptors/error-message parity is not certified.
+
+## process.getBuiltinModule(id)
+
+Load a supported Mite builtin synchronously from CommonJS or ESM. For example,
+`process.getBuiltinModule('node:fs')` returns the same object as
+`require('node:fs')`. The loader accepts the supported names reported by
+[isBuiltin](module.md#isbuiltinname) and returns undefined for unknown or
+unimplemented modules. Non-string IDs throw ERR_INVALID_ARG_TYPE.
+
+This lookup reads the native builtin registry directly. It bypasses custom
+resolve hooks and CommonJS cache substitutions. The method is also a named
+export of node:process.
 
 ## process.title
 

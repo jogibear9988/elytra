@@ -21759,8 +21759,9 @@ Node 24.15, standalone Mite and the embedded host passed replacement,
 deletion, inherited-property exclusion, fixed export shape, getter receiver,
 exception, late import and GC checks on macOS ARM64. The rebuilt shared
 Firefly Release probe passed the same functional fixture. All 172 standalone
-suites and 28,533 generated documentation link checks passed. Fresh Linux
-and Windows acceptance remains open.
+suites and 28,533 generated documentation link checks passed. Native Linux
+run 46791310580 passed all 170 tests, including module utilities, at 389edaad.
+Fresh Windows acceptance remains open.
 
 ## Locate package manifests without loading modules
 
@@ -21804,3 +21805,18 @@ inheritance and overrides on macOS ARM64. The embedded host and rebuilt shared
 Firefly Release probe passed the default-enabled module graph. All 172 local
 suites, the generated runtime bundle check and 28,540 documentation link
 checks passed. Native Windows and Linux validation of this change remains open.
+
+## Load runtime builtins directly from process
+
+Mite implements process.getBuiltinModule() on the global process object and
+as a named node:process export. It uses the canonical builtin registry and
+the same supported-name classification as Module.isBuiltin. It returns
+undefined for unknown or unavailable names and rejects non-string IDs.
+Application resolve hooks and substitutions in require.cache leave this
+lookup independent.
+
+Node 24.15, standalone Mite and the embedded host passed identity, alias,
+input, cache and hook tests. The rebuilt shared Firefly Release host passed
+the same fixture. All 172 standalone tests and 28,544 documentation link
+checks passed on macOS ARM64. Native Linux and Windows acceptance for this
+API remains open.

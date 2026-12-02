@@ -19,7 +19,12 @@ for (const name of ['tty', 'worker_threads']) {
   }
 }
 for (const name of ['v8', 'http2', 'wasi']) {
-  if (isBuiltin(name) || builtinModules.includes(name)) {
+  if (
+    isBuiltin(name) ||
+    builtinModules.includes(name) ||
+    process.getBuiltinModule(name) !== undefined ||
+    process.getBuiltinModule(`node:${name}`) !== undefined
+  ) {
     throw new Error('Unavailable builtin advertised');
   }
   try {
