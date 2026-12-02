@@ -56,7 +56,7 @@ public:
     // descriptor services, not the mutable public fs/promises JavaScript objects.
     JS::ThrowCompletionOr<void> register_host_filesystem(std::string const& name);
 
-    JS::ThrowCompletionOr<bool> is_es_module(std::filesystem::path const&);
+    JS::ThrowCompletionOr<bool> is_es_module(std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_entry();
 
@@ -181,10 +181,11 @@ private:
         std::string const& referrer, std::vector<std::string> const* conditions = nullptr,
         ResolutionPurpose = ResolutionPurpose::Load);
 
-    // A missing format means that the loader must inspect an untyped .js file.
-    JS::ThrowCompletionOr<Optional<bool>> explicit_es_module(std::filesystem::path const&);
+    // An absent format defers syntax detection until loading.
+    JS::ThrowCompletionOr<Optional<bool>> explicit_es_module(
+        std::filesystem::path const&, bool require = false);
 
-    JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&);
+    JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false);
 
     JS::ThrowCompletionOr<DataModule::Result> data_module(URL::URL const&, bool decode = false);
 

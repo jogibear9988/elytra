@@ -100,7 +100,7 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
         if (!target.builtin.empty() || !target.host.empty() || target.path.extension() == ".json"
             || target.path.extension() == ".node")
             continue;
-        if (TRY(is_es_module(target.path)))
+        if (TRY(is_es_module(target.path, true)))
             continue;
         auto nested = commonjs_export_names(target.path, depth + 1);
         if (nested.is_error())

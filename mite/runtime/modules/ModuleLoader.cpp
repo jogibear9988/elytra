@@ -331,7 +331,8 @@ static bool detects_es_module(std::string const& source, JS::Realm& realm, Strin
         && parses_as_module(source, realm, filename);
 }
 
-JS::ThrowCompletionOr<Optional<bool>> ModuleLoader::explicit_es_module(fs::path const& path)
+JS::ThrowCompletionOr<Optional<bool>> ModuleLoader::explicit_es_module(
+    fs::path const& path, bool require)
 {
     std::error_code canonical_error;
     auto actual_path = real_path(path, canonical_error);
@@ -342,6 +343,10 @@ JS::ThrowCompletionOr<Optional<bool>> ModuleLoader::explicit_es_module(fs::path 
         return Optional<bool> { true };
     if (extension == ".cjs")
         return Optional<bool> { false };
+    // require uses the CommonJS analyzer for extensionless files, even in a
+    // typed package. Ordinary ESM imports and entry selection honor that type.
+    if (require && extension.empty())
+        return Optional<bool> {};
     auto directory = actual_path.parent_path();
     while (!directory.empty() && directory.filename() != "node_modules") {
         auto config = TRY(read_package(directory));
@@ -360,14 +365,14 @@ JS::ThrowCompletionOr<Optional<bool>> ModuleLoader::explicit_es_module(fs::path 
         directory = parent;
     }
 
-    if (extension != ".js")
+    if (extension != ".js" && !extension.empty())
         return Optional<bool> { false };
     return Optional<bool> {};
 }
 
-JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
+JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path, bool require)
 {
-    auto type = TRY(explicit_es_module(path));
+    auto type = TRY(explicit_es_module(path, require));
     if (type.has_value())
         return *type;
     auto source = read_module_source(path);
@@ -503,11 +508,16 @@ JS::ThrowCompletionOr<DataModule::Result> ModuleLoader::data_module(
     VERIFY_NOT_REACHED();
 }
 
-JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url)
+JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url, bool require_esm)
 {
     auto identity = string(url.serialize());
-    if (auto found = m_modules.find(identity); found != m_modules.end())
+    if (auto found = m_modules.find(identity); found != m_modules.end()) {
+        if (require_esm && m_commonjs_shims.contains(found->second.ptr()))
+            return error("ERR_REQUIRE_CYCLE_MODULE",
+                "Cannot require an ES module through its CommonJS import");
         return *found->second;
+    }
+
     if (url.scheme() == "node"sv)
         return builtin_module(identity.substr(5));
     if (url.scheme() == "mite-host"sv)
@@ -548,12 +558,13 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
 
     auto path = url_path(url);
     auto extension = path.extension();
-    if (extension != ".mjs" && extension != ".js" && extension != ".cjs" && extension != ".json")
+    if (!extension.empty() && extension != ".mjs" && extension != ".js" && extension != ".cjs"
+        && extension != ".json")
         return error("ERR_UNKNOWN_FILE_EXTENSION",
             "Unknown module file extension: " + path_string(extension), true);
     std::optional<std::string> source;
     bool commonjs = false;
-    if (extension != ".json") {
+    if (extension != ".json" && !require_esm) {
         auto type = TRY(explicit_es_module(path));
         if (type.has_value()) {
             commonjs = !*type;
@@ -587,7 +598,28 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
                                     .ptr();
         }
 
-        auto names = TRY(commonjs_export_names(path));
+        auto scanned_names = commonjs_export_names(path);
+        std::vector<Utf16String> names;
+        if (scanned_names.is_error()) {
+            auto exception = scanned_names.error().value();
+            auto code = exception.is_object()
+                ? exception.as_object().get_without_side_effects("code"_utf16)
+                : JS::js_undefined();
+            if (!extension.empty() || !code.is_string()
+                || code.as_string().utf16_string_view() != "ERR_LEXER_ESM_SYNTAX"_utf16)
+                return scanned_names.release_error();
+
+            GC::RootVector<JS::Value> retained;
+            retained.append(exception);
+            if (!TRY(is_es_module(path, true)))
+                return scanned_names.release_error();
+            // The import owns a CommonJS shim even when its extensionless
+            // source would select ESM through require. Evaluation reports
+            // the conflict through the same cached module record.
+        } else {
+            names = scanned_names.release_value();
+        }
+
         // Resolve hooks can start another import while source analysis is active.
         // Reuse its canonical record instead of publishing two records for one URL.
         if (auto found = m_modules.find(identity); found != m_modules.end())
@@ -928,7 +960,9 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
 
     // Use the canonical ESM record. Static dependency loading enters the same
     // synchronous host hooks as import; no timer or promise jobs are drained.
-    GC::Root module { TRY(load(path_to_url(filename))) };
+    // An extensionless require has already selected ESM from the source,
+    // independently of the package type used for ordinary imports.
+    GC::Root module { TRY(load(path_to_url(filename), filename.extension().empty())) };
     auto resolved = [&](JS::PromiseCapability& capability) -> JS::ThrowCompletionOr<void> {
         GC::Root promise { static_cast<JS::Promise&>(*capability.promise()) };
         promise->set_is_handled();
@@ -1015,7 +1049,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     bool json = filename.extension() == ".json";
     GC::Root<JS::Script> compiled;
     if (!json) {
-        auto type = TRY(explicit_es_module(filename));
+        auto type = TRY(explicit_es_module(filename, !main));
         if (type.value_or(false))
             return require_es_module(filename, parent);
         if (!type.has_value()) {

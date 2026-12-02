@@ -87,8 +87,8 @@ including UNC module URLs, still apply.
 ## Synchronous require of ES modules
 
 CommonJS require and createRequire can load a local .mjs file, a .js file
-within a type: module package, or an untyped .js file with ESM syntax.
-Mite resolves and loads the full static graph
+within a type: module package, or a .js or extensionless file where syntax
+detection selects ESM. Mite resolves and loads the full static graph
 using the normal ESM loader before evaluating it. Top-level await in any
 dependency raises ERR_REQUIRE_ASYNC_MODULE before module bodies start. A
 CommonJS/ESM evaluation cycle raises ERR_REQUIRE_CYCLE_MODULE. Use import()
@@ -102,13 +102,14 @@ Package imports and exports also support the module-sync condition.
 
 The local Node differential tests cover a static ESM cycle, live updates, an
 indirect top-level await, mixed evaluation cycles, and thrown module bodies.
-For untyped .js files, Mite tries the CommonJS wrapper grammar first, then
+When detecting a format, Mite tries the CommonJS wrapper grammar first, then
 the ESM grammar if the first parse fails. Static imports, exports, import.meta,
 top-level await and lexical redeclarations of CommonJS wrapper names can trigger
 ESM detection. Dynamic import works in either format. Explicit package types and
-.mjs/.cjs extensions take precedence. Synchronous data URLs, syntax detection for
-extensionless files and Node's typeless-package warning remain outside this
-implementation. See [the native module graph design](../architecture/0211-synchronous-esm-require.md)
+.mjs/.cjs extensions take precedence for JavaScript filenames. Extensionless ESM
+imports and CLI entries honor an explicit package type. CommonJS require instead
+detects the format of extensionless files from the source. Synchronous data URLs
+and Node's typeless-package warning remain outside this implementation. See [the native module graph design](../architecture/0211-synchronous-esm-require.md)
 and [Node's CommonJS module contract](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require).
 
 ## Module constructor and CommonJS dispatch
@@ -323,8 +324,10 @@ This does not establish visible editor, PTY, arbitrary-extension/native-addon or
 fresh Windows/Linux acceptance; see [data-module evidence](data-modules.md#validation).
 
 Return a synchronous object with an absolute url. Call nextResolve or return
-shortCircuit:true. Optional format hints must agree with the native module type;
-transforms/overrides require unsupported load hooks. Supported targets are actual
+shortCircuit:true. The default resolver returns a null format for ambiguous
+.js and extensionless files. The loader reads that source after the resolve
+chain returns. Optional concrete format hints must agree with the native module
+type. Transforms and overrides require unsupported load hooks. Supported targets are actual
 local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
 and registered native host modules; ordinary module cache identity is preserved.
 Data-parent resolution supports builtins and absolute URLs; relative/package

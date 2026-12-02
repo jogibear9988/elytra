@@ -223,11 +223,20 @@ void ModuleLoader::install_resolve_hook_host(JS::Object& host)
 
                 if (!require && url->scheme() == "file"sv) {
                     auto path = url_path(*url);
-                    auto format = path.extension() == ".json" ? "json"
-                        : TRY(self->is_es_module(path))       ? "module"
-                                                              : "commonjs";
-                    result->define_direct_property(
-                        "format"_utf16, hook_string(vm, format), JS::default_attributes);
+                    auto extension = path.extension();
+                    auto format = JS::js_undefined();
+                    if (extension == ".json") {
+                        format = hook_string(vm, "json");
+                    } else if (extension.empty() || extension == ".js" || extension == ".cjs"
+                        || extension == ".mjs") {
+                        auto type = TRY(self->explicit_es_module(path));
+                        // Let the load phase inspect ambiguous source. Resolve
+                        // hooks can still redirect this URL before any source read.
+                        format = type.has_value() ? hook_string(vm, *type ? "module" : "commonjs")
+                                                  : JS::js_null();
+                    }
+
+                    result->define_direct_property("format"_utf16, format, JS::default_attributes);
                 }
 
                 return result.ptr();

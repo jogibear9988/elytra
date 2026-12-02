@@ -156,6 +156,23 @@ check(
 );
 console.log('PASS retained continuation remains valid after deregistration and available GC');
 
+const formatHook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const result = nextResolve(specifier, context);
+    if (specifier === './typeless.js' || specifier === './typeless') {
+      check(result.format === null, 'typeless format must be deferred');
+      fs.writeFileSync(new URL(result.url), 'export const value = "after resolution";');
+    }
+    return result;
+  }
+});
+for (const name of ['./typeless.js', './typeless']) {
+  fs.writeFileSync(new URL(name, import.meta.url), 'module.exports = "before resolution";');
+  check((await import(name)).value === 'after resolution', 'load observes source after resolution');
+}
+formatHook.deregister();
+console.log('PASS ambiguous format is deferred until load');
+
 if (typeof collect === 'function') {
   console.log('PASS registered hooks and retained continuation survive actual GC');
 }

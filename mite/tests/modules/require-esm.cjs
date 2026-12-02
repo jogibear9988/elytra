@@ -80,6 +80,34 @@ async function main() {
   require('./typed-esm/main.js');
   assert.equal(globalThis.typedType, 'undefined');
 
+  const extensionless = ['./extensionless-esm', './typed-commonjs/synchronous-esm'];
+  for (const name of extensionless) {
+    const required = require(name);
+    assert.equal(required.value, 41);
+    assert.equal(required, await import(name));
+  }
+
+  await assert.rejects(import('./typed-commonjs/import-first'), {
+    code: 'ERR_REQUIRE_CYCLE_MODULE'
+  });
+
+  assert.throws(() => require('./typed-commonjs/import-first'), {
+    code: 'ERR_REQUIRE_CYCLE_MODULE'
+  });
+
+  const extensionlessCommonJS = await import('./extensionless-commonjs');
+  assert.equal(extensionlessCommonJS.default.mode, 'extensionless CommonJS');
+  assert.equal(extensionlessCommonJS.default, require('./extensionless-commonjs'));
+
+  assert.equal(require('./typed-esm/require-commonjs').mode, 'required CommonJS');
+  await assert.rejects(import('./typed-esm/require-commonjs'), ReferenceError);
+
+  assert.throws(() => require('./extensionless-async'), { code: 'ERR_REQUIRE_ASYNC_MODULE' });
+
+  assert.equal(globalThis.extensionlessAsyncBody, undefined);
+  await import('./extensionless-async');
+  assert.equal(globalThis.extensionlessAsyncBody, true);
+
   await new Promise((resolve) => setImmediate(resolve));
   console.log('PASS synchronous ESM, live namespace, package conditions and graph refusals');
 }

@@ -58,6 +58,17 @@ def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
         "typed-commonjs/main.js": "export const value = 42;",
         "typed-esm/package.json": '{"type":"module"}',
         "typed-esm/main.js": "globalThis.typedType = typeof require;",
+        "extensionless-entry": (
+            "import { value } from './extensionless-esm';"
+            "console.log('PASS syntax-detected entry', value);"
+        ),
+        "extensionless-esm": "export const value = 41;",
+        "extensionless-commonjs": "module.exports = { mode: 'extensionless CommonJS' };",
+        "extensionless-async": "globalThis.extensionlessAsyncBody = true; await 1;",
+        "typed-commonjs/synchronous-esm": "export const value = 41;",
+        "typed-commonjs/import-first": "export const value = 41;",
+        "typed-esm/require-commonjs": "module.exports = { mode: 'required CommonJS' };",
+        "typed-esm/scope-entry": "console.log('PASS syntax-detected entry', typeof require);",
     }
     with tempfile.TemporaryDirectory(prefix="mite-require-esm-") as directory:
         root = Path(directory)
@@ -80,10 +91,15 @@ def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
                 result.stdout
                 == "PASS synchronous ESM, live namespace, package conditions and graph refusals\n"
             ), result
-            detected = run(*command, root / "detected-entry.js")
-            assert detected.returncode == 0 and detected.stderr == stderr, detected
-            assert detected.stdout == "PASS syntax-detected entry 41\n", detected
-    print("PASS modules/require-esm.cjs and syntax-detected .js entry")
+            for filename, suffix in [
+                ("detected-entry.js", "41"),
+                ("extensionless-entry", "41"),
+                ("typed-esm/scope-entry", "undefined"),
+            ]:
+                detected = run(*command, root / filename)
+                assert detected.returncode == 0 and detected.stderr == stderr, detected
+                assert detected.stdout == f"PASS syntax-detected entry {suffix}\n", detected
+    print("PASS modules/require-esm.cjs and syntax-detected entries")
 
 
 def main():

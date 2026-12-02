@@ -12,7 +12,7 @@ consult the [matrix](../compatibility/mite-0.1.md) before relying on a Node load
 | `.js` | Nearest package.json type; no automatic ESM syntax detection |
 
 For an ESM project use package.json with `"type": "module"`, or choose .mjs explicitly.
-Mite also detects ESM syntax in untyped .js files.
+Mite also detects ESM syntax in untyped .js and extensionless files.
 Relative ESM imports should name their files, such as `./format.mjs`.
 
 ```js

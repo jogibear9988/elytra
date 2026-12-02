@@ -21590,3 +21590,23 @@ namespace identity and top-level await. All 172 standalone suites, the
 unmodified Code-OSS device ID package test and 28,515 documentation checks
 passed. Extensionless detection, typeless-package warnings, data-URL
 require and native Linux/Windows validation of the new loader are open.
+
+## Load extensionless JavaScript and defer ambiguous resolve hints
+
+CLI entries and ESM imports now load extensionless JavaScript with the
+nearest declared package type or syntax detection. CommonJS require uses
+syntax detection for extensionless files regardless of package type.
+Canonical ESM records preserve the tested import and require identities,
+with explicit cycle errors when an existing CommonJS import claims the
+same URL. Top-level await still fails synchronously before evaluation.
+
+File resolve hooks now receive a null format for ambiguous JavaScript.
+The fixture changes the source between nextResolve and the load to prove
+that resolution did not lock in the original format. Explicit package
+types and extensions still supply concrete hints.
+
+Node 24.15, standalone Mite, the embedded host and the shared Firefly
+Release host passed local macOS ARM64 module fixtures. The 172-suite
+standalone run and 28,516 documentation checks passed, and the Ladybird
+checkout is pristine. Native Windows/Linux validation, extensionless
+WebAssembly and full load-hook support remain open.
