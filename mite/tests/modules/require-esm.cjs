@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 
 async function main() {
+  assert.equal(process.features.require_module, true);
   let jobRan = false;
 
   queueMicrotask(() => {

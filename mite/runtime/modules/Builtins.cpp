@@ -70,7 +70,7 @@ static constexpr std::string_view events_exports[] = { "EventEmitter", "errorMon
 static constexpr std::string_view process_exports[] = { "nextTick", "cwd", "chdir", "env", "pid",
     "ppid", "platform", "arch", "execPath", "execArgv", "argv", "argv0", "version", "versions",
     "release", "exit", "kill", "emitWarning", "hrtime", "uptime", "cpuUsage", "resourceUsage",
-    "stdout", "stderr", "title" };
+    "stdout", "stderr", "title", "features" };
 static constexpr std::string_view path_exports[] = { "resolve", "normalize", "isAbsolute", "join",
     "relative", "dirname", "basename", "extname", "format", "parse", "toNamespacedPath",
     "_makeLong", "sep", "delimiter", "win32", "posix" };
@@ -391,7 +391,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         host->define_direct_property("immediate"_utf16,
             TRY(m_realm.global_object().get("setImmediate"_utf16)), JS::default_attributes);
         host->define_direct_property("native"_utf16,
-            create_worker_host(m_vm, m_realm, m_event_loop, m_global_module_search),
+            create_worker_host(
+                m_vm, m_realm, m_event_loop, m_global_module_search, m_require_module),
             JS::default_attributes);
         host->define_direct_property(
             "events"_utf16, TRY(builtin("events")), JS::default_attributes);
@@ -710,10 +711,11 @@ JS::ThrowCompletionOr<void> ModuleLoader::register_host_filesystem(std::string c
 
 JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_signals,
     bool fork_child, bool use_env_proxy, std::string_view dns_result_order,
-    bool global_module_search)
+    bool global_module_search, bool require_module)
 {
     m_fork_child = fork_child;
     m_global_module_search = global_module_search;
+    m_require_module = require_module;
     if (m_global_module_search)
         TRY(initialize_global_module_paths());
     // Portable EventTarget plus authored cancellation state; no LibWeb/Node host.

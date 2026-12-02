@@ -25,7 +25,7 @@ if (isMainThread) {
 
 `new Worker(filename[, options])` accepts an absolute path, an explicitly relative
 `./` or `../` path, or a file URL. CJS and ESM entries use the same actual module
-loader as the CLI. Options include `name`, `workerData`, an empty `execArgv`
+loader as the CLI. Options include `name`, `workerData`, a loader-only `execArgv`
 and a `transferList` of fixed ArrayBuffers. Eval, custom environments,
 custom stdio and resource limits explicitly reject. Each VM thread receives
 an 8 MiB native stack.
@@ -52,6 +52,10 @@ main thread and `undefined` in a worker created without startup data.
 Supplied startup data is snapshotted during construction using the message
 types and limits below. The worker decodes its own copy before running the
 entry point. Invalid snapshots throw synchronously in the constructor.
+
+The worker inherits the parent's synchronous ESM require setting by default.
+An explicit empty execArgv restores the default enabled setting. The supported
+entries are --experimental-require-module and --no-experimental-require-module.
 
 ## Worker environment data
 

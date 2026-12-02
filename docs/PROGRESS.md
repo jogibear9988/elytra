@@ -21787,3 +21787,20 @@ USERPROFILE. The environment key is now an ordinary constant object.
 A Clang syntax check against the pinned AK headers rejects the old
 declaration and compiles the replacement. Native Windows revalidation
 of startup module search remains open.
+
+## Control synchronous require of ES modules
+
+Mite exposes process.features.require_module and supports the positive and
+negative require-module CLI flags. With the opt-out, explicit ES modules
+reject through require with ERR_REQUIRE_ESM, untyped CommonJS loads keep
+their script syntax errors, and default resolver and resolve-hook conditions
+omit module-sync. Ordinary ESM imports continue to work. Real workers and
+forked runtimes inherit the setting by default and accept explicit loader flags
+or an empty execArgv to restore the default.
+
+The Node 24.15 and Mite differential fixture checked both flag combinations,
+the package condition fallback, hook contexts, module errors, Worker and fork
+inheritance and overrides on macOS ARM64. The embedded host and rebuilt shared
+Firefly Release probe passed the default-enabled module graph. All 172 local
+suites, the generated runtime bundle check and 28,540 documentation link
+checks passed. Native Windows and Linux validation of this change remains open.

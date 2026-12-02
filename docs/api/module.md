@@ -86,6 +86,15 @@ including UNC module URLs, still apply.
 
 ## Synchronous require of ES modules
 
+The read-only process.features.require_module getter reports whether the
+current runtime enables this loading path. It defaults to true. Start Mite
+with --no-experimental-require-module to disable it, or use
+--experimental-require-module to re-enable it after an earlier flag. With
+the feature disabled, explicit ES modules fail through require with
+ERR_REQUIRE_ESM and automatic require-side syntax detection is skipped.
+Static and dynamic ESM imports still work. Both resolvers omit the default
+module-sync condition, including the default resolve-hook contexts.
+
 CommonJS require and createRequire can load a local .mjs file, a .js file
 within a type: module package, or a .js or extensionless file where syntax
 detection selects ESM. Mite resolves and loads the full static graph

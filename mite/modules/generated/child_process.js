@@ -881,15 +881,16 @@ function createChildProcessModule(host) {
     if (opts.execPath !== void 0 && opts.execPath !== host.process.execPath) {
       unsupported("Foreign fork execPath");
     }
-    const flags = opts.execArgv === void 0 ? [] : opts.execArgv;
+    const loaderFlags = ["--experimental-require-module", "--no-experimental-require-module"];
+    const flags = opts.execArgv === void 0 ? host.process.execArgv.filter((flag) => loaderFlags.includes(flag)) : opts.execArgv;
     if (!Array.isArray(flags)) {
       fail(TypeError, "ERR_INVALID_ARG_TYPE", "fork execArgv must be an array");
     }
     for (const flag of flags) {
       text(flag, "execArgv");
-    }
-    if (flags.length) {
-      unsupported("fork engine flags");
+      if (!loaderFlags.includes(flag)) {
+        unsupported("fork engine flags");
+      }
     }
     if (opts.serialization !== void 0 && opts.serialization !== "json") {
       unsupported("fork advanced serialization");
@@ -931,7 +932,7 @@ function createChildProcessModule(host) {
     delete opts.silent;
     return spawnImpl(
       host.process.execPath,
-      ["--mite-fork-child", modulePath, ...args],
+      ["--mite-fork-child", ...flags, modulePath, ...args],
       { ...opts, stdio, env },
       true
     );

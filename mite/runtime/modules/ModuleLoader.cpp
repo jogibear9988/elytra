@@ -1045,6 +1045,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
     fs::path const& filename, GC::Ptr<JS::Object> parent)
 {
     auto path = path_string(filename);
+    if (!m_require_module)
+        return error("ERR_REQUIRE_ESM", "Cannot require ES module " + path);
     if (!m_running_require_esm.insert(path).second)
         return error(
             "ERR_REQUIRE_CYCLE_MODULE", "Cannot require an ES module during its evaluation");
@@ -1155,7 +1157,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
                 commonjs_source(*source), m_realm, view(name), {}, metadata.ptr(), 0);
             if (!parsed.is_error())
                 compiled = parsed.release_value().ptr();
-            else if (parses_as_module(*source, m_realm, view(name)))
+            else if (m_require_module && parses_as_module(*source, m_realm, view(name)))
                 return require_es_module(filename, parent);
             else
                 return m_vm.throw_completion<JS::SyntaxError>(

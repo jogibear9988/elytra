@@ -61,6 +61,7 @@ struct OwnerSession {
     bool fork_child {};
     bool use_env_proxy {};
     bool global_module_search { true };
+    bool require_module { true };
     bool worker {};
 };
 

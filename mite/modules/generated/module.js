@@ -53,8 +53,11 @@ function createResolveHooks(host) {
     }
     const context = {
       parentURL,
-      conditions: require2 ? ["require", "node", "node-addons", "module-sync"] : ["node", "import", "node-addons", "module-sync"]
+      conditions: require2 ? ["require", "node", "node-addons"] : ["node", "import", "node-addons"]
     };
+    if (host.requireModuleEnabled) {
+      context.conditions.push("module-sync");
+    }
     if (!require2) {
       context.importAttributes = importAttributes;
     }

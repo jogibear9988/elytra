@@ -47,6 +47,7 @@ static constexpr char runtime_usage[]
       "       mite [--input-type=module|commonjs] - [arguments...]\n"
       "       mite [--expose-gc] -p <source>\n"
       "       mite --no-global-search-paths <script.js> [arguments...]\n"
+      "       mite --no-experimental-require-module <script.js> [arguments...]\n"
       "       mite --version";
 
 static void write_text(FILE* stream, Utf16View text)
@@ -179,6 +180,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
 
     bool expose_gc = false;
     bool global_module_search = true;
+    bool require_module = true;
     bool eval_mode = false;
     bool eval_source_provided = false;
     std::optional<OwnerSession::Input> input_type;
@@ -233,6 +235,13 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
 
         if (option == "--no-global-search-paths") {
             global_module_search = false;
+            exec_options.emplace_back(argv[argument++]);
+            continue;
+        }
+
+        if (option == "--experimental-require-module"
+            || option == "--no-experimental-require-module") {
+            require_module = option == "--experimental-require-module";
             exec_options.emplace_back(argv[argument++]);
             continue;
         }
@@ -412,6 +421,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
     session.global_module_search = global_module_search;
+    session.require_module = require_module;
     session.argv.emplace_back(argv[0]);
     if (session.input == OwnerSession::Input::File)
         session.argv.push_back(filename);
@@ -495,8 +505,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
             else
                 report(value);
         });
-    auto process_result = Mite::create_process(
-        *vm, realm, exit_state, session.worker ? &session.environment : nullptr);
+    auto process_result = Mite::create_process(*vm, realm, exit_state,
+        session.worker ? &session.environment : nullptr, session.require_module);
     if (process_result.is_error()) {
         report(process_result.error_value());
         vm->pop_execution_context();
@@ -551,8 +561,9 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     ScopeGuard stop_guard(stop_host);
-    auto globals = modules.install_globals(hooks.allow_process_signals, fork_child,
-        session.use_env_proxy, session.dns_result_order, session.global_module_search);
+    auto globals
+        = modules.install_globals(hooks.allow_process_signals, fork_child, session.use_env_proxy,
+            session.dns_result_order, session.global_module_search, session.require_module);
     if (globals.is_error()) {
         report(globals.error_value());
         vm->pop_execution_context();

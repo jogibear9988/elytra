@@ -122,6 +122,8 @@ JS::ThrowCompletionOr<ModuleLoader::RequireResolution> ModuleLoader::resolve_req
 
 void ModuleLoader::install_resolve_hook_host(JS::Object& host)
 {
+    host.define_direct_property(
+        "requireModuleEnabled"_utf16, JS::Value(m_require_module), JS::Attribute::Enumerable);
     host.define_native_function(m_realm, "setResolveDispatcher"_utf16,
         GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
             [](auto& captured_self, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

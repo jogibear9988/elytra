@@ -27,6 +27,7 @@ console.log(hrtime.bigint() - start, cpuUsage(before));
 | `argv`, `argv0`, `execPath`, `pid`, `ppid`, `platform`, `arch` | Native process/script identity |
 | `title` | Native main-process title; ordinary worker-local metadata |
 | `version`, `versions`, `release` | Mite/upstream versions; no versions.node claim |
+| `features.require_module` | Reports whether synchronous ESM loading through [require](module.md#synchronous-require-of-es-modules) is enabled |
 | `cwd()`, `chdir(path)` | Native working directory and ordinary OS failures |
 | `env` | Native environment proxy; string conversion for values, own-key enumeration and supported data descriptors |
 | `exit([code])`, `exitCode` | Immediate exit or eventual runtime result; integer/string exit-code policy |

@@ -84,6 +84,7 @@ export default function createWorkers(host) {
         invalid('Worker options must be an object');
       }
       let name = '';
+      let execArgv;
       for (const key of Object.keys(options)) {
         if (key === 'workerData' || key === 'transferList') {
           continue;
@@ -97,8 +98,16 @@ export default function createWorkers(host) {
             invalid('Invalid Worker name');
           }
           name = value;
-        } else if (key === 'execArgv' && Array.isArray(value) && value.length === 0) {
-          // No engine flags are requested.
+        } else if (key === 'execArgv' && Array.isArray(value)) {
+          execArgv = [...value];
+          for (const flag of execArgv) {
+            if (
+              flag !== '--experimental-require-module' &&
+              flag !== '--no-experimental-require-module'
+            ) {
+              unsupported('Worker option execArgv');
+            }
+          }
         } else {
           unsupported(`Worker option ${key}`);
         }
@@ -157,7 +166,7 @@ export default function createWorkers(host) {
 
       const entry = path.resolve(filename);
       transfers.validate(buffers);
-      state.id = native.create(entry, name, handleEvent, startup);
+      state.id = native.create(entry, name, handleEvent, startup, execArgv);
       transfers.finish(buffers);
     }
 

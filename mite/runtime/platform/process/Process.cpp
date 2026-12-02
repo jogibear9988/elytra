@@ -16,6 +16,7 @@
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
+#include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibJS/Script.h>
@@ -134,7 +135,7 @@ static char const* architecture()
 
 JS::ThrowCompletionOr<GC::Ref<JS::Object>> create_process(JS::VM& vm, JS::Realm& realm,
     std::shared_ptr<ProcessExitState> exit_state,
-    std::unordered_map<std::string, std::string> const* worker_environment)
+    std::unordered_map<std::string, std::string> const* worker_environment, bool require_module)
 {
     current_worker_environment.reset();
     if (!exit_state)
@@ -201,6 +202,17 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> create_process(JS::VM& vm, JS::Realm&
     auto release = JS::Object::create(realm, realm.intrinsics().object_prototype());
     release->define_direct_property("name"_utf16, text(vm, "mite"), constant);
     process->define_direct_property("release"_utf16, release, constant);
+
+    GC::Root features { JS::Object::create(realm, realm.intrinsics().object_prototype()) };
+    GC::Root require_module_getter { JS::NativeFunction::create(realm,
+        GC::create_function(vm.heap(), GC::captures(require_module),
+            [](bool enabled, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                return JS::Value(enabled);
+            }),
+        0, "get require_module"_utf16) };
+    features->define_direct_accessor(
+        "require_module"_utf16, require_module_getter.ptr(), nullptr, constant);
+    process->define_direct_property("features"_utf16, features.ptr(), JS::Attribute::Enumerable);
 
     GC::Root host { JS::Object::create(realm, nullptr) };
     install_process_timing(realm, *host);

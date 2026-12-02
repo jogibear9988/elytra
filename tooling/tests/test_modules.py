@@ -16,7 +16,15 @@ from test_runtime import run
 def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
     sources = {
         "node_modules/sync-graph/package.json": (
-            '{"type":"module","exports":{"module-sync":"./a.js","default":"./wrong.js"}}'
+            '{"type":"module","exports":{"module-sync":"./a.js","default":"./wrong.cjs"}}'
+        ),
+        "node_modules/sync-graph/wrong.cjs": "exports.path = 'fallback';",
+        "require-module-child.cjs": (
+            "let value; try { value = require('./default.mjs').default; }"
+            "catch (error) { value = error.code; }"
+            "const result = [process.features.require_module, value];"
+            "const { parentPort } = require('node:worker_threads');"
+            "if (parentPort) parentPort.postMessage(result); else process.send(result);"
         ),
         "node_modules/sync-graph/a.js": (
             "import { read } from './b.js'; export { read };"
@@ -100,6 +108,19 @@ def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
                 detected = run(*command, root / filename)
                 assert detected.returncode == 0 and detected.stderr == stderr, detected
                 assert detected.stdout == f"PASS syntax-detected entry {suffix}\n", detected
+        policy = root / "require-module-policy.cjs"
+        shutil.copyfile(fixtures / policy.name, policy)
+        for label, flags in [
+            ("disabled", ["--no-experimental-require-module"]),
+            ("enabled", ["--no-experimental-require-module", "--experimental-require-module"]),
+        ]:
+            for command in [(node, "--no-warnings"), (mite,)]:
+                result = run(*command, *flags, policy, label)
+                assert result.returncode == 0 and result.stderr == "", result
+                assert (
+                    result.stdout
+                    == "PASS require module feature, loader conditions, workers and forks\n"
+                ), result
     print("PASS modules/require-esm.cjs and syntax-detected entries")
 
 

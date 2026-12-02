@@ -623,16 +623,20 @@ export default function createChildProcessModule(host) {
     if (opts.execPath !== undefined && opts.execPath !== host.process.execPath) {
       unsupported('Foreign fork execPath');
     }
-    // Parent eval source is never inherited; this subset has no inheritable engine flags.
-    const flags = opts.execArgv === undefined ? [] : opts.execArgv;
+    // Inherit only the supported loader flags. Eval input belongs to the parent.
+    const loaderFlags = ['--experimental-require-module', '--no-experimental-require-module'];
+    const flags =
+      opts.execArgv === undefined
+        ? host.process.execArgv.filter((flag) => loaderFlags.includes(flag))
+        : opts.execArgv;
     if (!Array.isArray(flags)) {
       fail(TypeError, 'ERR_INVALID_ARG_TYPE', 'fork execArgv must be an array');
     }
     for (const flag of flags) {
       text(flag, 'execArgv');
-    }
-    if (flags.length) {
-      unsupported('fork engine flags');
+      if (!loaderFlags.includes(flag)) {
+        unsupported('fork engine flags');
+      }
     }
     if (opts.serialization !== undefined && opts.serialization !== 'json') {
       unsupported('fork advanced serialization');
@@ -674,7 +678,7 @@ export default function createChildProcessModule(host) {
     delete opts.silent;
     return spawnImpl(
       host.process.execPath,
-      ['--mite-fork-child', modulePath, ...args],
+      ['--mite-fork-child', ...flags, modulePath, ...args],
       { ...opts, stdio, env },
       true
     );

@@ -353,6 +353,7 @@ namespace {
         EventLoop& loop;
         std::shared_ptr<ChildEndpoint> child;
         bool global_module_search;
+        bool require_module;
         std::unordered_map<uint32_t, Worker*> workers;
         bool stopping {};
         uv_async_t local_port_ref {};
@@ -497,9 +498,10 @@ namespace {
 }
 
 GC::Ref<JS::Object> create_worker_host(
-    JS::VM& vm, JS::Realm& realm, EventLoop& loop, bool global_module_search)
+    JS::VM& vm, JS::Realm& realm, EventLoop& loop, bool global_module_search, bool require_module)
 {
-    auto service = std::make_shared<Service>(vm, realm, loop, current_child, global_module_search);
+    auto service = std::make_shared<Service>(
+        vm, realm, loop, current_child, global_module_search, require_module);
     if (service->child && !service->child->initialized)
         service->child->attach(vm, realm, loop);
     loop.on_shutdown([service] { service->stop(); });
@@ -528,6 +530,28 @@ GC::Ref<JS::Object> create_worker_host(
                 Bytes startup_data;
                 if (!vm.argument(3).is_undefined())
                     startup_data = TRY(payload(vm, service.realm, vm.argument(3)));
+                OwnerSession session;
+                session.worker = true;
+                session.global_module_search = service.global_module_search;
+                session.require_module = service.require_module;
+                auto exec_argv = vm.argument(4);
+                if (exec_argv.is_object()) {
+                    auto& options = exec_argv.as_object();
+                    auto count = TRY(JS::length_of_array_like(vm, options));
+                    session.require_module = true;
+                    for (size_t i = 0; i < count; ++i) {
+                        auto option = TRY(string(vm, TRY(options.get(i)), 64));
+                        if (option != "--experimental-require-module"
+                            && option != "--no-experimental-require-module")
+                            return vm.throw_completion<JS::TypeError>(
+                                "Invalid worker loader flag"_utf16);
+                        session.require_module = option == "--experimental-require-module";
+                        session.exec_argv.push_back(std::move(option));
+                    }
+                } else if (!session.require_module) {
+                    session.exec_argv.emplace_back("--no-experimental-require-module");
+                }
+
                 if (active_workers.fetch_add(1) >= worker_limit) {
                     --active_workers;
                     return vm.throw_completion<JS::RangeError>("Native worker limit reached"_utf16);
@@ -543,9 +567,6 @@ GC::Ref<JS::Object> create_worker_host(
 
                 channel->name = std::move(name);
                 channel->startup_data = std::move(startup_data);
-                OwnerSession session;
-                session.worker = true;
-                session.global_module_search = service.global_module_search;
                 session.entry_path = std::filesystem::path(
                     std::u8string(reinterpret_cast<char8_t const*>(file.data()), file.size()));
                 char executable[32768];
@@ -616,7 +637,7 @@ GC::Ref<JS::Object> create_worker_host(
                 worker->started = true;
                 return JS::Value(worker->id);
             }),
-        4, JS::default_attributes);
+        5, JS::default_attributes);
     host->define_native_function(realm, "takeStartupData"_utf16,
         GC::create_function(vm.heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {

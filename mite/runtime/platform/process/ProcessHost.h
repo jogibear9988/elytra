@@ -19,5 +19,6 @@ std::optional<std::unordered_map<std::string, std::string>> worker_environment_s
 
 JS::ThrowCompletionOr<GC::Ref<JS::Object>> create_process(JS::VM&, JS::Realm&,
     std::shared_ptr<ProcessExitState> = {},
-    std::unordered_map<std::string, std::string> const* worker_environment = nullptr);
+    std::unordered_map<std::string, std::string> const* worker_environment = nullptr,
+    bool require_module = true);
 }

@@ -38,6 +38,7 @@ mite --version
 | --input-type=module / --input-type=commonjs | Select the format explicitly for eval or piped stdin |
 | -p [source] / --print [source] | Evaluate as a script and print its completion using JavaScript string conversion; without an inline expression/file, read actual piped stdin. Interactive REPL input is rejected. Objects do not receive Node util.inspect formatting |
 | --no-global-search-paths | Skip NODE_PATH and the other automatic CommonJS global roots for the entry and its workers |
+| --no-experimental-require-module / --experimental-require-module | Disable or re-enable synchronous ESM loading through [require](module.md#synchronous-require-of-es-modules) |
 | --expose-gc | Install the opt-in native synchronous gc function described below; keep the exact flag in process.execArgv |
 | -- | End runtime option parsing; later literals are application arguments or the entry filename |
 | --help | Print usage and exit 0 |
