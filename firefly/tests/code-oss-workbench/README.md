@@ -120,4 +120,6 @@ file changes. The extension publishes a nonce-bound readiness record for
 the open editor. The parent checks its native process identity and the
 original save bytes, then atomically replaces the file. The editor must
 publish the new contents through its normal document-change notification.
-This check currently fails on the macOS ARM64 offscreen sample.
+The sealed macOS ARM64 offscreen sample passes this check with the
+native Parcel watcher adapter. The macOS package gate includes this
+workflow. Native Cocoa and other-platform verification remain open.

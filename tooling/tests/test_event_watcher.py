@@ -117,6 +117,7 @@ def main():
     for fixture in [
         "main",
         "recursive",
+        "parcel",
         "abort",
         "validation",
         "promise-watch",

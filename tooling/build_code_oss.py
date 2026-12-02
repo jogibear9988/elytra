@@ -20,7 +20,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tooling/code_oss/builtin-extensions-pin.json"
 DEVICE_ID_PIN = ROOT / "vendor/deviceid/manifest.json"
 INVENTORY = "ELYTRA-SAMPLE-FILES.json"
-ADAPTERS = ("policy-watcher", "pty", "native-keymap", "sqlite", "undici", "fs-copyfile")
+ADAPTERS = (
+    "policy-watcher",
+    "parcel-watcher",
+    "pty",
+    "native-keymap",
+    "sqlite",
+    "undici",
+    "fs-copyfile",
+)
 FOUNDRY_VERSION = "2.2.1"
 FOUNDRY_LOADER_SHA256 = "31acde9498a0899f8098ccc30a3e8959790d621adc601f8bd08b5a2a5bb1eb9e"
 FOUNDRY_TARGETS = {"darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"}

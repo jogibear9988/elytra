@@ -143,6 +143,18 @@ output written before process cleanup, so shutdown messages cannot be
 mistaken for a startup milestone. The same extension, editor and terminal
 assertions still decide acceptance.
 
+## Workspace file watching
+
+The native sample uses the pinned `@parcel/watcher` package wrapper and
+Mite's recursive native `fs.watch` backend. The staged binding converts
+events into create, update and delete notifications and keeps Parcel's
+ignore handling. It also provides bounded directory snapshots for the
+consumer's explicit polling mode. The local macOS ARM64 acceptance
+changes a workspace setting and reloads a file replaced by a separate
+native process. The test verifies both the original edit and the
+replacement bytes. Native Windows and hosted Cocoa acceptance remain
+open. Linux recursive subscriptions report that this backend is unavailable.
+
 ## Native dependency size
 
 The builder uses the prepared dependency target to omit Foundry SDK binary
@@ -196,7 +208,7 @@ For an explicitly selected native acceptance run, the same fixture is:
 ```sh
 python3 tooling/tests/test_code_oss_workbench.py \
   --bundle '/relocated/Code-OSS.app' \
-  --default-title-bar --workspace-switch \
+  --default-title-bar --workspace-switch --workspace-reload \
   --extension-format commonjs --terminal --parent-liveness \
   --state-directory /tmp/ef-release-codeoss
 ```

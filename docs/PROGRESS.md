@@ -22077,3 +22077,25 @@ bytes. The complete event watcher differential passed on macOS against
 Node 24.15. Windows acceptance remains open and Linux recursive fs.watch
 continues to refuse explicitly. Wiring an actual watcher backend through
 the original Code-OSS consumer and passing the editor reload remain open.
+
+## Reload externally replaced workspace files in Code-OSS
+
+The packaged Code-OSS sample now provides the pinned @parcel/watcher
+2.5.6 wrapper with a binding backed by Mite's native recursive fs.watch.
+The Code-OSS sources, original wrapper and ordinary Node loader remain
+unchanged. The stage audits the package, wrapper and staged entry hashes.
+The binding classifies create/update/delete, applies existing Parcel ignore
+options, supports directory snapshots and stops events on unsubscribe.
+Linux recursive subscriptions report the missing native capability.
+
+Standalone Node 24.15 and Mite passed real watcher and snapshot checks
+on macOS ARM64. The staged package passed the actual CommonJS-to-ESM
+wrapper path. A freshly sealed sample passed native offscreen folder
+switch, file/text search, editor save, settings persistence and automatic
+reload after the parent process atomically replaced the open file.
+The full repeat also passed the real Bash terminal with exit 17 and
+three parent-liveness continuations, followed by app exit 0 and zero
+cleanup signals. The earlier smaller run needed two helper cleanup
+signals. Sample integrity and maintained source checks passed. The
+macOS release gate now requests the reload check. Hosted Cocoa and
+Windows verification remain pending.
