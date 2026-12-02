@@ -32,6 +32,9 @@
   } catch {
     denied = true;
   }
+  // Keep the result asynchronous even if the import refusal is immediate.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   document.querySelector('#status').textContent =
     `LIBJS_DOM_OK CAPABILITIES_ABSENT=${missing} NODE_IMPORT_DENIED=${denied}`;
+  document.title = 'Firefly renderer checks finished';
 </script>

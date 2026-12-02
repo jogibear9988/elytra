@@ -78,7 +78,9 @@ def main():
     if not probe.is_file():
         parser.error("Build the renderer probe first using tooling/build_renderer.py")
     page = (ROOT / "firefly/tests/renderer/page.html").as_uri()
-    text = run(probe, "--headless=text", page)
+    text = run(
+        probe, "--headless=text", "--await-page-title=Firefly renderer checks finished", page
+    )
     expected = [
         "Firefly renderer",
         "LIBJS_DOM_OK",
