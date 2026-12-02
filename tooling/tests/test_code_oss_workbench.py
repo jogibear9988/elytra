@@ -284,6 +284,7 @@ def prepare(
     *,
     sealed_entry=False,
     native_title_bar=True,
+    workspace_reload=False,
 ):
     marker = state / ".elytra-owned.json"
     if not state.exists():
@@ -344,7 +345,10 @@ def prepare(
         state / "terminal-gate.json",
         state / "terminal-gate.json.tmp",
         state / "workspace-switch.json",
+        state / "external-file-ready.json",
+        state / "external-file-ready.json.tmp",
         edit_workspace / "owned-terminal.txt",
+        document.with_suffix(".external-save.tmp"),
     ):
         output.unlink(missing_ok=True)
     document.write_text(initial)
@@ -368,12 +372,21 @@ def prepare(
         nonmatching = search / "control.md"
         for path in (match, excluded, nonmatching):
             path.write_text(nonce + "\n", encoding="utf-8")
+        workspace_settings = edit_workspace / ".vscode/settings.json"
+        workspace_settings.parent.mkdir(mode=0o700, exist_ok=True)
+        write_json(workspace_settings, {"files.trimTrailingWhitespace": False})
         config["workspaceSwitch"] = {
             "initialFolder": str(workspace),
             "targetFolder": str(edit_workspace),
             "record": str(state / "workspace-switch.json"),
             "searchMatch": str(match),
+            "settings": str(workspace_settings),
         }
+        if workspace_reload:
+            config["workspaceSwitch"].update(
+                externalReady=str(state / "external-file-ready.json"),
+                externalText="external-atomic-save:" + nonce + "\n",
+            )
     if terminal:
         config.update(
             terminal=True,
@@ -408,6 +421,34 @@ def prepare(
         ]
     )
     return command, config
+
+
+def update_editor_file(config, tree, root_pid):
+    """Independently verify the editor save, then publish an external replacement."""
+    workspace = config["workspaceSwitch"]
+    ready_path = Path(workspace["externalReady"])
+    if not ready_path.exists():
+        return False
+
+    if ready_path.stat().st_size > 4096:
+        raise RuntimeError("Invalid external-editor ownership record")
+    ready = json.loads(ready_path.read_text())
+    pid = ready.get("pid")
+    if ready.get("nonce") != config["nonce"] or type(pid) is not int or pid <= 0 or pid == root_pid:
+        raise RuntimeError("Invalid external-editor readiness identity")
+    observed = tree.members.get(pid)
+    current = native_process(pid)
+    if not observed or current != observed or current.uid != os.getuid():
+        raise RuntimeError("The editor relaunch did not come from an owned extension host")
+
+    document = Path(config["document"])
+    if document.read_bytes() != config["expected"].encode():
+        raise RuntimeError("Independent native saved-file readback failed before external change")
+    replacement = document.with_suffix(".external-save.tmp")
+    with replacement.open("xb") as output:
+        output.write(workspace["externalText"].encode())
+    replacement.replace(document)
+    return True
 
 
 def redact(raw, destination):
@@ -459,6 +500,11 @@ def main():
         help="Use the public VS Code API to reopen a second folder in the same window before editing",
     )
     parser.add_argument(
+        "--workspace-reload",
+        action="store_true",
+        help="Also test reloading an editor after the parent process replaces the file",
+    )
+    parser.add_argument(
         "--startup-diagnostics",
         action="store_true",
         help="Enable and report allowlisted native protocol milestones before process cleanup",
@@ -486,6 +532,8 @@ def main():
         parser.error("--timeout must be 30..300 seconds")
     if args.default_title_bar and not args.bundle:
         parser.error("--default-title-bar requires the native Cocoa bundle")
+    if args.workspace_reload and not args.workspace_switch:
+        parser.error("--workspace-reload requires --workspace-switch")
     bundle_runtime = None
     if args.bundle:
         if sys.platform != "darwin" or args.stage or args.sample_entry:
@@ -551,6 +599,7 @@ def main():
             args.workspace_switch,
             sealed_entry=bool(args.bundle or args.sample_entry),
             native_title_bar=not args.default_title_bar,
+            workspace_reload=args.workspace_reload,
         )
         if args.bundle:
             # Launcher owns --electron-compat and the sealed main.mjs prefix.
@@ -604,6 +653,7 @@ def main():
         process = None
         natural_exit = None
         terminal_identity = None
+        external_updated = False
         timed_out = False
         with raw.open("xb") as output:
             os.chmod(raw, 0o600)
@@ -620,6 +670,8 @@ def main():
                 end = time.monotonic() + args.timeout
                 while process.poll() is None:
                     tree.scan()
+                    if args.workspace_reload and not external_updated:
+                        external_updated = update_editor_file(config, tree, process.pid)
                     if (
                         args.terminal
                         and terminal_identity is None
@@ -758,6 +810,18 @@ def main():
                 )
             if result.get("workspaceSearch") is not True:
                 raise RuntimeError("The new host did not verify workspace file and text search")
+            if result.get("workspaceSettings") is not True:
+                raise RuntimeError("The new host did not verify workspace settings")
+            if args.workspace_reload and (
+                not external_updated or result.get("workspaceReloaded") is not True
+            ):
+                raise RuntimeError("The editor did not reload the independently replaced file")
+            settings_path = Path(config["workspaceSwitch"]["settings"])
+            if (
+                json.loads(settings_path.read_text()).get("files.trimTrailingWhitespace")
+                is not True
+            ):
+                raise RuntimeError("The workspace setting was not persisted")
         if not all(
             result.get(name) is True
             for name in (
@@ -774,8 +838,13 @@ def main():
         if args.parent_liveness and result.get("parentLiveness") is not True:
             raise RuntimeError("No authenticated extension parent-liveness continuation")
         saved = Path(config["document"]).read_bytes()
-        if saved != config["expected"].encode():
-            raise RuntimeError("Independent native saved-file readback failed")
+        expected = (
+            config["workspaceSwitch"]["externalText"]
+            if args.workspace_reload
+            else config["expected"]
+        )
+        if saved != expected.encode():
+            raise RuntimeError("Independent native final-file readback failed")
         terminal_bytes = None
         if args.terminal:
             if (
@@ -795,7 +864,7 @@ def main():
                 "extensionFormat": args.extension_format,
                 "dns": result["dns"],
                 **(
-                    {"workspaceSwitched": True, "workspaceSearch": True}
+                    {"workspaceSwitched": True, "workspaceSearch": True, "workspaceSettings": True}
                     if args.workspace_switch
                     else {}
                 ),
@@ -810,7 +879,15 @@ def main():
                     else {}
                 ),
                 "nonce": config["nonce"],
-                "savedSha256": hashlib.sha256(saved).hexdigest(),
+                "savedSha256": hashlib.sha256(config["expected"].encode()).hexdigest(),
+                **(
+                    {
+                        "workspaceReloaded": True,
+                        "externalFileSha256": hashlib.sha256(saved).hexdigest(),
+                    }
+                    if args.workspace_reload
+                    else {}
+                ),
                 "nativeExit": natural_exit,
                 "allOwnedProcessesStopped": True,
                 "cleanupSignals": tree.signals,
@@ -828,6 +905,9 @@ def main():
             print(
                 "PASS actual CodeOSS workspace file and text search with include and exclude globs"
             )
+            print("PASS actual CodeOSS workspace setting persistence")
+        if args.workspace_reload:
+            print("PASS actual CodeOSS external file reload")
         if args.parent_liveness:
             print("PASS actual CodeOSS parent liveness across three timed API continuations")
         if args.terminal:

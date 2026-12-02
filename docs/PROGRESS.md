@@ -22030,3 +22030,21 @@ Release renderer passed the new Wasm fixture, which calls a genuine
 JavaScript import from guest bytecode and verifies its return value.
 The check runs in the macOS package gate. Revalidating native-tier
 support on a future pin and hosted package verification remain open.
+
+## Verify Code-OSS workspace settings while tracking external reloads
+
+The same-window folder-switch fixture now updates a workspace setting
+through the actual configuration API and validates the settings file
+independently. The macOS ARM64 offscreen frontend on the refreshed
+Wasm interpreter passed with a fresh profile, a sealed 6531648f sample,
+the real extension host, filename and text search, editor save and three
+parent-liveness continuations. The helper received no ambient JIT override.
+One reused-profile attempt timed out during text search before the settings
+step. Repeated-profile reliability remains open.
+
+The opt-in workspace-reload check authenticates the extension host,
+independently verifies the initial save and atomically replaces the file
+from the parent process. The interpreter run wrote the setting and reached
+the external replacement, but the active editor did not report new content.
+The external reload predicate is kept outside the verified routine gate
+until the native workspace file-event path is repaired.

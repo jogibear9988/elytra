@@ -87,6 +87,51 @@ async function terminalWorkflow(config) {
   }
 }
 
+async function workspaceChanges(config, document) {
+  const { externalReady, externalText } = config.workspaceSwitch;
+  const settings = vscode.workspace.getConfiguration('files', document.uri);
+  check(
+    settings.inspect('trimTrailingWhitespace').workspaceValue === false,
+    'Initial workspace setting'
+  );
+  await settings.update('trimTrailingWhitespace', true, vscode.ConfigurationTarget.Workspace);
+  check(
+    vscode.workspace.getConfiguration('files', document.uri).inspect('trimTrailingWhitespace')
+      .workspaceValue === true,
+    'Workspace setting changed through the configuration service'
+  );
+  if (!externalReady) {
+    return;
+  }
+
+  let subscription;
+  let timer;
+  const reloaded = new Promise((resolve, reject) => {
+    subscription = vscode.workspace.onDidChangeTextDocument((event) => {
+      if (event.document === document && document.getText() === externalText) {
+        resolve();
+      }
+    });
+    timer = setTimeout(
+      () => reject(Error('The editor did not reload the external file change')),
+      15000
+    );
+  });
+  try {
+    await writeFile(
+      externalReady + '.tmp',
+      JSON.stringify({ nonce: config.nonce, pid: process.pid }) + '\n',
+      { flag: 'wx' }
+    );
+    await rename(externalReady + '.tmp', externalReady);
+    await reloaded;
+    check(!document.isDirty, 'Reloaded external contents stay saved');
+  } finally {
+    clearTimeout(timer);
+    subscription?.dispose();
+  }
+}
+
 export async function run() {
   const config = JSON.parse(await readFile(new URL('./acceptance.json', import.meta.url), 'utf8'));
   check(
@@ -205,6 +250,11 @@ export async function run() {
   if (config.workspaceSwitch) {
     result.workspaceSwitched = true;
     result.workspaceSearch = true;
+    await workspaceChanges(config, document);
+    result.workspaceSettings = true;
+    if (config.workspaceSwitch.externalReady) {
+      result.workspaceReloaded = true;
+    }
   }
   if (config.parentLiveness === true) {
     // Original CodeOSS also polls its main-process PID once per second. Keep
@@ -220,7 +270,8 @@ export async function run() {
         continued.nonce === config.nonce && continued.activations === 1,
         'Original extension API remains responsive after parent-watch interval'
       );
-      check(document.getText() === config.expected && !document.isDirty, 'Saved editor stays live');
+      const expected = config.workspaceSwitch?.externalText ?? config.expected;
+      check(document.getText() === expected && !document.isDirty, 'Saved editor stays live');
     }
     result.parentLiveness = true;
   }

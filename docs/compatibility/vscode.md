@@ -29,6 +29,12 @@ extension also edited and saved the file and passed the timed parent-liveness
 checks. The app exited normally and all observed child processes stopped.
 The hosted release jobs have yet to run this expanded fixture.
 
+The refreshed offscreen renderer also persisted a workspace setting through
+the configuration API. An independent native read checked the resulting
+`.vscode/settings.json`. The external-file change fixture currently observes
+the physical replacement without a corresponding editor reload. Workspace
+watcher compatibility is still open.
+
 ## Visible macOS launch checkpoint (2026-11-17)
 
 An actual Cocoa launch (PID2398) displays the Welcome workbench, Explorer/Search/

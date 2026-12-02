@@ -21,7 +21,9 @@ CommonJS run. Both modes reuse the same owned profile and stage.
 The second extension host must see that folder and edit and save its fixture.
 It also uses the original filename and text search APIs with include and exclude
 globs, a Unicode filename and a run-specific text query. The text search proposal
-is enabled for the fixture extension only. The parent checks both native extension host identities and the trace ID of
+is enabled for the fixture extension only. It updates a workspace setting
+through the public configuration API, and the parent checks the settings
+file on disk. The parent checks both native extension host identities and the trace ID of
 the reused workbench window. This mode uses normal development-extension
 activation so unloading the original workspace can stop its extension host
 while the editor stays alive. This covers the editor transition after folder
@@ -112,3 +114,10 @@ polls its main-process PID once per second; this mode tests continued API use
 beyond that interval, without patching its watchdog or fabricating liveness.
 The parent requires the authenticated current result's parentLiveness flag; the
 report includes it only when requested. It can run together with `--terminal`.
+
+Use `--workspace-reload` with `--workspace-switch` to investigate external
+file changes. The extension publishes a nonce-bound readiness record for
+the open editor. The parent checks its native process identity and the
+original save bytes, then atomically replaces the file. The editor must
+publish the new contents through its normal document-change notification.
+This check currently fails on the macOS ARM64 offscreen sample.
