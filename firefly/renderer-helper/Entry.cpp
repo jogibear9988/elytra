@@ -17,6 +17,7 @@
 #include "resources/Session.h"
 #include "title-bar/Overlay.h"
 #include "web-request/Session.h"
+#include <LibCore/Environment.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -59,6 +60,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             "Firefly WebContent startup requires a verified Windows AppContainer and helper job");
         return result.release_error();
     }
+#endif
+#if defined(AK_OS_MACOS) && ARCH(AARCH64)
+    // The pinned Wasm native tier traps while publishing its first host-call
+    // stubs in this helper. Keep Wasm working through upstream's interpreter
+    // without changing executable-memory permissions or browser sandboxing.
+    TRY(Core::Environment::set("LIBWASM_JIT"sv, "off"sv, Core::Environment::Overwrite::Yes));
 #endif
     TRY(Firefly::PreloadProcess::prepare());
     auto origin = TRY(Firefly::Protocols::consume_origin_configuration(arguments.strings));
