@@ -21214,3 +21214,10 @@ The migration fixture now waits for its explicit isolation or capability-leak
 title and reports the observed title on failure. The timeout remains bounded.
 A local hidden Cocoa window on the current Release SDK passed the real
 HTTP, ESM and renderer isolation fixture. Fresh hosted packaging is pending.
+
+## Format the isolation fixture before rerunning release checks
+
+The hosted source-style gate flagged the line wrapping in the new isolation
+poll. The pinned formatter now accepts the fixture, and its JavaScript
+syntax check and the release-artifact verifier fixtures passed locally.
+The formatting leaves the hidden Cocoa fixture's behavior unchanged.

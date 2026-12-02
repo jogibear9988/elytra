@@ -155,7 +155,11 @@ await win.loadURL(`http://127.0.0.1:${server.address().port}/`);
 // Navigation can finish before the page's awaited import rejection sets its title.
 const deadline = performance.now() + 5000;
 let title = win.webContents.getTitle();
-while (title !== 'RENDERER_ISOLATED' && title !== 'CAPABILITY_LEAK' && performance.now() < deadline) {
+while (
+  title !== 'RENDERER_ISOLATED' &&
+  title !== 'CAPABILITY_LEAK' &&
+  performance.now() < deadline
+) {
   await new Promise((resolve) => setTimeout(resolve, 10));
   title = win.webContents.getTitle();
 }
