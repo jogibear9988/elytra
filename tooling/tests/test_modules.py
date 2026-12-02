@@ -7,6 +7,7 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from test_runtime import run
@@ -102,6 +103,64 @@ def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
     print("PASS modules/require-esm.cjs and syntax-detected entries")
 
 
+def module_input_fixtures(node, mite, firefly_probe):
+    with tempfile.TemporaryDirectory(prefix="mite module input Grüße # ") as directory:
+        root = Path(directory).resolve()
+        (root / "dependency.mjs").write_text("export const value = 42;")
+        (root / "[eval1]").write_text("export const onDisk = true;")
+        source = """
+import { value } from './dependency.mjs';
+import { onDisk } from './[eval1]';
+const dynamic = await import('./dependency.mjs');
+await new Promise((resolve) => setTimeout(resolve, 5));
+console.log(JSON.stringify({
+  value, onDisk, dynamic: dynamic.value,
+  url: import.meta.url, filename: import.meta.filename, dirname: import.meta.dirname,
+  main: import.meta.main, resolved: import.meta.resolve('./dependency.mjs'),
+  require: typeof require, argv: process.argv.slice(1), execArgv: process.execArgv
+}));
+"""
+
+        def execute(binary, arguments, stdin):
+            return subprocess.run(
+                [str(Path(binary).resolve()), *arguments],
+                cwd=root,
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=20,
+            )
+
+        candidates = [mite] if not firefly_probe else [mite, firefly_probe]
+        for arguments, stdin in [
+            (["--input-type=module", "-e", source, "--", "a b", "🪲"], None),
+            (["--eval", source, "--input-type", "module", "arg"], None),
+            (["--input-type=module"], source),
+            (["--input-type=module", "-", "argument"], source),
+        ]:
+            reference = execute(node, arguments, stdin)
+            for binary in candidates:
+                result = execute(binary, arguments, stdin)
+                assert reference.returncode == result.returncode == 0, (reference, result)
+                assert reference.stderr == result.stderr == "", (reference, result)
+                assert reference.stdout == result.stdout, (reference, result)
+
+        for arguments, status, marker in [
+            (["-p", "2 + 2"], 1, "ERR_EVAL_ESM_CANNOT_PRINT"),
+            (["./dependency.mjs"], 1, "ERR_INPUT_TYPE_NOT_ALLOWED"),
+            (["-e", "await new Promise(() => {});"], 13, "unsettled top-level await"),
+            (["-e", "await Promise.reject(new Error('eval rejection'))"], 1, "eval rejection"),
+            (["-e", "export const = 1;"], 1, "SyntaxError"),
+        ]:
+            for binary in [node, *candidates]:
+                result = execute(binary, ["--input-type=module", *arguments], "")
+                assert result.returncode == status and not result.stdout, result
+                assert marker.lower() in result.stderr.lower(), result
+
+    print("PASS module eval and stdin, metadata, argv, await and failure status")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mite", required=True)
@@ -173,6 +232,7 @@ def main():
             failures += 1
             print(f"Node: {node}\nMite: {mite}", file=sys.stderr)
     require_esm_fixtures(args.node, args.mite, args.host, args.firefly_probe, fixtures)
+    module_input_fixtures(args.node, args.mite, args.firefly_probe)
     return int(bool(failures))
 
 

@@ -46,13 +46,15 @@ struct HostHooks {
 // Parsed, native-only inputs for one VM owner. Workers bypass CLI/process-global
 // startup entirely and create/destroy the complete session on their own thread.
 struct OwnerSession {
+    enum class Input { File, EvalScript, EvalModule };
+
     std::filesystem::path entry_path;
     std::string source;
     std::vector<std::string> argv;
     std::vector<std::string> exec_argv;
     std::string dns_result_order;
     std::unordered_map<std::string, std::string> environment;
-    bool eval {};
+    Input input { Input::File };
     bool print_completion {};
     // Explicit owner-session capability; exec_argv is reported metadata, not parsed code.
     bool expose_gc {};

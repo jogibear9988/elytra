@@ -60,6 +60,8 @@ public:
 
     JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_entry();
 
+    JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_module_eval(std::string const& source);
+
     JS::ThrowCompletionOr<JS::Value> run_eval(std::string const&);
 
     JS::ThrowCompletionOr<JS::Value> run_commonjs_entry();
@@ -186,6 +188,8 @@ private:
         std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false);
+
+    JS::ThrowCompletionOr<GC::Ref<JS::Promise>> evaluate_entry(GC::Ref<JS::Module>);
 
     JS::ThrowCompletionOr<DataModule::Result> data_module(URL::URL const&, bool decode = false);
 

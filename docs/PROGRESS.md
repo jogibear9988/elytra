@@ -21650,3 +21650,21 @@ The native binding passed a C++ syntax check, the macOS Firefly Release
 application target built, and the 172 local runtime tests passed. The
 sample seal, launcher syntax and 28,518 documentation checks passed.
 The native Windows Workbench and package remain unaccepted.
+
+## Evaluate inline and piped ES modules in Mite
+
+Mite accepts --input-type=module with eval, piped stdin or the explicit
+stdin entry. The in-memory entry follows the normal ESM linking and
+evaluation lifecycle, including relative imports, import.meta and
+top-level await. It uses a synthetic [eval1] URL rooted at the working
+directory and does not occupy a physical file's module-cache entry.
+Module input with --print or an entry filename fails explicitly.
+The existing script eval and print formats each retain their behavior.
+
+Node 24.15, standalone Mite and the shared Firefly Release host passed
+the inline and stdin fixture on macOS ARM64. It covers Unicode and
+escaped paths, eval labels and arguments, static and dynamic imports,
+file-cache separation, resolved and unsettled awaits, and failure
+status. All 172 standalone suites, the pristine Ladybird check and
+28,520 documentation checks passed. Native Linux/Windows validation
+and other input-type values remain open.

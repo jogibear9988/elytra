@@ -690,8 +690,29 @@ JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::run_entry()
 {
     auto url = TRY(resolve(m_entry_url, m_entry_url));
     m_entry_url = string(url.serialize());
-    auto module = TRY(load(url));
-    GC::Root loading { module->load_requested_modules(nullptr).promise() };
+    return evaluate_entry(TRY(load(url)));
+}
+
+JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::run_module_eval(std::string const& source)
+{
+    // A real file can have this same name. The in-memory entry is never
+    // inserted into the file cache or read from disk.
+    m_entry_url = string(path_to_url(m_entry_path.parent_path()).serialize());
+    if (!m_entry_url.ends_with('/'))
+        m_entry_url += '/';
+    m_entry_url += "[eval1]";
+    GC::Root metadata { m_vm.heap().allocate<ModuleSource>(m_entry_url) };
+    auto text = Utf16String::from_utf8_with_replacement_character(view(source));
+    auto parsed = JS::SourceTextModule::parse(text, m_realm, view(m_entry_url), {}, metadata.ptr());
+    if (parsed.is_error())
+        return m_vm.throw_completion<JS::SyntaxError>(parsed.error().first().to_utf16_string());
+    return evaluate_entry(parsed.release_value());
+}
+
+JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::evaluate_entry(GC::Ref<JS::Module> module)
+{
+    GC::Root entry { module };
+    GC::Root loading { entry->load_requested_modules(nullptr).promise() };
     auto result = TRY(JS::new_promise_capability(m_vm, m_promise_constructor.ptr()));
     GC::Root result_root { result };
     auto execute = JS::NativeFunction::create(m_realm,

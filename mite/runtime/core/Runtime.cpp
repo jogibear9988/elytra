@@ -41,6 +41,13 @@
 #include <string_view>
 #include <vector>
 
+static constexpr char runtime_usage[]
+    = "Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n"
+      "       mite [--expose-gc] [--input-type=module] -e <source>\n"
+      "       mite --input-type=module < stdin\n"
+      "       mite [--expose-gc] -p <source>\n"
+      "       mite --version";
+
 static void write_text(FILE* stream, Utf16View text)
 {
     auto bytes = MUST(text.to_byte_string());
@@ -129,11 +136,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     }
 
     if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) {
-        puts("Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n       mite "
-             "[--expose-gc] -e "
-             "<source>\n       mite [--expose-gc] -p "
-             "<source>\n       mite "
-             "--version");
+        puts(runtime_usage);
         return argc == 1 ? 1 : 0;
     }
 
@@ -176,6 +179,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     bool expose_gc = false;
     bool eval_mode = false;
     bool eval_source_provided = false;
+    bool module_input = false;
     bool print_completion = false;
     std::vector<std::string> exec_options;
     std::string dns_result_order;
@@ -231,6 +235,34 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
             continue;
         }
 
+        constexpr std::string_view input_type_option = "--input-type";
+        if (option == input_type_option || option.starts_with("--input-type=")) {
+            exec_options.emplace_back(argv[argument++]);
+            std::string_view type;
+            if (option == input_type_option) {
+                if (argument == argc || std::string_view(argv[argument]).starts_with("-")) {
+                    fputs("mite: --input-type requires an argument\n", stderr);
+                    return 9;
+                }
+
+                type = argv[argument];
+                exec_options.emplace_back(argv[argument++]);
+            } else {
+                type = option.substr(input_type_option.size() + 1);
+            }
+
+            if (type != "module") {
+                fputs("mite: --input-type only supports module\n", stderr);
+                return 9;
+            }
+
+            module_input = true;
+            continue;
+        }
+
+        if (option == "-" && module_input)
+            break;
+
         bool print_option = option == "-p" || option == "--print";
         if (print_option || option == "-e" || option == "--eval") {
             exec_options.emplace_back(argv[argument++]);
@@ -255,10 +287,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         }
 
         if (option == "--help") {
-            puts("Usage: mite [--expose-gc] [--use-env-proxy] <script.js> [arguments...]\n"
-                 "       mite [--expose-gc] -e <source>\n"
-                 "       mite [--expose-gc] -p <source>\n"
-                 "       mite --version");
+            puts(runtime_usage);
             return 0;
         }
 
@@ -278,6 +307,22 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         print_completion = false;
     }
 
+    if (module_input) {
+        if (print_completion) {
+            fputs(
+                "mite: ERR_EVAL_ESM_CANNOT_PRINT: --print cannot be used with ESM input\n", stderr);
+            return 1;
+        }
+
+        if (!eval_mode && argument < argc && std::string_view(argv[argument]) != "-") {
+            fputs("mite: ERR_INPUT_TYPE_NOT_ALLOWED: --input-type requires --eval or stdin\n",
+                stderr);
+            return 1;
+        }
+
+        eval_mode = true;
+    }
+
     if (eval_mode) {
         if (!eval_source_provided) {
             // Optional --print source means evaluate real piped stdin, not an
@@ -293,7 +338,9 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
                 source.append(bytes, count);
                 if (count != sizeof(bytes)) {
                     if (ferror(stdin)) {
-                        fputs("mite: cannot read print source from stdin\n", stderr);
+                        fputs(module_input ? "mite: cannot read module source from stdin\n"
+                                           : "mite: cannot read print source from stdin\n",
+                            stderr);
                         return 1;
                     }
 
@@ -341,10 +388,11 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     }
 
     OwnerSession session;
-    session.entry_path
-        = filename == "[eval]" ? std::filesystem::current_path() / "[eval]" : native_filename;
+    session.input = module_input ? OwnerSession::Input::EvalModule
+        : eval_mode              ? OwnerSession::Input::EvalScript
+                                 : OwnerSession::Input::File;
+    session.entry_path = eval_mode ? std::filesystem::current_path() / filename : native_filename;
     session.source = std::move(source);
-    session.eval = filename == "[eval]";
     session.print_completion = print_completion;
     session.expose_gc = expose_gc;
     session.exec_argv = std::move(exec_options);
@@ -352,7 +400,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
     session.argv.emplace_back(argv[0]);
-    if (!session.eval)
+    if (session.input == OwnerSession::Input::File)
         session.argv.push_back(filename);
     for (int index = application_argument; index < argc; ++index)
         session.argv.emplace_back(argv[index]);
@@ -363,8 +411,6 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
 
 int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
 {
-    auto filename
-        = session.eval ? std::string("[eval]") : ModulePaths::path_string(session.entry_path);
     auto const& source = session.source;
     auto const& entry_path = session.entry_path;
     bool print_completion = session.print_completion;
@@ -521,8 +567,9 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
 
     auto drive
         = [&] { return hooks.drive ? hooks.drive(event_loop) : event_loop.run_until_idle(); };
-    auto module_format = filename == "[eval]" ? JS::ThrowCompletionOr<bool>(false)
-                                              : modules.is_es_module(entry_path);
+    auto module_format = session.input == OwnerSession::Input::File
+        ? modules.is_es_module(entry_path)
+        : JS::ThrowCompletionOr<bool>(session.input == OwnerSession::Input::EvalModule);
     int status = 0;
     if (module_format.is_error()) {
         report(module_format.error_value());
@@ -531,7 +578,9 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
         if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
             fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-begin\n",
                 static_cast<int>(uv_os_getpid()));
-        auto result = modules.run_entry();
+        auto result = session.input == OwnerSession::Input::EvalModule
+            ? modules.run_module_eval(source)
+            : modules.run_entry();
         if (std::getenv("MITE_MODULE_DIAGNOSTIC"))
             fprintf(stderr, "MITE_ENTRY_PHASE pid=%d phase=esm-entry-submitted error=%d\n",
                 static_cast<int>(uv_os_getpid()), result.is_error());
@@ -559,7 +608,7 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
             // the settled promise here would emit a second fatal error after a
             // real uncaughtException handler already accepted it.
         }
-    } else if (filename != "[eval]") {
+    } else if (session.input == OwnerSession::Input::File) {
         auto result = modules.run_commonjs_entry();
         if (result.is_error()) {
             event_loop.uncaught_exception(result.error_value());
