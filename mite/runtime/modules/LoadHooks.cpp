@@ -48,7 +48,7 @@ void ModuleLoader::install_load_hook_host(JS::Object& host)
 
 JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string const& identity,
     StringView format, JS::Value import_attributes, std::optional<std::string> const& source,
-    size_t source_byte_limit, bool expose_format)
+    LoadHookOptions options)
 {
     if (m_loads_in_progress.size() >= 64 || !m_loads_in_progress.insert(identity).second)
         return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + identity);
@@ -56,7 +56,9 @@ JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string cons
     GC::Root dispatcher { m_load_hook_dispatcher.ptr() };
     GC::RootVector<JS::Value> arguments;
     arguments.append(JS::PrimitiveString::create(m_vm, Utf16String::from_utf8(view(identity))));
-    arguments.append(JS::PrimitiveString::create(m_vm, Utf16String::from_utf8(format)));
+    auto resolved_format
+        = JS::Value(JS::PrimitiveString::create(m_vm, Utf16String::from_utf8(format)));
+    arguments.append(resolved_format);
     arguments.append(import_attributes);
     // Existing source from file format discovery or data decoding is reused.
     // An explicitly typed file can short-circuit its source read.
@@ -65,7 +67,13 @@ JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string cons
         snapshot = JS::PrimitiveString::create(
             m_vm, Utf16String::from_utf8_with_replacement_character(view(*source)));
     arguments.append(snapshot);
-    arguments.append(JS::Value(expose_format));
+    auto format_hint = JS::js_undefined();
+    if (options.format_hint == LoadHookOptions::Hint::Resolved)
+        format_hint = resolved_format;
+    else if (options.format_hint == LoadHookOptions::Hint::Ambiguous)
+        format_hint = JS::js_null();
+    arguments.append(format_hint);
+    arguments.append(JS::Value(options.from_require));
     auto value = TRY(JS::call(m_vm, dispatcher.ptr(), JS::js_undefined(),
         ReadonlySpan<JS::Value> { arguments.data(), arguments.size() }));
     GC::Root result { value.as_object() };
@@ -75,6 +83,7 @@ JS::ThrowCompletionOr<Utf16String> ModuleLoader::run_load_hooks(std::string cons
         return error(
             "ERR_MITE_UNSUPPORTED_API", "Load hooks must retain the resolved format", true);
     auto transformed = TRY(result->get("source"_utf16));
+    auto source_byte_limit = options.source_byte_limit;
     constexpr auto size_error = "Transformed data module exceeds its source budget";
     if (transformed.is_string()) {
         auto text = transformed.as_string().utf16_string();

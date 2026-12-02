@@ -21838,8 +21838,9 @@ transform, invalid-on-disk short circuit, static dependencies, offset
 byte view, cache and deregistration fixture. The rebuilt shared Firefly
 Release host passed the same functional checks. All 172 standalone
 suites, the pristine Ladybird check and 28,549 documentation link
-checks passed on macOS ARM64. Native Windows and Linux remain open
-for the new load path.
+checks passed on macOS ARM64. Native Linux run 46795677602 passed all
+170 suites at 6e8826d1, including the file-load fixture. Native Windows
+acceptance remains open.
 
 ## Transform bounded JavaScript and JSON data modules
 
@@ -21869,3 +21870,19 @@ platform.
 Node 24.15, standalone Mite and the embedded host passed the updated
 module fixture on macOS ARM64. A fresh native Windows run must verify both
 manifest lookup and the remaining Windows startup module-path fixture.
+
+## Transform CommonJS through synchronous load hooks
+
+The load chain can replace local CommonJS source for require and ESM import,
+and it also observes synchronous require of ES modules. A CommonJS facade's
+export analysis and evaluation share a source snapshot, including statically
+discovered reexports. Existing require cache hits remain authoritative. New
+facades keep their own prepared source until evaluation, without retaining it
+in normal parsed module records. Failed transformed CommonJS loads can retry.
+
+Node 24.15, standalone Mite and the embedded host passed direct require,
+named ESM exports, transformed reexports, byte views, cache/rollback and
+synchronous require of ESM. The rebuilt shared Firefly Release host passed
+the same functional fixture. All 172 standalone suites, the pristine Ladybird
+check and 28,553 documentation link checks passed on macOS ARM64. Fresh
+native Linux and Windows acceptance remains open for CommonJS load hooks.

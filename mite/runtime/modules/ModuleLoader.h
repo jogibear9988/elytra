@@ -8,6 +8,7 @@
 
 #include "core/GCCaptures.h"
 #include "modules/DataModule.h"
+#include "modules/ModuleSource.h"
 #include <AK/JsonValue.h>
 #include <AK/Variant.h>
 #include <LibGC/Root.h>
@@ -164,9 +165,16 @@ private:
 
     static std::optional<std::string> read_module_source(std::filesystem::path const&);
 
+    struct LoadHookOptions {
+        enum class Hint { Resolved, Ambiguous, Unspecified };
+        Hint format_hint { Hint::Resolved };
+        size_t source_byte_limit {};
+        bool from_require {};
+    };
+
     JS::ThrowCompletionOr<Utf16String> run_load_hooks(std::string const& identity,
         StringView format, JS::Value import_attributes, std::optional<std::string> const& source,
-        size_t source_byte_limit = 0, bool expose_format = true);
+        LoadHookOptions);
 
     JS::ThrowCompletionOr<JS::Value> load_commonjs(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent = nullptr, bool main = false);
@@ -174,8 +182,13 @@ private:
     JS::ThrowCompletionOr<JS::Value> require_es_module(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent);
 
+    struct CommonJSAnalysis {
+        CommonJSLoadSources sources;
+        std::unordered_map<std::string, std::vector<Utf16String>> names;
+    };
+
     JS::ThrowCompletionOr<std::vector<Utf16String>> commonjs_export_names(
-        std::filesystem::path const&, size_t depth = 0);
+        std::filesystem::path const&, size_t depth = 0, CommonJSAnalysis* = nullptr);
 
     JS::ThrowCompletionOr<JS::Value> commonjs_namespace_snapshot(
         std::filesystem::path const&, JS::Value names);
@@ -208,7 +221,8 @@ private:
         std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false,
-        JS::Value import_attributes = JS::js_undefined(), bool supplied_format = false);
+        JS::Value import_attributes = JS::js_undefined(), bool supplied_format = false,
+        bool from_require = false);
 
     Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(
         std::string const&);
@@ -242,6 +256,7 @@ private:
     GC::Root<JS::Object> m_commonjs_lexer;
     GC::Root<JS::Object> m_commonjs_esm_exports;
     std::unordered_map<std::string, std::vector<Utf16String>> m_commonjs_export_names;
+    CommonJSLoadSources const* m_prepared_commonjs_sources {};
     GC::Root<JS::Module> m_builtin_bridge;
     std::vector<GC::Root<JS::Object>> m_builtin_export_refreshers;
     GC::Root<JS::Module> m_host_bridge;

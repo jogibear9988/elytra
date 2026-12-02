@@ -15,6 +15,7 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/ScopeGuard.h>
+#include <AK/Utf16StringBuilder.h>
 #include <AK/Utf8View.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
@@ -364,6 +365,22 @@ static Utf16String commonjs_source(std::string_view source)
     return Utf16String::from_utf8_with_replacement_character(view(wrapped));
 }
 
+static Utf16String commonjs_source(Utf16View source)
+{
+    if (source.starts_with(u"\ufeff"sv))
+        source = source.substring_view(1);
+    if (source.starts_with(u"#!"sv)) {
+        auto end = source.find_code_unit_offset(u'\n');
+        source = source.substring_view(end.value_or(source.length_in_code_units()));
+    }
+
+    Utf16StringBuilder wrapped;
+    wrapped.append(u"(function(exports, require, module, __filename, __dirname) {\n"sv);
+    wrapped.append(source);
+    wrapped.append(u"\n})"sv);
+    return wrapped.to_string();
+}
+
 static bool parses_as_module(std::string const& source, JS::Realm& realm, StringView filename)
 {
     auto text = Utf16String::from_utf8_with_replacement_character(view(source));
@@ -558,8 +575,8 @@ JS::ThrowCompletionOr<DataModule::Result> ModuleLoader::data_module(
     VERIFY_NOT_REACHED();
 }
 
-JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
-    URL::URL const& url, bool require_esm, JS::Value import_attributes, bool supplied_format)
+JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url, bool require_esm,
+    JS::Value import_attributes, bool supplied_format, bool from_require)
 {
     auto identity = string(url.serialize());
     if (auto found = m_modules.find(identity); found != m_modules.end()) {
@@ -584,7 +601,10 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
         Utf16String text;
         if (m_load_hook_dispatcher && import_attributes.is_object()) {
             text = TRY(run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes,
-                std::move(data.source), DataModule::source_limit, supplied_format));
+                std::move(data.source),
+                { .format_hint = supplied_format ? LoadHookOptions::Hint::Resolved
+                                                 : LoadHookOptions::Hint::Unspecified,
+                    .source_byte_limit = DataModule::source_limit }));
         } else {
             text = Utf16String::from_utf8_with_replacement_character(view(data.source));
         }
@@ -651,15 +671,42 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
                             = MUST(vm.argument(0).as_string().utf16_string_view().to_byte_string());
                         auto name = std::u8string(
                             reinterpret_cast<char8_t const*>(bytes.characters()), bytes.length());
+                        // The immutable shim identifies its own source snapshot.
+                        // Move it into this synchronous evaluation and restore the
+                        // surrounding graph even if a nested load throws.
+                        std::unique_ptr<CommonJSLoadSources> prepared;
+                        auto previous = self->m_prepared_commonjs_sources;
+                        ScopeGuard restore = [&] { self->m_prepared_commonjs_sources = previous; };
+                        if (vm.argument(2).is_string()) {
+                            auto identity = string(
+                                vm.argument(2).as_string().utf16_string().to_well_formed_utf8());
+                            auto module = self->m_modules.find(identity);
+                            VERIFY(module != self->m_modules.end());
+                            auto* metadata
+                                = static_cast<ModuleSource*>(module->second->host_defined().ptr());
+                            prepared = std::move(metadata->commonjs_sources);
+                            self->m_prepared_commonjs_sources = prepared.get();
+                        }
+
                         return self->commonjs_namespace_snapshot(fs::path(name), vm.argument(1));
                     }),
-                2, "loadCommonJS"_utf16);
+                3, "loadCommonJS"_utf16);
             m_commonjs_bridge = JS::SyntheticModule::create_default_export_synthetic_module(
                 m_realm, bridge, "mite:internal/cjs")
                                     .ptr();
         }
 
-        auto scanned_names = commonjs_export_names(path);
+        std::optional<CommonJSAnalysis> analysis;
+        if (m_load_hook_dispatcher && import_attributes.is_object()) {
+            analysis.emplace();
+            auto hint = source.has_value() && !supplied_format ? LoadHookOptions::Hint::Ambiguous
+                                                               : LoadHookOptions::Hint::Resolved;
+            auto transformed = TRY(run_load_hooks(
+                identity, "commonjs"sv, import_attributes, source, { .format_hint = hint }));
+            analysis->sources.emplace(path_string(path), std::move(transformed));
+        }
+
+        auto scanned_names = commonjs_export_names(path, 0, analysis ? &*analysis : nullptr);
         std::vector<Utf16String> names;
         if (scanned_names.is_error()) {
             auto exception = scanned_names.error().value();
@@ -704,11 +751,15 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
         }
 
         list += ']';
+        auto plan = analysis ? AK::JsonValue(view(identity)).serialized() : "undefined"_string;
         auto shim = MUST(String::formatted(
-            "import load from 'mite:internal/cjs'; const snapshot = load({}, {}); "
+            "import load from 'mite:internal/cjs'; const snapshot = load({}, {}, {}); "
             "const value = snapshot[0]; {} export {{{}}};",
-            quoted, view(list), view(declarations), view(exports)));
+            quoted, view(list), plan, view(declarations), view(exports)));
         GC::Root metadata { m_vm.heap().allocate<ModuleSource>(identity) };
+        if (analysis)
+            metadata->commonjs_sources
+                = std::make_unique<CommonJSLoadSources>(std::move(analysis->sources));
         auto parsed = JS::SourceTextModule::parse(
             Utf16String::from_utf8(shim), m_realm, view(identity), {}, metadata.ptr());
         VERIFY(!parsed.is_error());
@@ -719,8 +770,14 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
     }
 
     Utf16String text;
-    if (m_load_hook_dispatcher && import_attributes.is_object() && extension != ".json") {
-        text = TRY(run_load_hooks(identity, "module"sv, import_attributes, source));
+    if (m_load_hook_dispatcher && (import_attributes.is_object() || from_require)
+        && extension != ".json") {
+        auto hint = LoadHookOptions::Hint::Resolved;
+        if ((source.has_value() || require_esm) && !supplied_format)
+            hint = from_require ? LoadHookOptions::Hint::Unspecified
+                                : LoadHookOptions::Hint::Ambiguous;
+        text = TRY(run_load_hooks(identity, "module"sv, import_attributes, source,
+            { .format_hint = hint, .from_require = from_require }));
     } else {
         if (!source.has_value())
             source = read_module_source(path);
@@ -1076,7 +1133,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
     // synchronous host hooks as import; no timer or promise jobs are drained.
     // An extensionless require has already selected ESM from the source,
     // independently of the package type used for ordinary imports.
-    GC::Root module { TRY(load(path_to_url(filename), filename.extension().empty())) };
+    GC::Root module { TRY(load(
+        path_to_url(filename), filename.extension().empty(), JS::js_undefined(), false, true)) };
     auto resolved = [&](JS::PromiseCapability& capability) -> JS::ThrowCompletionOr<void> {
         GC::Root promise { static_cast<JS::Promise&>(*capability.promise()) };
         promise->set_is_handled();
@@ -1149,7 +1207,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     fs::path const& filename, GC::Ptr<JS::Object> parent, bool main)
 {
     TRY(sync_commonjs_cache());
-    auto key = Utf16String::from_utf8_with_replacement_character(view(path_string(filename)));
+    auto filename_text = path_string(filename);
+    auto key = Utf16String::from_utf8_with_replacement_character(view(filename_text));
     auto cached = TRY(m_commonjs_cache->get(key));
     if (cached.is_object()) {
         GC::Root cached_module { cached.as_object() };
@@ -1162,27 +1221,45 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
         return error("ERR_MITE_UNSUPPORTED_NATIVE_ADDON", "Native Node addons are not supported");
     bool json = filename.extension() == ".json";
     GC::Root<JS::Script> compiled;
-    if (!json) {
+    Optional<Utf16String> transformed;
+    if (!json && m_prepared_commonjs_sources) {
+        auto prepared = m_prepared_commonjs_sources->find(filename_text);
+        if (prepared != m_prepared_commonjs_sources->end())
+            transformed = prepared->second;
+    }
+
+    if (!json && !transformed.has_value()) {
         auto type = TRY(explicit_es_module(filename, !main));
         if (type.value_or(false))
             return require_es_module(filename, parent);
+        auto file_url = string(path_to_url(filename).serialize());
+        if (m_loads_in_progress.contains(file_url))
+            return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + file_url);
+        auto run_hook = m_load_hook_dispatcher && !main;
+        std::optional<std::string> source;
         if (!type.has_value()) {
-            auto source = read_module_source(filename);
+            source = read_module_source(filename);
             if (!source.has_value())
-                return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
-            auto name = path_string(filename);
-            GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
-                string(path_to_url(filename).serialize())) };
+                return error("MODULE_NOT_FOUND", "Cannot read module " + filename_text);
+            GC::Root metadata { m_vm.heap().allocate<ModuleSource>(file_url) };
             auto parsed = JS::Script::parse(
-                commonjs_source(*source), m_realm, view(name), {}, metadata.ptr(), 0);
-            if (!parsed.is_error())
+                commonjs_source(*source), m_realm, view(filename_text), {}, metadata.ptr(), 0);
+            if (parsed.is_error()) {
+                if (m_require_module && parses_as_module(*source, m_realm, view(filename_text)))
+                    return require_es_module(filename, parent);
+                if (!run_hook)
+                    return m_vm.throw_completion<JS::SyntaxError>(
+                        parsed.error().first().to_utf16_string());
+            } else if (!run_hook) {
                 compiled = parsed.release_value().ptr();
-            else if (m_require_module && parses_as_module(*source, m_realm, view(name)))
-                return require_es_module(filename, parent);
-            else
-                return m_vm.throw_completion<JS::SyntaxError>(
-                    parsed.error().first().to_utf16_string());
+            }
         }
+
+        if (run_hook)
+            transformed = TRY(run_load_hooks(file_url, "commonjs"sv, JS::js_undefined(), source,
+                { .format_hint = type.has_value() ? LoadHookOptions::Hint::Resolved
+                                                  : LoadHookOptions::Hint::Unspecified,
+                    .from_require = true }));
     }
 
     GC::Root module { TRY(make_commonjs_module(filename, parent, main)) };
@@ -1207,13 +1284,20 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
             module->define_direct_property("exports"_utf16, value, JS::default_attributes);
         } else {
             if (!compiled) {
-                auto source = read_module_source(filename);
-                if (!source.has_value())
-                    return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
+                Utf16String wrapped;
+                if (transformed.has_value()) {
+                    wrapped = commonjs_source(transformed->utf16_view());
+                } else {
+                    auto source = read_module_source(filename);
+                    if (!source.has_value())
+                        return error("MODULE_NOT_FOUND", "Cannot read module " + filename_text);
+                    wrapped = commonjs_source(*source);
+                }
+
                 GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
                     string(path_to_url(filename).serialize())) };
-                auto parsed = JS::Script::parse(commonjs_source(*source), m_realm,
-                    view(path_string(filename)), {}, metadata.ptr(), 0);
+                auto parsed = JS::Script::parse(
+                    wrapped, m_realm, view(filename_text), {}, metadata.ptr(), 0);
                 if (parsed.is_error())
                     return m_vm.throw_completion<JS::SyntaxError>(
                         parsed.error().first().to_utf16_string());

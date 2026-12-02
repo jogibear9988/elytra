@@ -78,7 +78,7 @@ retained; no permanent synthetic-module root is added to the loader.
 
 require.resolve supports the actual options.paths lookup described below.
 CommonJS also uses the startup search roots described there.
-require.extensions and CommonJS load hooks remain unsupported.
+require.extensions remains unsupported.
 Source-analyzed CommonJS named exports are described below.
 Native Windows current-drive rooted paths and trailing backslashes pass the
 678c85e native gate. Existing platform-specific loader limits,
@@ -330,7 +330,7 @@ pinned Code-OSS device identity package passes local macOS checks. See
 
 ## registerHooks(options)
 
-Register synchronous `resolve` and [`load` hooks](#loading-local-es-modules-and-data-urls)
+Register synchronous `resolve` and [`load` hooks](#loading-sources)
 and receive an object with an idempotent `deregister()` method. Later
 registrations execute first in each chain. Local macOS Node/Mite and embedded-host
 GC tests pass. Resolve hooks passed native Linux at 6c613ec and Windows at
@@ -404,15 +404,15 @@ Asynchronous registration, worker inheritance and ASAR resolution are
 unavailable. The initial resolution design is in
 [ADR 0109](../architecture/0109-synchronous-resolve-hooks.md).
 
-### Loading local ES modules and data URLs
+### Loading sources
 
-A synchronous `load(url, context, nextLoad)` hook runs before parsing a new
-local ES module reached by a static or dynamic import. It receives the
-canonical file URL, the ESM format, import attributes and default export
-conditions. Call `nextLoad(url, context)` to read the original source or return
-`shortCircuit: true` to supply a replacement directly. The default load exposes
-UTF-8 source as a string. Return `format: 'module'` and a string or fixed,
-non-shared ArrayBuffer, TypedArray or DataView as `source`.
+A synchronous `load(url, context, nextLoad)` hook can transform local JavaScript
+loaded through import or require. It receives the canonical URL, available
+format hint, import attributes and default export conditions for the loading
+path. Call `nextLoad(url, context)` to read the original source or return
+`shortCircuit: true` to supply a replacement directly. The default loader
+exposes UTF-8 source as a string. Return the resolved format and a string or
+fixed, non-shared ArrayBuffer, TypedArray or DataView as `source`.
 
 ```js
 import { registerHooks } from 'node:module';
@@ -437,10 +437,16 @@ For data URLs, the initial context format is undefined unless the resolve chain
 supplies a concrete hint. The final result must retain the MIME-selected format
 and the existing [data-module limits](data-modules.md#limits-and-failures).
 
-File coverage is limited to existing files that the resolver already classifies
-as ESM. Use a resolve hook for redirects. CommonJS, file-backed JSON, builtin and
-host modules, and direct synchronous require use their existing loaders. Format
-switching and custom protocols remain unavailable.
+For CommonJS, the native loader uses the replacement for evaluation and for ESM
+named-export discovery. This includes statically discovered CommonJS reexports.
+The original file remains the module's cache key. A cached require reuses the
+existing exports. Synchronous require of ES modules uses the same load chain
+before evaluating a new ESM record. Top-level await and cyclic loader checks
+still apply.
+
+File coverage is limited to existing JavaScript modules. Use a resolve hook for
+redirects. File-backed JSON, builtins and native host modules use their existing
+loaders. Format switching and custom protocols remain unavailable.
 
 ## syncBuiltinESMExports()
 

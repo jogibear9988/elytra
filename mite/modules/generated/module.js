@@ -106,12 +106,12 @@ function createResolveHooks(host) {
     }
     return conditions;
   }
-  function dispatchLoad(url, format, importAttributes, originalSource, exposeFormat) {
+  function dispatchLoad(url, format, importAttributes, originalSource, formatHint, fromRequire) {
     const chain = hooks.filter((record) => record.load).map((record) => record.load);
     const context = {
-      format: exposeFormat ? format : void 0,
+      format: formatHint,
       importAttributes,
-      conditions: conditionsFor(false)
+      conditions: conditionsFor(fromRequire)
     };
     function invoke(index, input) {
       if (index < 0) {

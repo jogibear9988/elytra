@@ -58,7 +58,17 @@ def main():
         print("PASS actual host GC with registered/retained resolver continuations")
         (root / "load-target.mjs").write_text("export const value = 'original';\n")
         (root / "load-entry.mjs").write_text("invalid module text !\n")
-        for name in ["file-load.mjs", "data-load.mjs"]:
+        fixtures = {
+            "cjs-hook-direct.cjs": "exports.original = 17;",
+            "cjs-hook-inner.cjs": "invalid module text !",
+            "cjs-hook-reexport.cjs": "module.exports = require('./cjs-hook-inner.cjs');",
+            "cjs-hook-esm.mjs": "export default 'original';",
+            "cjs-hook-retry.cjs": "exports.original = 23;",
+            "cjs-hook-ambiguous.js": "exports.original = 12;",
+        }
+        for name, contents in fixtures.items():
+            (root / name).write_text(contents, encoding="utf-8")
+        for name in ["file-load.mjs", "data-load.mjs", "commonjs-load.mjs"]:
             source = root / name
             loaded = run(args.node, source, "--expose-gc")
             assert loaded == run(args.mite.resolve(), source, "--expose-gc")

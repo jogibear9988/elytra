@@ -3,7 +3,7 @@
 Implement the public node:module.registerHooks resolve contract against the actual
 native ESM and CommonJS resolvers. Code-OSS imports it in bootstrap-esm.ts; adding
 a throwing/no-op named export would hide an API gap. Resolve-only registration is
-an initial working slice. The later [local ESM load hook](../api/module.md#loading-local-es-modules-and-data-urls)
+an initial working slice. The later [source load hooks](../api/module.md#loading-sources)
 adds source transformations before parsing.
 
 Keep chain ordering, registration/deregistration and continuation closures in an

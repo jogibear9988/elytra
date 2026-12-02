@@ -10,8 +10,6 @@
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/ValueInlines.h>
 #include <LibJS/Script.h>
-#include <fstream>
-#include <iterator>
 
 namespace Mite {
 using namespace ModulePaths;
@@ -38,10 +36,11 @@ std::string ModuleLoader::quote_export_name(Utf16String const& name)
 }
 
 JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_names(
-    std::filesystem::path const& filename, size_t depth)
+    std::filesystem::path const& filename, size_t depth, CommonJSAnalysis* analysis)
 {
     auto identity = path_string(filename);
-    if (auto found = m_commonjs_export_names.find(identity); found != m_commonjs_export_names.end())
+    auto& names_cache = analysis ? analysis->names : m_commonjs_export_names;
+    if (auto found = names_cache.find(identity); found != names_cache.end())
         return found->second;
     if (depth > 512)
         return error("ERR_MITE_MODULE_LIMIT", "CommonJS reexport analysis depth exceeded");
@@ -58,18 +57,31 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
         m_commonjs_lexer = parser.as_object();
     }
 
-    std::ifstream input(filename, std::ios::binary);
-    if (!input)
-        return error("MODULE_NOT_FOUND", "Cannot read module " + identity);
-    std::string source(std::istreambuf_iterator<char>(input), {});
-    if (input.bad())
-        return error("MODULE_NOT_FOUND", "Error reading module " + identity);
-    if (source.starts_with("\xef\xbb\xbf"))
-        source.erase(0, 3);
-    GC::Root metadata { TRY(
-        JS::call(m_vm, m_commonjs_lexer.ptr(), JS::js_undefined(),
-            JS::PrimitiveString::create(
-                m_vm, Utf16String::from_utf8_with_replacement_character(view(source)))))
+    Optional<Utf16String> source;
+    if (analysis) {
+        auto prepared = analysis->sources.find(identity);
+        if (prepared == analysis->sources.end() && m_load_hook_dispatcher) {
+            auto url = string(path_to_url(filename).serialize());
+            auto transformed = TRY(run_load_hooks(url, "commonjs"sv, JS::js_undefined(), {},
+                { .format_hint = LoadHookOptions::Hint::Unspecified, .from_require = true }));
+            prepared = analysis->sources.emplace(identity, std::move(transformed)).first;
+        }
+
+        if (prepared != analysis->sources.end())
+            source = prepared->second;
+    }
+
+    if (!source.has_value()) {
+        auto contents = read_module_source(filename);
+        if (!contents.has_value())
+            return error("MODULE_NOT_FOUND", "Cannot read module " + identity);
+        source = Utf16String::from_utf8_with_replacement_character(view(*contents));
+    }
+
+    if (source->utf16_view().starts_with(u"\ufeff"sv))
+        source = Utf16String::from_utf16(source->utf16_view().substring_view(1));
+    GC::Root metadata { TRY(JS::call(m_vm, m_commonjs_lexer.ptr(), JS::js_undefined(),
+                                JS::PrimitiveString::create(m_vm, source.release_value())))
             .as_object() };
     GC::Root exports { TRY(metadata->get("exports"_utf16)).as_object() };
     GC::Root reexports { TRY(metadata->get("reexports"_utf16)).as_object() };
@@ -83,11 +95,11 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
     }
     // Publish direct names first to break cycles; do not retain references across
     // recursion because insertion into the native unordered_map can rehash it.
-    m_commonjs_export_names.emplace(identity, names);
+    names_cache.emplace(identity, names);
     bool complete = false;
     ScopeGuard rollback([&] {
         if (!complete)
-            m_commonjs_export_names.erase(identity);
+            names_cache.erase(identity);
     });
     count = TRY(JS::length_of_array_like(m_vm, *reexports));
     for (u64 i = 0; i < count; ++i) {
@@ -102,7 +114,7 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
             continue;
         if (TRY(is_es_module(target.path, true)))
             continue;
-        auto nested = commonjs_export_names(target.path, depth + 1);
+        auto nested = commonjs_export_names(target.path, depth + 1, analysis);
         if (nested.is_error())
             return nested.release_error();
 
@@ -112,7 +124,7 @@ JS::ThrowCompletionOr<std::vector<Utf16String>> ModuleLoader::commonjs_export_na
         }
     }
 
-    m_commonjs_export_names[identity] = names;
+    names_cache[identity] = names;
     complete = true;
     return names;
 }
