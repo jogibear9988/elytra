@@ -22707,3 +22707,20 @@ standalone Mite and Firefly's runtime-only entry on macOS ARM64. The
 test stage was cleaned after validation. Windows YAML, Python formatting
 and upstream integrity checks passed locally. The native Windows server
 run and full desktop/provider acceptance remain separate pending gates.
+
+## Verify the Designer server with standalone Windows Mite packages
+
+Windows run 46860588492 at b22d8460 passed the runtime suites, native PE
+closure and the extracted Mite ZIP checks. The Windows runtime workflow
+now also has a manual Designer server gate. It builds the bundled
+production app and runs its real HTTP entry using the verified Mite
+binary from the relocated ZIP with System32 on PATH. The test retains
+the existing asset, MIME, rejected path and HTTP method assertions. The
+desktop workflow still requires the separate renderer/window checks.
+
+A fresh bundled Designer passed the HTTP checks with standalone Mite on
+macOS ARM64 from a directory with spaces and Unicode. It served the
+Monaco worker, and the pruned dependency files returned 404. The test
+staging was removed. Workflow YAML parsing, Python formatting,
+release-artifact controls and the upstream pin check passed. Native
+Windows Designer server acceptance is pending.

@@ -47,7 +47,7 @@ def dll_providers(build):
     return by_name.values()
 
 
-def verify_extracted(archive, directory, revision):
+def verify_extracted(archive, directory, revision, *, designer_app=None):
     with zipfile.ZipFile(archive) as bundle:
         # Archive entries were written from the physical package inventory.
         bundle.extractall(directory)
@@ -75,9 +75,24 @@ def verify_extracted(archive, directory, revision):
     }
     if actual != recorded:
         raise ValueError("Extracted Mite bytes differ from the release inventory")
+    if designer_app:
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tooling/tests/test_designer.py"),
+                "--mite",
+                str(runtime),
+                "--app",
+                str(designer_app),
+                "--server-only",
+            ],
+            cwd=directory.parent,
+            env=environment,
+            check=True,
+        )
 
 
-def package_mite(build, archive, version):
+def package_mite(build, archive, version, *, designer_app=None):
     if sys.platform != "win32":
         raise RuntimeError("Mite packaging requires native Windows")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", version):
@@ -124,7 +139,9 @@ def package_mite(build, archive, version):
         candidate = root / "mite.zip"
         write_archive(tree, candidate)
         shutil.rmtree(tree)
-        verify_extracted(candidate, root / "Relocated Mite ü", pin["revision"])
+        verify_extracted(
+            candidate, root / "Relocated Mite ü", pin["revision"], designer_app=designer_app
+        )
         candidate.rename(archive)
 
 
@@ -133,8 +150,18 @@ def main():
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path, help="Destination ZIP")
     parser.add_argument("--version", required=True)
+    parser.add_argument(
+        "--designer-app",
+        type=Path,
+        help="Also test this built Designer's HTTP server after extraction",
+    )
     args = parser.parse_args()
-    package_mite(args.build.resolve(strict=True), args.output.absolute(), args.version)
+    package_mite(
+        args.build.resolve(strict=True),
+        args.output.absolute(),
+        args.version,
+        designer_app=args.designer_app.resolve(strict=True) if args.designer_app else None,
+    )
     print("Verified standalone Windows Mite ZIP:", args.output)
 
 

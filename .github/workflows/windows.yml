@@ -59,6 +59,10 @@ on:
         description: Run the pinned Code-OSS JSON language server with the native Windows Mite build
         type: boolean
         default: false
+      designer_server:
+        description: Test the bundled Designer HTTP server with Mite from its extracted native ZIP
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -162,13 +166,21 @@ jobs:
       - name: Record upstream integrity after native build
         if: always()
         run: python tooling/check_upstream.py
+      - name: Build the pinned production Designer for standalone package acceptance
+        if: inputs.designer_server
+        shell: pwsh
+        run: |
+          python tooling/build_designer.py --dependencies production --bundle 2>&1 | Tee-Object build/windows/designer-build.log
+          if ($LASTEXITCODE) { throw 'Bundled Designer production build failed' }
       - name: Package standalone Mite and verify it after extraction
         shell: pwsh
         run: |
           cargo fetch --locked --manifest-path mite/rust/Cargo.toml
           if ($LASTEXITCODE) { throw 'Standalone Rust notice sources unavailable' }
           $version = "0.1.0-dev.$env:GITHUB_RUN_NUMBER"
-          python tooling/package_mite_windows.py --build build/windows --output "build/mite-windows-candidate/mite-v$version-windows-x64.zip" --version $version
+          $designer = @()
+          if ("${{ inputs.designer_server }}" -eq 'true') { $designer = @('--designer-app', 'build/designer-app') }
+          python tooling/package_mite_windows.py --build build/windows --output "build/mite-windows-candidate/mite-v$version-windows-x64.zip" --version $version @designer
           if ($LASTEXITCODE) { throw 'Standalone Mite package acceptance failed' }
       - name: Upload verified standalone Windows Mite ZIP
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -194,6 +206,7 @@ jobs:
             build/windows/windows-ctest.xml
             build/windows/native-startup.log
             build/windows/code-oss-json-*.log
+            build/windows/designer-build.log
             build/windows/tls-native.log
             build/windows/https-native.log
             build/windows/bin/mite-startup-probe.pdb

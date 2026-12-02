@@ -659,8 +659,17 @@ The workflow extracts
 the ZIP under a fresh Unicode path, verifies the file hashes, reads the
 LibJS revision and exercises an ICU converter with only System32 on PATH.
 The native [PE relocation fixture](https://github.com/jogibear9988/elytra/actions/runs/45006353591)
-passes the System32 resolution and mismatched-host checks. The complete
-standalone ZIP rerun is pending.
+passes the System32 resolution and mismatched-host checks. The standalone
+ZIP and runtime suite passed at `b22d8460`.
+[Native Windows CI](https://github.com/jogibear9988/elytra/actions/runs/46860588492)
+
+The manual Windows runtime workflow also accepts `designer_server: true`.
+It builds the bundled production Designer and uses the relocated package's
+`mite.exe` to serve the pinned app. The probe checks the HTML, application
+script, Monaco worker, data assets, read-only methods and path rejection.
+The archive is uploaded after the requested acceptance checks pass. The
+first hosted Designer server run is pending. Native Designer window and
+renderer acceptance remain separate gates.
 
 In the native developer environment, use the same standalone SDK and
 pinned sources as CI.
