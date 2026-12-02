@@ -22063,3 +22063,17 @@ with the delayed fixture. The explicit completion title produced the
 real rendered text and confirmed the blocked Node import and absent Mite
 globals. The screenshot and separate helper checks passed. Fresh
 native Linux sandbox/renderer verification remains open.
+
+## Verify nested atomic replacement through the native recursive watcher
+
+The pinned Code-OSS watcher imports @parcel/watcher 2.5.6. Running that
+installed package on Mite reproduced the absent native binding, while
+a separate process replacing a nested file produced the expected relative
+rename event through Mite's existing recursive fs.watch on macOS ARM64.
+
+The native watcher suite now requires both a nested content write and an
+atomic replacement, checks both relative paths and verifies the replacement
+bytes. The complete event watcher differential passed on macOS against
+Node 24.15. Windows acceptance remains open and Linux recursive fs.watch
+continues to refuse explicitly. Wiring an actual watcher backend through
+the original Code-OSS consumer and passing the editor reload remain open.

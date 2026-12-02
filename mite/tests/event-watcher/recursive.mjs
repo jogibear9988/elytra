@@ -6,13 +6,15 @@ if (process.platform !== 'darwin' && process.platform !== 'win32') {
 } else {
   fs.mkdirSync('recursive/nested', { recursive: true });
   fs.writeFileSync('recursive/nested/child.txt', 'baseline');
-  let observed = false;
+  fs.writeFileSync('recursive/nested/replaced.txt', 'before');
+  fs.writeFileSync('recursive/nested/staging.tmp', 'after');
+  const observed = new Set();
   const watcher = fs.watch('recursive', { recursive: true, persistent: false }, (kind, name) => {
     if (kind !== 'change' && kind !== 'rename') {
       throw Error('Invalid recursive event');
     }
-    if (name !== null && name.split(path.sep).join('/') === 'nested/child.txt') {
-      observed = true;
+    if (name !== null) {
+      observed.add(name.split(path.sep).join('/'));
     }
   });
 
@@ -20,14 +22,26 @@ if (process.platform !== 'darwin' && process.platform !== 'win32') {
     throw error;
   });
 
-  fs.appendFileSync('recursive/nested/child.txt', '-changed');
-  const deadline = Date.now() + 3500;
-  while (!observed && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  try {
+    fs.appendFileSync('recursive/nested/child.txt', '-changed');
+    fs.renameSync('recursive/nested/staging.tmp', 'recursive/nested/replaced.txt');
+    const deadline = Date.now() + 3500;
+    while (
+      (!observed.has('nested/child.txt') || !observed.has('nested/replaced.txt')) &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    if (!observed.has('nested/child.txt') || !observed.has('nested/replaced.txt')) {
+      throw Error(
+        'Actual nested events for a write and atomic replacement were not both delivered'
+      );
+    }
+    if (fs.readFileSync('recursive/nested/replaced.txt', 'utf8') !== 'after') {
+      throw Error('Atomic replacement changed the existing watched file incorrectly');
+    }
+    console.log('PASS native recursive write and atomic replacement with relative filenames');
+  } finally {
+    watcher.close();
   }
-  watcher.close();
-  if (!observed) {
-    throw Error('Actual nested native event with relative filename missing');
-  }
-  console.log('PASS native recursive nested event and relative filename');
 }
