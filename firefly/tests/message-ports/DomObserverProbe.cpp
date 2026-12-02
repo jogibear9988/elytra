@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
@@ -91,12 +90,9 @@ public:
     virtual bool dispatch_event(Web::DOM::Event& event) override
     {
         m_delivery.early_close |= m_delivery.closing->closed.load();
-        if (!is<H::MessageEvent>(event)) {
-            m_delivery.wrong_data = true;
-        } else {
-            auto value = static_cast<H::MessageEvent&>(event).data();
-            m_delivery.wrong_data |= !value.is_number() || value.as_double() != 4242;
-        }
+        auto value = O::message_payload(event);
+        m_delivery.wrong_data |= !value.has_value() || !value->is_number()
+            || value->as_double() != 4242;
 
         ++m_delivery.count;
         return true;

@@ -22111,3 +22111,10 @@ watcher stays in Mite and requires no Code-OSS or Ladybird changes.
 All standalone Mite CTest suites and the focused watcher checks passed
 on macOS ARM64. Hosted native Linux validation is required for the
 inotify implementation and the new subtree-move regression.
+
+## Keep real DOM port regression tests on the refreshed SDK
+
+The native port probe reads Rust-backed MessageEvent payloads through
+Firefly's typed observer. The mixed-traffic fixture embeds its page-owned
+script so the test runs with the regular renderer sandbox. The native
+probe and all six offscreen renderer scenarios passed on macOS ARM64.
