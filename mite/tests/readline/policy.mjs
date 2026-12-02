@@ -15,7 +15,7 @@ function refuses(action, code) {
 }
 
 const input = new PassThrough();
-for (const options of [{ terminal: true }, { completer: () => [] }, { historySize: 10 }]) {
+for (const options of [{ terminal: true }, { completer: () => [] }, { escapeCodeTimeout: 12 }]) {
   refuses(() => readline.createInterface({ input, ...options }), 'ERR_MITE_UNSUPPORTED_API');
 }
 if (input.listenerCount('data')) {

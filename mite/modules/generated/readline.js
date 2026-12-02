@@ -215,9 +215,18 @@ function createReadlineModule(host) {
         options = { input, output, completer, terminal };
       }
       for (const key of Object.keys(options)) {
-        if (!["input", "output", "terminal", "crlfDelay", "prompt", "signal", "completer"].includes(
-          key
-        )) {
+        if (![
+          "input",
+          "output",
+          "terminal",
+          "crlfDelay",
+          "prompt",
+          "signal",
+          "completer",
+          "history",
+          "historySize",
+          "removeHistoryDuplicates"
+        ].includes(key)) {
           unavailable(`option ${key}`);
         }
       }
@@ -234,6 +243,19 @@ function createReadlineModule(host) {
       }
       if (options.completer !== void 0) {
         unavailable("completion");
+      }
+      const history = options.history === void 0 ? [] : options.history;
+      if (!Array.isArray(history)) {
+        invalid("history must be an array");
+      }
+      const historySize = options.historySize === void 0 ? 30 : options.historySize;
+      if (typeof historySize !== "number") {
+        invalid("historySize must be a number");
+      }
+      if (Number.isNaN(historySize) || historySize < 0) {
+        throw Object.assign(new RangeError("historySize must be at least zero"), {
+          code: "ERR_OUT_OF_RANGE"
+        });
       }
       const delay = options.crlfDelay === void 0 ? 100 : options.crlfDelay;
       if (typeof delay !== "number" || Number.isNaN(delay) || delay < 0) {
@@ -264,6 +286,8 @@ function createReadlineModule(host) {
       this.input = input;
       this.output = output;
       this.terminal = false;
+      this.history = history;
+      this.historySize = historySize;
       state.parser = createParser(StringDecoder, Math.max(100, delay), (line) => {
         if (state.closed) {
           return false;

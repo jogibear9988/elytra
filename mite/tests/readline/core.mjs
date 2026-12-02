@@ -1,4 +1,5 @@
 /** Independent expectations for real stream framing and interface lifecycle. */
+import assert from 'node:assert/strict';
 import { createInterface, Interface } from 'node:readline';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { createRequire } from 'node:module';
@@ -147,3 +148,40 @@ check(breakInput.listenerCount('data') === 0, 'explicit close cleanup');
 console.log(
   'PASS readline UTF-8/CRLF/EOF, delay, events, question, abort and bounded async line iteration'
 );
+
+// The language client reads child output with explicit nonterminal history disabled.
+const logStream = new PassThrough();
+const initialHistory = ['preexisting'];
+const logLines = createInterface({
+  input: logStream,
+  terminal: false,
+  crlfDelay: Infinity,
+  history: initialHistory,
+  historySize: 0,
+  removeHistoryDuplicates: true
+});
+assert.equal(logLines.history, initialHistory);
+assert.equal(logLines.historySize, 0);
+const logs = [];
+
+logLines.on('line', (line) => logs.push(line));
+
+const logClosed = new Promise((resolve) => logLines.once('close', resolve));
+logStream.end('language server stderr\r\n');
+await logClosed;
+assert.deepEqual(logs, ['language server stderr']);
+assert.deepEqual(logLines.history, ['preexisting']);
+for (const [options, code] of [
+  [{ history: 'wrong' }, 'ERR_INVALID_ARG_TYPE'],
+  [{ historySize: '0' }, 'ERR_INVALID_ARG_TYPE'],
+  [{ historySize: -1 }, 'ERR_OUT_OF_RANGE'],
+  [{ historySize: NaN }, 'ERR_OUT_OF_RANGE']
+]) {
+  const unused = new PassThrough();
+
+  assert.throws(() => createInterface({ input: unused, terminal: false, ...options }), {
+    code
+  });
+
+  assert.equal(unused.listenerCount('data'), 0);
+}

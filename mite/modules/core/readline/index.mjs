@@ -28,9 +28,18 @@ export default function createReadlineModule(host) {
       }
       for (const key of Object.keys(options)) {
         if (
-          !['input', 'output', 'terminal', 'crlfDelay', 'prompt', 'signal', 'completer'].includes(
-            key
-          )
+          ![
+            'input',
+            'output',
+            'terminal',
+            'crlfDelay',
+            'prompt',
+            'signal',
+            'completer',
+            'history',
+            'historySize',
+            'removeHistoryDuplicates'
+          ].includes(key)
         ) {
           unavailable(`option ${key}`);
         }
@@ -54,6 +63,19 @@ export default function createReadlineModule(host) {
       }
       if (options.completer !== undefined) {
         unavailable('completion');
+      }
+      const history = options.history === undefined ? [] : options.history;
+      if (!Array.isArray(history)) {
+        invalid('history must be an array');
+      }
+      const historySize = options.historySize === undefined ? 30 : options.historySize;
+      if (typeof historySize !== 'number') {
+        invalid('historySize must be a number');
+      }
+      if (Number.isNaN(historySize) || historySize < 0) {
+        throw Object.assign(new RangeError('historySize must be at least zero'), {
+          code: 'ERR_OUT_OF_RANGE'
+        });
       }
       const delay = options.crlfDelay === undefined ? 100 : options.crlfDelay;
       if (typeof delay !== 'number' || Number.isNaN(delay) || delay < 0) {
@@ -84,6 +106,9 @@ export default function createReadlineModule(host) {
       this.input = input;
       this.output = output;
       this.terminal = false;
+      // Node exposes the initial history in nonterminal mode without recording lines.
+      this.history = history;
+      this.historySize = historySize;
       state.parser = createParser(StringDecoder, Math.max(100, delay), (line) => {
         if (state.closed) {
           return false;

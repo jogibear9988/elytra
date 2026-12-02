@@ -22594,3 +22594,17 @@ a real nested marker event before testing the separate file write and
 atomic replacement. It still requires both expected file events and
 the replaced file's actual contents. The native Node/Mite watcher suite
 passed after the change. Production watcher behavior is unchanged.
+
+## Accept nonterminal readline history options used by language clients
+
+The unmodified Code-OSS JSON language client reached its IPC server
+launch but threw while constructing the server's stderr reader. Its
+installed vscode-languageclient passes terminal:false, crlfDelay:Infinity
+and historySize:0 to readline. Mite now accepts the nonterminal history
+options, validates their input types and exposes the initial history and
+its size without recording any lines. No application overlay is involved.
+
+Node 24.15, Mite and the embedded host passed the readline differential,
+including actual line delivery with history disabled, initial array
+identity, invalid size/type errors and listener ownership. The original
+editor language workflow will be rerun against the rebuilt Firefly host.

@@ -70,9 +70,13 @@ invent a response. Question option objects, completion/history/key handling and 
 Promise question API are unavailable; multi-consumer/question combinations and full
 Node overload/coercion parity are not claimed.
 
-Supported options are input, output, terminal:false, crlfDelay, prompt and signal.
+Supported options are input, output, terminal:false, crlfDelay, prompt and signal,
+plus the nonterminal history options. An initial history array and historySize
+are exposed on the interface. The size defaults to 30. Nonterminal input never
+adds lines to history, so removeHistoryDuplicates has no effect. This permits
+line-framed child logs with terminal:false and historySize:0.
 A requested terminal or output reporting isTTY rejects with ERR_MITE_UNSUPPORTED_API.
-Completion/history and other options also reject explicitly. emitKeypressEvents,
+Completion and other unsupported options also reject explicitly. emitKeypressEvents,
 cursorTo, moveCursor, clearLine, clearScreenDown, interface.write and getCursorPos
 are explicit unsupported methods. Raw terminal modes, TTY signals, readline/promises,
 full field/disposal/constructor parity and interactive shell acceptance remain open.
