@@ -15,6 +15,7 @@ request/reply and bounded bidirectional events.
 | [getURL()](#contentsgeturl) | string | Observe the current URL |
 | [getTitle()](#contentsgettitle) | string | Observe the document title |
 | [getOSProcessId()](#contentsgetosprocessid) | number | Query the native renderer PID |
+| [setBackgroundThrottling/getBackgroundThrottling](#background-throttling) | undefined / boolean | Control renderer scheduling while the native window is hidden |
 | [setZoomFactor/getZoomFactor, setZoomLevel/getZoomLevel](#browser-zoom) | undefined / number | Native browser scale and logarithmic zoom level |
 | [send(channel, ...args)](ipc.md#webcontentssendchannel-args) | undefined | Native current-document event to isolated preload |
 | isOffscreen() | boolean | False for supported native window/view presentation; throws after destruction |
@@ -203,6 +204,29 @@ Native mainFrame identity and the shared IPC senderFrame proxy are described in
 [webFrameMain](web-frame-main.md). They no longer require an initial preload IPC
 message. Per-frame execution and full frame-host lifecycle remain unsupported.
 
+
+## Background throttling
+
+`setBackgroundThrottling(allowed)` changes how Ladybird schedules the page when
+its native window is hidden. `getBackgroundThrottling()` reads the Boolean setting
+for this WebContents. The read/write `backgroundThrottling` property calls the
+same methods. The setting defaults to `true` and can be set at construction in
+`webPreferences` on BrowserWindow and WebContentsView.
+
+```js
+const window = new BrowserWindow({
+  webPreferences: { backgroundThrottling: false }
+});
+window.webContents.setBackgroundThrottling(true);
+```
+
+With throttling disabled, the page reports `document.visibilityState` as
+`visible` and continues to receive animation frames while the native window
+is hidden. A displayed child with throttling disabled also keeps its host
+and displayed sibling views active. An explicitly hidden or detached child
+applies its own setting. Physical visibility still controls permission presence.
+The setter throws `ERR_INVALID_ARG_TYPE` for values other than Booleans.
+Renderer scheduling is verified with the Qt offscreen backend on macOS ARM64.
 
 ## Browser zoom
 

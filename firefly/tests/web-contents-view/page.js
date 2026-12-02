@@ -4,6 +4,13 @@ let sampleCount = 0;
 
 viewFixture.onSample(async (request) => {
   try {
+    if (request.visibilityOnly) {
+      if (request.frame) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      await viewFixture.report({ token: request.token, visibility: document.visibilityState });
+      return;
+    }
     const copies = await Promise.all(
       Array.from({ length: 8 }, async (_value, index) => {
         const bytes = new Uint8Array(4096);

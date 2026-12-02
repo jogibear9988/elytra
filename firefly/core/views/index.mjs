@@ -117,7 +117,8 @@ export default function createViews(
           prefs.additionalArguments,
           prefs.zoomFactor,
           prefs.autoplayPolicy,
-          prefs.selection?.id
+          prefs.selection?.id,
+          prefs.backgroundThrottling
         ),
         enumerable: true
       });

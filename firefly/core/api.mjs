@@ -625,6 +625,27 @@ export default function createFireflyApi(
       return native.pid(this.id);
     }
 
+    getBackgroundThrottling() {
+      alive(this._window);
+      return native.contentsBackgroundThrottling(this.id);
+    }
+
+    setBackgroundThrottling(allowed) {
+      alive(this._window);
+      if (typeof allowed !== 'boolean') {
+        throw error('ERR_INVALID_ARG_TYPE', 'backgroundThrottling must be a boolean');
+      }
+      native.setContentsBackgroundThrottling(this.id, allowed);
+    }
+
+    get backgroundThrottling() {
+      return this.getBackgroundThrottling();
+    }
+
+    set backgroundThrottling(allowed) {
+      this.setBackgroundThrottling(allowed);
+    }
+
     setZoomFactor(factor) {
       alive(this._window);
       native.setContentsZoom(this.id, zoom.factor(factor));
@@ -866,7 +887,8 @@ export default function createFireflyApi(
           prefs.autoplayPolicy,
           titleBarOverlay,
           prefs.selection.id,
-          alwaysOnTop
+          alwaysOnTop,
+          prefs.backgroundThrottling
         )
       });
       this.webContents = new WebContents(this, contentsToken, prefs.selection.session);

@@ -16,6 +16,7 @@ export default function createWebPreferences(
     }
     let zoomFactor = 1;
     let autoplayPolicy;
+    let backgroundThrottling;
     for (const key of Object.keys(prefs)) {
       if (
         key === 'preload' ||
@@ -52,6 +53,17 @@ export default function createWebPreferences(
       }
       if (key === 'zoomFactor') {
         zoomFactor = zoom.factor(prefs[key]);
+        continue;
+      }
+      if (key === 'backgroundThrottling') {
+        const value = prefs[key];
+        if (typeof value !== 'boolean') {
+          throw error(
+            'ERR_INVALID_ARG_TYPE',
+            'webPreferences.backgroundThrottling must be a boolean'
+          );
+        }
+        backgroundThrottling = value;
         continue;
       }
       if (key === 'spellcheck') {
@@ -109,6 +121,7 @@ export default function createWebPreferences(
       additionalArguments,
       zoomFactor,
       ...(selection === undefined ? {} : { selection }),
+      ...(backgroundThrottling === undefined ? {} : { backgroundThrottling }),
       ...(autoplayPolicy === undefined ? {} : { autoplayPolicy })
     };
   };

@@ -18,8 +18,10 @@ set_property(
              "${LADYBIRD_SOURCE_DIR}/Libraries/LibWebView/ViewImplementation.cpp")
 firefly_replace_source(LibWebView "Libraries/LibWebView/ViewImplementation.cpp"
                        "${canvas_ui_output}/ViewImplementation.cpp")
-target_sources(LibWebView PRIVATE "${CMAKE_CURRENT_LIST_DIR}/UI.cpp"
-                                  "${FIREFLY_SOURCE_DIR}/firefly/native/zoom/View.cpp")
+target_sources(
+    LibWebView
+    PRIVATE "${CMAKE_CURRENT_LIST_DIR}/UI.cpp" "${FIREFLY_SOURCE_DIR}/firefly/native/zoom/View.cpp"
+            "${FIREFLY_SOURCE_DIR}/firefly/native/scheduling/View.cpp")
 target_include_directories(LibWebView PRIVATE "${FIREFLY_SOURCE_DIR}/firefly")
 add_custom_target(
     check-firefly-canvas-ui

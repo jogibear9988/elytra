@@ -1,4 +1,4 @@
-/** Batched real-renderer ownership acceptance. Every native window remains hidden. */
+/** Batched real-renderer ownership acceptance, including visibility with Qt offscreen. */
 import { app, BrowserWindow, WebContentsView, webContents, ipcMain } from 'firefly';
 import path from 'node:path';
 
@@ -67,14 +67,33 @@ ipcMain.handle('view:report', (event, report) => {
   return true;
 });
 
+function reportFrom(entry, options = {}) {
+  const token = ++sequence;
+  const report = new Promise((resolve) => requests.set(token, { entry, resolve }));
+  entry.contents.send('view:sample', { token, ...options });
+  return report;
+}
+
+async function expectVisibility(entry, visibility, frame = false) {
+  const deadline = Date.now() + 3500;
+  let observed;
+  do {
+    const report = await reportFrom(entry, { visibilityOnly: true, frame });
+    check(!report.error, report.error);
+    observed = report.visibility;
+    if (observed === visibility) {
+      return;
+    }
+    await wait(30);
+  } while (Date.now() < deadline);
+  throw Error(entry.identity + ' visibility: expected ' + visibility + ', got ' + observed);
+}
+
 async function sample(entry, title, width, height) {
   const deadline = Date.now() + 3500;
   let observed;
   do {
-    const token = ++sequence;
-    const pending = new Promise((resolve) => requests.set(token, { entry, resolve }));
-    entry.contents.send('view:sample', { token });
-    const report = await pending;
+    const report = await reportFrom(entry);
     observed = report;
     check(!report.error, report.error);
     check(
@@ -123,17 +142,30 @@ app
   .then(async () => {
     stage = 'hidden host creation';
     const first = new BrowserWindow({ show: false, width: 500, height: 350 });
-    const second = new BrowserWindow({ show: false, width: 500, height: 350 });
+    const second = new BrowserWindow({
+      show: false,
+      width: 500,
+      height: 350,
+      webPreferences: { backgroundThrottling: false }
+    });
     windows.push(first, second);
     check(first.contentView.children.length === 0, 'Primary contents is outside overlay children');
+    check(second.webContents.getBackgroundThrottling() === false, 'Constructor schedules awake');
+    second.webContents.setBackgroundThrottling(true);
     for (const identity of ['A', 'B']) {
       const view = new WebContentsView({
         webPreferences: {
           preload: path.join(directory, 'preload.cjs'),
+          backgroundThrottling: identity === 'A',
           additionalArguments: ['--view-fixture=' + identity]
         }
       });
       const contents = view.webContents;
+      check(
+        contents.getBackgroundThrottling() === (identity === 'A'),
+        'View constructor controls scheduling'
+      );
+      contents.setBackgroundThrottling(true);
       entries.push({ identity, view, contents, id: contents.id, ready: false });
       check(
         JSON.stringify(view.getBounds()) === JSON.stringify({ x: 0, y: 0, width: 0, height: 0 }) &&
@@ -197,6 +229,40 @@ app
       'Actual Ladybird/Electron renderer PIDs'
     );
     check(a.contents.getOwnerBrowserWindow() === first, 'Initial view owner');
+    if (limited && process.argv.includes('--elytra-test-offscreen-visibility')) {
+      stage = 'native background scheduling';
+      check(first.webContents.backgroundThrottling === true, 'Throttling is enabled by default');
+      let invalid;
+      try {
+        a.contents.setBackgroundThrottling('false');
+      } catch (error) {
+        invalid = error;
+      }
+      check(
+        invalid?.code === 'ERR_INVALID_ARG_TYPE' && a.contents.getBackgroundThrottling(),
+        'Invalid values preserve scheduling'
+      );
+      first.show();
+      await expectVisibility(a, 'visible');
+      first.hide();
+      await expectVisibility(a, 'hidden');
+      await expectVisibility(b, 'hidden');
+      a.contents.setBackgroundThrottling(false);
+      check(a.contents.backgroundThrottling === false, 'Method updates property');
+      check(b.contents.getBackgroundThrottling() === true, 'Sibling keeps its configured value');
+      await expectVisibility(a, 'visible', true);
+      await expectVisibility(b, 'visible', true);
+      check(!first.isVisible(), 'Scheduling leaves the native window hidden');
+      a.view.setVisible(false);
+      await expectVisibility(b, 'hidden');
+      a.view.setVisible(true);
+      await expectVisibility(b, 'visible');
+      a.contents.backgroundThrottling = true;
+      check(a.contents.getBackgroundThrottling() === true, 'Property updates method');
+      await expectVisibility(a, 'hidden');
+      await expectVisibility(b, 'hidden');
+      console.log('PASS native background visibility, animation frames and displayed siblings');
+    }
     stage = 'native reparent and resize';
     second.contentView.addChildView(a.view);
     check(

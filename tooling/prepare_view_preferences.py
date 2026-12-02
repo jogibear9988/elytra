@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose canvas, zoom, and native tab session ownership without modifying Ladybird."""
+"""Compose canvas, zoom, scheduling, and native tab session ownership without modifying Ladybird."""
 
 import argparse
 import hashlib
@@ -17,6 +17,7 @@ PREFIX = (
     '#include "native/zoom/View.h"\n'
     '#include "native/session/Selection.h"\n'
     '#include "native/protocol/files/ReadScope.h"\n'
+    '#include "native/scheduling/View.h"\n'
 )
 NEEDLE = "void ViewImplementation::apply_zoom_for_current_host()\n{\n"
 REPLACEMENT = NEEDLE + "    if (Firefly::Zoom::owns_view(*this))\n        return;\n"
@@ -31,6 +32,41 @@ BROWSER_NAVIGATE = (
     "    Firefly::LocalFiles::begin_browser_navigation(traversable(), move(navigation));"
 )
 VIEW_SEAMS = (
+    (
+        "    traversable.set_view({}, *this);\n"
+        "    traversable.set_system_visibility_state(system_visibility_state);",
+        "    traversable.set_view({}, *this);\n"
+        "    auto visibility = Firefly::ViewScheduling::update_visibility(*this, system_visibility_state);\n"
+        "    traversable.set_system_visibility_state(visibility.effective);",
+    ),
+    (
+        "ViewImplementation::~ViewImplementation()\n{\n",
+        "ViewImplementation::~ViewImplementation()\n{\n"
+        "    Firefly::ViewScheduling::forget(*this);\n",
+    ),
+    (
+        """void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState visibility_state)
+{
+    if (traversable().system_visibility_state() == visibility_state)
+        return;
+""",
+        """void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState visibility_state)
+{
+    auto update = Firefly::ViewScheduling::update_visibility(*this, visibility_state);
+    visibility_state = update.effective;
+    if (traversable().system_visibility_state() == visibility_state) {
+        if (update.physical_changed)
+            report_permission_presence();
+        return;
+    }
+""",
+    ),
+    (
+        "    auto visible = traversable().system_visibility_state() == Web::HTML::VisibilityState::Visible;\n"
+        "    session().permission_manager->set_view_presence(view_id(), permission_origin(), visible);",
+        """    auto physical = Firefly::ViewScheduling::physical_visibility(*this, traversable().system_visibility_state());
+    session().permission_manager->set_view_presence(view_id(), permission_origin(), physical == Web::HTML::VisibilityState::Visible);""",
+    ),
     (
         NAVIGATE + "\n    if (traversable().has_uncommitted_navigation())",
         BROWSER_NAVIGATE + "\n    if (traversable().has_uncommitted_navigation())",
@@ -79,7 +115,7 @@ def revert(output):
         raise ValueError("Review view preferences adapter reversal")
     for seam, replacement in VIEW_SEAMS:
         if output.count(replacement) != 1:
-            raise ValueError("Review native tab session reversal")
+            raise ValueError("Review native view preference reversal")
         output = output.replace(replacement, seam)
     return (
         output.removeprefix(PREFIX + canvas.PREFIX)
@@ -95,7 +131,7 @@ def adapt(original):
     output = PREFIX + canvas.adapt(original).replace(NEEDLE, REPLACEMENT)
     for seam, replacement in VIEW_SEAMS:
         if output.count(seam) != 1 or replacement in output:
-            raise ValueError("Review native tab session seam after upstream change")
+            raise ValueError("Review native view preference seam after upstream change")
         output = output.replace(seam, replacement)
     if revert(output) != original:
         raise ValueError("View preferences adapter changed unrelated source bytes")

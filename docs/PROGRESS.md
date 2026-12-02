@@ -22514,3 +22514,21 @@ The complete corrected constructor fixture, including invalid exit
 codes and missing-file handling, passed on the existing macOS ARM64
 offscreen runtime. The optimized hosted packaging and release gates
 remain pending.
+
+## Keep hidden WebContents active on request
+
+Firefly now supports the Boolean background-throttling preference, methods
+and property on BrowserWindow and WebContentsView. The native adapter uses
+Ladybird's visibility and scheduling paths while preserving the physical
+visibility used by permission presence. Displayed sibling views follow
+their host's scheduling override. The pinned checkout remains byte-for-byte
+unchanged.
+
+The macOS ARM64 offscreen build and real WebContentsView acceptance passed.
+The test exercised both constructors, rejected invalid values, observed
+actual Page Visibility and animation frames while the native window stayed
+hidden, and restored ordinary throttling. It also passed the existing
+native reparenting, geometry, binary IPC and lifetime checks. Code-OSS and
+other platform acceptance for this API remain pending. The independent
+optimized macOS release candidate with the title-bar fixture fix is run
+46854306410.

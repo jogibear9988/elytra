@@ -131,7 +131,7 @@ GC::Ref<JS::Object> Bridge::Impl::install()
     host->define_native_function(realm, "replyIpc"_utf16,
         native_binding<&Impl::native_host_reply_ipc>(), 6, JS::default_attributes);
     host->define_native_function(realm, "create"_utf16, native_binding<&Impl::native_host_create>(),
-        19, JS::default_attributes);
+        20, JS::default_attributes);
     host->define_native_function(realm, "destroy"_utf16,
         native_binding<&Impl::native_host_destroy>(), 1, JS::default_attributes);
     host->define_native_function(realm, "destroyNow"_utf16,
@@ -389,7 +389,7 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_create(JS::VM& vm)
         background, limits,
         first_mouse.is_undefined() ? Optional<bool> {} : Optional<bool> { first_mouse.as_bool() },
         hidden_title_bar, zoom_factor, autoplay_policy, title_bar_overlay,
-        TRY(read_partition(vm, 17)), always_on_top);
+        TRY(read_partition(vm, 17)), always_on_top, TRY(read_background_throttling(vm, 19)));
     if (id.has<WindowCreationError>()) {
         if (id.get<WindowCreationError>() == WindowCreationError::TitleBarPolicy)
             return preload_error(vm, "ERR_FIREFLY_WINDOW_TITLE_BAR",

@@ -24,6 +24,8 @@ def batch(binary, root, reference, platform):
     command = [str(binary.resolve()), str(root / "main.mjs")]
     if not reference:
         command.append("--force-cpu-painting")
+        if platform == "offscreen":
+            command.append("--elytra-test-offscreen-visibility")
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -41,6 +43,8 @@ def batch(binary, root, reference, platform):
             stderr,
         )
         assert "VERIFICATION FAILED" not in stderr, stderr
+        if not reference and platform == "offscreen":
+            assert "PASS native background visibility" in stdout, (stdout, stderr)
         labels = {
             "offscreen": "Firefly offscreen",
             "cocoa": "Firefly Cocoa hidden",

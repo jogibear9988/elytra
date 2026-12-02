@@ -29,6 +29,7 @@ webContents. options defaults to an empty object; arrays/null/nonobjects reject.
 | webPreferences.nodeIntegration | false only |
 | webPreferences.enableBlinkFeatures | Exact string HighlightAPI only; native LibWeb CSS.highlights is already enabled. Other names/lists and disableBlinkFeatures are unsupported |
 | webPreferences.autoplayPolicy | Experimental: user-gesture-required or no-user-gesture-required; document-user-activation-required remains unsupported. Omission preserves the SDK default |
+| webPreferences.backgroundThrottling | Boolean, default true. [Renderer scheduling and page visibility](web-contents.md#background-throttling) |
 | webPreferences.zoomFactor | Finite numeric factor 0.3..5, default 1; [browser zoom](web-contents.md#browser-zoom) |
 | webPreferences.spellcheck | false only; currently disabled by default. [Native spelling policy](#native-spelling-policy) |
 | webPreferences.sandbox | true by default; boolean false is overridden after early [app.enableSandbox()](app.md#appenablesandbox), otherwise explicitly rejected |

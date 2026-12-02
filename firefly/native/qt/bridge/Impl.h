@@ -150,6 +150,7 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
         std::vector<int> child_ids;
         std::array<int, 4> view_bounds { 0, 0, 0, 0 };
         bool desired_visible { true };
+        bool background_throttling { true };
         Autoplay::Policy autoplay_policy { Autoplay::Policy::UpstreamDefault };
         u32 background_rgb { 0xffffff };
         u32 background_generation { 1 };
@@ -440,7 +441,8 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
     JS::ThrowCompletionOr<int> read_partition(JS::VM&, size_t argument);
 
     Optional<int> create_view(Optional<Preload>, double zoom_factor = 1.0,
-        Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault, int partition = 0);
+        Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault, int partition = 0,
+        bool background_throttling = true);
 
     void setup_content_callbacks(int);
 
@@ -451,6 +453,10 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
     void detach_view(int host_id, int child_id);
 
     void restack_views(int host_id);
+
+    void update_background_throttling(int content_id);
+
+    static JS::ThrowCompletionOr<bool> read_background_throttling(JS::VM&, size_t argument);
 
     void install_views(JS::Object&);
 
@@ -474,7 +480,8 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
         u32 background_rgb = 0xffffff, WindowLimits const& limits = {},
         Optional<bool> first_mouse = {}, bool hidden_title_bar = false, double zoom_factor = 1.0,
         Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault,
-        bool title_bar_overlay = false, int partition = 0, bool always_on_top = false);
+        bool title_bar_overlay = false, int partition = 0, bool always_on_top = false,
+        bool background_throttling = true);
 
     // Preload file/source budgets are checked before configuring the native session.
     JS::Completion preload_error(JS::VM&, char const* code, StringView message);
@@ -575,6 +582,10 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
     JS::ThrowCompletionOr<JS::Value> native_permissions_complete(JS::VM&);
 
     JS::ThrowCompletionOr<JS::Value> native_views_create_view(JS::VM&);
+
+    JS::ThrowCompletionOr<JS::Value> native_views_get_background_throttling(JS::VM&);
+
+    JS::ThrowCompletionOr<JS::Value> native_views_set_background_throttling(JS::VM&);
 
     JS::ThrowCompletionOr<JS::Value> native_views_attach_view(JS::VM&);
 

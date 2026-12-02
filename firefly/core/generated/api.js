@@ -4987,7 +4987,8 @@ function createViews(native, EventEmitter, makeContents, validatePreferences, re
           prefs.additionalArguments,
           prefs.zoomFactor,
           prefs.autoplayPolicy,
-          prefs.selection?.id
+          prefs.selection?.id,
+          prefs.backgroundThrottling
         ),
         enumerable: true
       });
@@ -5222,6 +5223,7 @@ function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSp
     }
     let zoomFactor = 1;
     let autoplayPolicy;
+    let backgroundThrottling;
     for (const key of Object.keys(prefs)) {
       if (key === "preload" || key === "additionalArguments" || selectSession && (key === "partition" || key === "session")) {
         continue;
@@ -5252,6 +5254,17 @@ function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSp
       }
       if (key === "zoomFactor") {
         zoomFactor = zoom.factor(prefs[key]);
+        continue;
+      }
+      if (key === "backgroundThrottling") {
+        const value = prefs[key];
+        if (typeof value !== "boolean") {
+          throw error(
+            "ERR_INVALID_ARG_TYPE",
+            "webPreferences.backgroundThrottling must be a boolean"
+          );
+        }
+        backgroundThrottling = value;
         continue;
       }
       if (key === "spellcheck") {
@@ -5298,6 +5311,7 @@ function createWebPreferences(paths, isSandboxRequired, error, unsupported, isSp
       additionalArguments,
       zoomFactor,
       ...selection === void 0 ? {} : { selection },
+      ...backgroundThrottling === void 0 ? {} : { backgroundThrottling },
       ...autoplayPolicy === void 0 ? {} : { autoplayPolicy }
     };
   };
@@ -9015,6 +9029,23 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
       alive(this._window);
       return native.pid(this.id);
     }
+    getBackgroundThrottling() {
+      alive(this._window);
+      return native.contentsBackgroundThrottling(this.id);
+    }
+    setBackgroundThrottling(allowed) {
+      alive(this._window);
+      if (typeof allowed !== "boolean") {
+        throw error("ERR_INVALID_ARG_TYPE", "backgroundThrottling must be a boolean");
+      }
+      native.setContentsBackgroundThrottling(this.id, allowed);
+    }
+    get backgroundThrottling() {
+      return this.getBackgroundThrottling();
+    }
+    set backgroundThrottling(allowed) {
+      this.setBackgroundThrottling(allowed);
+    }
     setZoomFactor(factor) {
       alive(this._window);
       native.setContentsZoom(this.id, zoom2.factor(factor));
@@ -9230,7 +9261,8 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
           prefs.autoplayPolicy,
           titleBarOverlay,
           prefs.selection.id,
-          alwaysOnTop
+          alwaysOnTop,
+          prefs.backgroundThrottling
         )
       });
       this.webContents = new WebContents(this, contentsToken, prefs.selection.session);

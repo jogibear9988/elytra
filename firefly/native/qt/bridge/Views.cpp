@@ -1,5 +1,6 @@
 /** Canonical web contents outlive presentation hosts; attachment only reparents the same widget. */
 #include "../../sandbox/policy/Host.h"
+#include "../../scheduling/View.h"
 #include "../ChromeWindow.h"
 #include "Impl.h"
 #include "Value.h"
@@ -73,8 +74,8 @@ JS::ThrowCompletionOr<Bridge::Impl::State*> Bridge::Impl::view_state(JS::VM& vm,
     return &found->second;
 }
 
-Optional<int> Bridge::Impl::create_view(
-    Optional<Preload> preload, double zoom_factor, Autoplay::Policy autoplay_policy, int partition)
+Optional<int> Bridge::Impl::create_view(Optional<Preload> preload, double zoom_factor,
+    Autoplay::Policy autoplay_policy, int partition, bool background_throttling)
 {
     if (stopping)
         return {};
@@ -94,8 +95,51 @@ Optional<int> Bridge::Impl::create_view(
     windows.emplace(id, State { nullptr, view, move(preload), State::Kind::ChildView });
     windows.at(id).autoplay_policy = autoplay_policy;
     setup_content_callbacks(id);
+    windows.at(id).background_throttling = background_throttling;
+    if (!background_throttling)
+        update_background_throttling(id);
     broadcast_page_configuration();
     return id;
+}
+
+void Bridge::Impl::update_background_throttling(int content_id)
+{
+    auto content = windows.find(content_id);
+    if (content == windows.end() || content->second.closing)
+        return;
+    auto& current = content->second;
+    auto apply = [](State& entry, bool keep_active) {
+        if (auto* view = entry.native_view())
+            ViewScheduling::set_keep_active(*view, keep_active);
+    };
+
+    if (current.kind == State::Kind::ChildView && !current.owner_id.has_value()) {
+        apply(current, !current.background_throttling);
+        return;
+    }
+
+    auto host = windows.find(current.owner_id.value_or(content_id));
+    if (host == windows.end() || host->second.closing)
+        return;
+    auto& window = host->second;
+    bool keep_active = !window.background_throttling;
+    for (auto child_id : window.child_ids) {
+        auto child = windows.find(child_id);
+        if (child != windows.end() && !child->second.closing && child->second.desired_visible
+            && !child->second.background_throttling) {
+            keep_active = true;
+            break;
+        }
+    }
+
+    apply(window, keep_active);
+    for (auto child_id : window.child_ids) {
+        auto child = windows.find(child_id);
+        if (child != windows.end() && !child->second.closing)
+            apply(child->second,
+                !child->second.background_throttling
+                    || (keep_active && child->second.desired_visible));
+    }
 }
 
 void Bridge::Impl::restack_views(int host_id)
@@ -153,6 +197,8 @@ void Bridge::Impl::detach_view(int host_id, int child_id)
     child.view->setGeometry(native_bounds(child.view_bounds));
     child.view->push_viewport_size();
     restore_view_geometry_after_move(child_id);
+    update_background_throttling(host_id);
+    update_background_throttling(child_id);
 }
 
 bool Bridge::Impl::attach_view(int host_id, int child_id, size_t index)
@@ -204,6 +250,9 @@ bool Bridge::Impl::attach_view(int host_id, int child_id, size_t index)
     child.view->setVisible(child.desired_visible);
     restack_views(host_id);
     restore_view_geometry_after_move(child_id);
+    if (previous_owner.has_value() && *previous_owner != host_id)
+        update_background_throttling(*previous_owner);
+    update_background_throttling(host_id);
     return true;
 }
 
@@ -378,7 +427,11 @@ void Bridge::Impl::setup_content_callbacks(int id)
 void Bridge::Impl::install_views(JS::Object& host)
 {
     host.define_native_function(realm, "createView"_utf16,
-        native_binding<&Impl::native_views_create_view>(), 5, JS::default_attributes);
+        native_binding<&Impl::native_views_create_view>(), 6, JS::default_attributes);
+    host.define_native_function(realm, "contentsBackgroundThrottling"_utf16,
+        native_binding<&Impl::native_views_get_background_throttling>(), 1, JS::default_attributes);
+    host.define_native_function(realm, "setContentsBackgroundThrottling"_utf16,
+        native_binding<&Impl::native_views_set_background_throttling>(), 2, JS::default_attributes);
     host.define_native_function(realm, "attachView"_utf16,
         native_binding<&Impl::native_views_attach_view>(), 3, JS::default_attributes);
     host.define_native_function(realm, "detachView"_utf16,
@@ -418,11 +471,40 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_create_view(JS::VM& 
         return SandboxPolicy::fail(vm, *failure);
     auto zoom_factor = TRY(read_zoom(vm, 2, true));
     auto autoplay_policy = TRY(read_autoplay(vm, 3));
-    auto id = create_view(
-        TRY(read_preload(vm, 0, 1)), zoom_factor, autoplay_policy, TRY(read_partition(vm, 4)));
+    auto id = create_view(TRY(read_preload(vm, 0, 1)), zoom_factor, autoplay_policy,
+        TRY(read_partition(vm, 4)), TRY(read_background_throttling(vm, 5)));
     if (!id.has_value())
         return vm.throw_completion<JS::RangeError>("Native view budget exceeded"_utf16);
     return JS::Value(*id);
+}
+
+JS::ThrowCompletionOr<bool> Bridge::Impl::read_background_throttling(JS::VM& vm, size_t index)
+{
+    auto allowed = vm.argument(index);
+    if (allowed.is_undefined())
+        return true;
+    if (!allowed.is_boolean())
+        return vm.throw_completion<JS::TypeError>("backgroundThrottling must be a boolean"_utf16);
+    return allowed.as_bool();
+}
+
+JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_get_background_throttling(JS::VM& vm)
+{
+    return JS::Value(TRY(state(vm))->background_throttling);
+}
+
+JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_set_background_throttling(JS::VM& vm)
+{
+    auto* entry = TRY(state(vm));
+    auto allowed = vm.argument(1);
+    if (!allowed.is_boolean())
+        return vm.throw_completion<JS::TypeError>("backgroundThrottling must be a boolean"_utf16);
+    if (entry->background_throttling != allowed.as_bool()) {
+        entry->background_throttling = allowed.as_bool();
+        update_background_throttling(vm.argument(0).as_i32());
+    }
+
+    return JS::js_undefined();
 }
 
 JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_attach_view(JS::VM& vm)
@@ -489,6 +571,7 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_views_set_view_visible(JS:
         return vm.throw_completion<JS::TypeError>("View visibility must be boolean"_utf16);
     current->desired_visible = vm.argument(1).as_bool();
     current->view->setVisible(current->desired_visible && current->owner_id.has_value());
+    update_background_throttling(vm.argument(0).as_i32());
     return JS::js_undefined();
 }
 
