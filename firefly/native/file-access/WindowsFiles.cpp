@@ -965,7 +965,8 @@ static ErrorOr<void> remove_tree(Core::File const& entry, Kind kind, bool recurs
 }
 
 ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool recursive,
-    bool check_descendant_locks, StringView protected_area, Core::File const& expected_source)
+    bool check_descendant_locks, StringView protected_area, Core::File const& expected_source,
+    size_t remaining_depth)
 {
     if (TRY(is_within(directory, protected_area)))
         return Error::from_errno(EACCES);
@@ -994,8 +995,8 @@ ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool re
     if (kind == Kind::Directory && (recursive || check_descendant_locks)) {
         size_t remaining = 4095;
         HashTable<String> locked_ids;
-        auto preflight = lock_subtree(
-            *entry.value(), nullptr, 63, remaining, locked_ids, locks, protected_area);
+        auto preflight = lock_subtree(*entry.value(), nullptr, remaining_depth - 1, remaining,
+            locked_ids, locks, protected_area);
         if (!recursive && preflight.is_error() && preflight.error().is_errno()
             && preflight.error().code() == E2BIG)
             return Error::from_errno(ENOTEMPTY);
@@ -1007,8 +1008,8 @@ ErrorOr<void> remove_entry(Core::File const& directory, StringView name, bool re
 
     size_t remaining_entries = 4096;
     size_t remaining_scans = 20 * 1024;
-    return remove_tree(
-        *entry.value(), kind, recursive, protected_area, 64, remaining_entries, remaining_scans);
+    return remove_tree(*entry.value(), kind, recursive, protected_area, remaining_depth,
+        remaining_entries, remaining_scans);
 }
 
 }

@@ -50,6 +50,29 @@
     assert_equals(await (await target.getFile()).text(), 'snapshot contents');
   }, 'A captured File remains usable as a writable chunk after removing the source');
 
+  promise_test(async (test) => {
+    const root = await navigator.storage.getDirectory();
+    let parent = await root.getDirectoryHandle('depth', { create: true });
+    test.add_cleanup(() => root.removeEntry('depth', { recursive: true }));
+
+    for (let depth = 1; depth < 63; depth++) {
+      parent = await parent.getDirectoryHandle('d', { create: true });
+    }
+
+    const deepest = await parent.getDirectoryHandle('d', { create: true });
+    await deepest.getFileHandle('overflow', { create: true }).then(
+      test.unreached_func('A child past the OPFS depth limit must be refused'),
+      (error) => {
+        assert_true(error instanceof DOMException);
+        assert_equals(error.name, 'QuotaExceededError');
+      },
+    );
+    const before = (await navigator.storage.estimate()).usage;
+    const file = await createFile(parent, 'data.txt', 'depth');
+    assert_equals(await (await file.getFile()).text(), 'depth');
+    assert_greater_than_equal((await navigator.storage.estimate()).usage, before + 5);
+  }, 'An empty directory at the maximum OPFS depth does not break sibling writes or usage estimates');
+
   for (const command of ['write', 'seek', 'truncate']) {
     promise_test(async (test) => {
       const root = await navigator.storage.getDirectory();

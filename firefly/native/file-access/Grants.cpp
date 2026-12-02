@@ -39,6 +39,10 @@
 
 namespace Firefly {
 
+static constexpr size_t max_private_path_components = 64;
+// Recursive filesystem walks visit the bucket root as well as each component.
+static constexpr size_t private_bucket_walk_depth = max_private_path_components + 1;
+
 #ifndef AK_OS_WINDOWS
 static ErrorOr<String> descriptor_path(int fd);
 #endif
@@ -1344,7 +1348,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
 
 #ifdef AK_OS_WINDOWS
     if (bucket) {
-        if (private_path->size() >= 64)
+        if (private_path->size() >= max_private_path_components)
             return Error::from_errno(E2BIG);
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
         TRY(private_path->try_append(TRY(String::from_utf8(name))));
@@ -1382,7 +1386,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
     auto fd = current_parent ? current_parent->fd() : parent->descriptor().fd();
     if (private_path.has_value()) {
-        if (private_path->size() >= 64)
+        if (private_path->size() >= max_private_path_components)
             return Error::from_errno(E2BIG);
         TRY(private_path->try_append(TRY(String::from_utf8(name))));
     }
@@ -1633,7 +1637,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
         destination_path = destination->private_path->span();
     }
 
-    if (destination_path.size() >= 64)
+    if (destination_path.size() >= max_private_path_components)
         return Error::from_errno(EINVAL);
 
     auto name = requested_name.value_or(source_path.last());
@@ -1665,10 +1669,10 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::move_private_entry(Document 
     } else {
 #ifdef AK_OS_WINDOWS
         TRY(WindowsFileAccess::move_entry(*source_parent, source_name.view(), *new_parent,
-            destination_name.view(), kind, 64 - new_path.size()));
+            destination_name.view(), kind, max_private_path_components - new_path.size()));
 #else
-        TRY(move_directory(
-            *source_parent, source_name, *new_parent, destination_name, 64 - new_path.size()));
+        TRY(move_directory(*source_parent, source_name, *new_parent, destination_name,
+            max_private_path_components - new_path.size()));
 #endif
     }
 
@@ -1938,10 +1942,11 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
 #endif
     }
 
+    auto remaining_depth = private_entry ? private_bucket_walk_depth : size_t { 64 };
 #ifdef AK_OS_WINDOWS
     auto protected_area = private_entry ? StringView {} : m_private_area.bytes_as_string_view();
     auto result = WindowsFileAccess::remove_entry(
-        directory, name, recursive, private_entry, protected_area, *selected);
+        directory, name, recursive, private_entry, protected_area, *selected, remaining_depth);
 #else
     auto volume = TRY(Core::System::fstat(fd)).st_dev;
     Function<ErrorOr<void>(int)> can_enter = [&](int directory_fd) -> ErrorOr<void> {
@@ -1955,8 +1960,8 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
         // OPFS checks descendant locks before rejecting a nonempty directory.
         size_t remaining = 4095;
         HashTable<ino_t> locked_inodes;
-        auto preflight = lock_subtree(
-            *selected, nullptr, volume, 63, remaining, locked_inodes, locks, can_enter);
+        auto preflight = lock_subtree(*selected, nullptr, volume, remaining_depth - 1, remaining,
+            locked_inodes, locks, can_enter);
         if (!recursive && preflight.is_error() && preflight.error().is_errno()
             && preflight.error().code() == E2BIG)
             return Error::from_errno(ENOTEMPTY);
@@ -1966,8 +1971,8 @@ ErrorOr<void> FileAccessGrants::remove_child(Core::File const& directory, String
     }
 
     size_t remaining_entries = 4096;
-    auto result = remove_entry(fd, basename.characters(), recursive, volume, 64, remaining_entries,
-        can_enter, selected.ptr());
+    auto result = remove_entry(fd, basename.characters(), recursive, volume, remaining_depth,
+        remaining_entries, can_enter, selected.ptr());
 #endif
 
     if (native_file && !result.is_error())
@@ -2135,10 +2140,10 @@ ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth, size_t n
     auto bytes = private_storage_quota - growth;
     auto entries = private_storage_entry_limit - new_entries;
 #ifdef AK_OS_WINDOWS
-    return WindowsFileAccess::measure_bucket(*directory, 64, entries, bytes);
+    return WindowsFileAccess::measure_bucket(*directory, private_bucket_walk_depth, entries, bytes);
 #else
     auto volume = TRY(Core::System::fstat(directory->fd())).st_dev;
-    return measure_bucket(directory->fd(), volume, 64, entries, bytes);
+    return measure_bucket(directory->fd(), volume, private_bucket_walk_depth, entries, bytes);
 #endif
 }
 
@@ -2193,11 +2198,13 @@ ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView
 #ifdef AK_OS_WINDOWS
         auto bucket
             = TRY(WindowsFileAccess::open_private_directory(*private_area, bucket_key, false));
-        auto result = WindowsFileAccess::measure_bucket(*bucket, 64, entries, remaining);
+        auto result = WindowsFileAccess::measure_bucket(
+            *bucket, private_bucket_walk_depth, entries, remaining);
 #else
         auto bucket = TRY(open_private_directory(private_area->fd(), bucket_key, false));
         auto status = TRY(Core::System::fstat(bucket->fd()));
-        auto result = measure_bucket(bucket->fd(), status.st_dev, 64, entries, remaining);
+        auto result = measure_bucket(
+            bucket->fd(), status.st_dev, private_bucket_walk_depth, entries, remaining);
 #endif
         if (result.is_error()) {
             if (result.error().is_errno() && result.error().code() == ENOSPC)
@@ -2221,7 +2228,8 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_private(
 ErrorOr<FileAccessGrants::Handle> FileAccessGrants::reopen_private(Document owner,
     StringView profile_data, StringView bucket_key, Vector<String> const& components, Kind kind)
 {
-    if (components.size() > 64 || (components.is_empty() && kind != Kind::Directory))
+    if (components.size() > max_private_path_components
+        || (components.is_empty() && kind != Kind::Directory))
         return Error::from_errno(EINVAL);
     if (m_entries.size() >= max_grants)
         return Error::from_errno(ENOSPC);

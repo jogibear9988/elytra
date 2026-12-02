@@ -89,10 +89,65 @@ static void check_private_entry_quota()
         "aborting a stage frees its entry slot and existing directories still open");
 }
 
+static void check_private_depth_limit()
+{
+    using Grants = Firefly::FileAccessGrants;
+    using Kind = Grants::Kind;
+    constexpr Grants::Document owner { 1, 1 };
+    QTemporaryDir profile;
+    require(profile.isValid(), "prepare a depth-limit profile");
+    auto profile_bytes = QFileInfo(profile.path()).canonicalFilePath().toUtf8();
+    StringView profile_path { profile_bytes.constData(),
+        static_cast<size_t>(profile_bytes.size()) };
+    Grants grants;
+    auto root = MUST(grants.admit_private(owner, profile_path, "depth-budget"sv));
+    auto parent = root.token;
+    String shallower_parent;
+    Vector<String> deepest_path;
+    for (size_t depth = 1; depth <= 63; ++depth) {
+        parent = MUST(grants.child(owner, parent, "d"sv, Kind::Directory, true)).token;
+        deepest_path.append("d"_string);
+        if (depth == 62)
+            shallower_parent = parent;
+    }
+
+    auto deepest = MUST(grants.child(owner, parent, "d"sv, Kind::Directory, true));
+    deepest_path.append("d"_string);
+    auto reopened = MUST(grants.reopen_private(
+        owner, profile_path, "depth-budget"sv, deepest_path, Kind::Directory));
+    require(MUST(grants.is_same_entry(owner, deepest.token, reopened.token)),
+        "a directory with 64 components can be reopened");
+    require(grants.child(owner, reopened.token, "too-far"sv, Kind::File, true).is_error(),
+        "creation beyond 64 components is refused");
+
+    auto file = MUST(grants.child(owner, parent, "data"sv, Kind::File, true));
+    auto writer = MUST(grants.begin_write(owner, file.token, false));
+    MUST(grants.write(owner, writer, 0, "depth"sv.bytes()));
+    MUST(grants.finish_write(owner, writer, true));
+    require(MUST(Grants::private_usage(profile_path, "depth-budget"sv)) == 5,
+        "an empty directory at the maximum depth does not break usage or writers");
+
+    auto subtree = MUST(grants.child(owner, root.token, "subtree"sv, Kind::Directory, true));
+    MUST(grants.child(owner, subtree.token, "nested"sv, Kind::Directory, true));
+    require(grants.move_private_entry(owner, subtree.token, parent, "moved"_string).is_error()
+            && !grants.child(owner, subtree.token, "nested"sv, Kind::Directory).is_error()
+            && grants.child(owner, parent, "moved"sv, Kind::Directory).is_error(),
+        "a move exceeding the depth limit leaves both directories intact");
+    auto moved
+        = MUST(grants.move_private_entry(owner, subtree.token, shallower_parent, "moved"_string));
+    require(!grants.child(owner, moved.token, "nested"sv, Kind::Directory).is_error()
+            && MUST(Grants::private_usage(profile_path, "depth-budget"sv)) == 5,
+        "a subtree moved to the maximum depth remains measurable");
+    MUST(grants.remove_private_entry(owner, root.token, true));
+    require(MUST(Grants::private_usage(profile_path, "depth-budget"sv)) == 0,
+        "clearing the bucket removes all 64-component entries");
+}
+
 int main(int argc, char** argv)
 {
     QApplication application(argc, argv);
     check_private_entry_quota();
+    check_private_depth_limit();
     QMimeDatabase mime_database;
     VERIFY(
         Firefly::FilePicker::mime_patterns(mime_database, "image/*", 1) == QStringList { "*.png" });

@@ -241,7 +241,9 @@ restarts. Named non-persistent sessions keep files until the session closes.
 Each origin has its own root. Native picker grants cannot enter the private
 backing directory.
 The filesystem stores up to 64 MiB and 4,095 entries per origin.
-Both limits include writable staging files. Opening an existing file or
+Paths have up to 64 components below the bucket root. A directory move
+must keep every descendant within that depth. Both the byte and entry
+limits include writable staging files. Opening an existing file or
 directory still works at the entry limit. Creating a new entry or
 opening a writable stream fails with `QuotaExceededError` until space
 is available. Closing or aborting a writable stream releases its staging
@@ -366,10 +368,11 @@ gates.
 The macOS ARM64 Release build at Ladybird `677f1ade2` passed the
 production picker, staged write, move, remove, worker and native session
 fixtures. The worker OPFS gate passed 90 cases. The expanded browser gate
-passed 319 of 326 assertions across 26 suites. Two open assertions require
-Service Workers. The other five reflect expectations or helper calls in
-the pinned imported fixtures.
-[Validation details](../PROGRESS.md#validate-firefly-on-ladybird-677f1ade2)
+passed 320 of 327 assertions across 26 suites after adding the
+maximum-depth check. Two open assertions require Service Workers. The
+other five reflect expectations or helper calls in the pinned imported
+fixtures.
+[Validation details](../PROGRESS.md#preserve-opfs-operations-at-the-supported-path-depth)
 
 The default `siloed` mode allows multiple writers to the same entry.
 Each writer starts with a separate stage and publishes it on close.

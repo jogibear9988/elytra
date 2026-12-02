@@ -95,7 +95,7 @@ try {
     const count = Number(/^Found (\d+) tests$/m.exec(text)?.[1]);
     await runSuite(origin, name, '/fs/' + name.replace(/\.txt$/, '.html'), count, index);
   }
-  await runSuite(origin, contract, '/' + contract, 5, entries.length);
+  await runSuite(origin, contract, '/' + contract, 6, entries.length);
   await new Promise((resolve) => server.close(resolve));
   app.quit();
 } catch (error) {

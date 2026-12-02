@@ -22741,3 +22741,22 @@ and a refused staged writer, verified that usage remained measurable,
 and proved that aborting a stage frees the slot. The documentation
 build checked 370 pages and 28,641 links and resources. The Ladybird pin
 is unchanged. Fresh Linux and Windows acceptance remains open.
+
+## Preserve OPFS operations at the supported path depth
+
+The native quota scanner and recursive removal now account for the
+bucket root in addition to the 64 supported path components. The same
+path limit controls private creation, reopening and directory moves.
+Moving a subtree beyond the limit leaves the source and destination
+intact. Native picker directory depth remains separately bounded.
+
+The macOS ARM64 Release Firefly build and hidden picker and session
+probes passed. The native regression verified reopening a 64-component
+directory, writing at the same depth, moving a subtree to its limit,
+refusing a deeper move and removing the entire tree. The browser OPFS
+gate passed 320 of 327 assertions across 26 suites. The new browser case
+passed and confirmed that usage and file writes still work alongside a
+directory at maximum depth. The seven imported differences remain.
+The provider currently reports quota failures as a DOMException named
+QuotaExceededError. The Ladybird pin and patch stack passed integrity
+checks. Native Linux and Windows results remain pending.
