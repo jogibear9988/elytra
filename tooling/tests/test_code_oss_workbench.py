@@ -41,14 +41,20 @@ IPC_ADMISSION_LINE = re.compile(
     rb"FIREFLY_IPC_ADMISSION_LIMIT reason=(queue|request-id|wire) "
     rb"document_waiting=[0-9]{1,20} renderer_waiting=[0-9]{1,20} packet_bytes=[0-9]{1,20}"
 )
+EXTENSION_HOST_EXIT_LINE = re.compile(
+    rb"(?:\x1b\[91m)?\[main [0-9T:Z.\-]+\](?:\x1b\[0m)? "
+    rb"\[UtilityProcess id: [0-9]{1,10}, type: extensionHost, pid: ([0-9]{1,10})\]: "
+    rb"crashed with code (-?[0-9]{1,10}) and reason '(abnormal-exit|crashed|killed)'"
+)
 
 
-def startup_checkpoints(raw, startup_bytes):
+def startup_checkpoints(raw, startup_bytes, owned_pids=()):
     """Count allowlisted milestones from bytes written before process cleanup."""
     with raw.open("rb") as source:
         sample = source.read(min(startup_bytes, MAX_LOG))
     # A diagnostic line still being written at the cutoff is not evidence.
     checkpoints = {}
+    extension_exits = {}
     for line in sample.split(b"\n")[:-1]:
         channel = CHANNEL_LINE.fullmatch(line)
         protocol = PROTOCOL_LINE.fullmatch(line)
@@ -60,9 +66,21 @@ def startup_checkpoints(raw, startup_bytes):
         elif admission:
             key = "ipc-admission-" + admission[1].decode("ascii")
         else:
+            exit_match = EXTENSION_HOST_EXIT_LINE.fullmatch(line)
+            if exit_match and int(exit_match[1]) in owned_pids:
+                pid = int(exit_match[1])
+                extension_exits[pid] = {
+                    "pid": pid,
+                    "exitCode": int(exit_match[2]),
+                    "reason": exit_match[3].decode("ascii"),
+                }
             continue
         checkpoints[key] = checkpoints.get(key, 0) + 1
-    return {"checkpoints": checkpoints, "truncated": startup_bytes > len(sample)}
+    return {
+        "checkpoints": checkpoints,
+        "extensionHostExits": list(extension_exits.values()),
+        "truncated": startup_bytes > len(sample),
+    }
 
 
 @dataclass(frozen=True)
@@ -744,7 +762,7 @@ def main():
                 "timedOut": timed_out,
                 "nativeExit": natural_exit,
                 "cleanupSignals": tree.signals if tree else 0,
-                **startup_checkpoints(raw, startup_bytes),
+                **startup_checkpoints(raw, startup_bytes, tree.members if tree else ()),
             }
         redact(raw, state / "run.log")
         if startup is not None:

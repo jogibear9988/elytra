@@ -22429,3 +22429,15 @@ Local release-policy tests passed. The workflow summary was exercised
 for successful, failed-after-measurement and unmeasured builds. The
 documentation site and links passed. A hosted run with this reporter
 remains pending.
+
+## Report observed extension-host exits in hosted workbench diagnostics
+
+The public workbench startup report now includes numeric process IDs
+and exit codes with an allowlisted reason for original Code-OSS
+extension-host failures. It only reports process IDs observed in the
+owned native process tree and complete lines written before cleanup.
+
+The diagnostic controls rejected foreign process IDs, arbitrary text
+and trailing private data. Applying the same parser to the two retained
+macOS failures recovered exit code 7 in both cases. This improves the
+hosted failure evidence. The underlying intermittent exit remains open.
