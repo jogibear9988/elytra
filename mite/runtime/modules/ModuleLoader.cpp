@@ -24,6 +24,7 @@
 #include <LibJS/Script.h>
 #include <LibJS/SyntheticModule.h>
 #include <LibURL/Parser.h>
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -60,7 +61,7 @@ void ModuleLoader::visit_capture_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_http_client_hooks.ptr());
     visitor.visit(m_tls_client_hooks.ptr());
     visitor.visit(m_resolve_hook_dispatcher.ptr());
-    visitor.visit(m_file_load_hook_dispatcher.ptr());
+    visitor.visit(m_load_hook_dispatcher.ptr());
     visitor.visit(m_promisify_state.ptr());
     for (auto const& entry : m_builtins)
         visitor.visit(entry.second.ptr());
@@ -179,7 +180,8 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             auto result = TRY(run_resolve_hooks(string(bytes), parent, false, attributes.ptr()));
             if (result.is_object())
                 hook_result = &result.as_object();
-            auto url = hook_result ? TRY(hook_result_url(*hook_result, parent))
+            bool supplied_format = false;
+            auto url = hook_result ? TRY(hook_result_url(*hook_result, parent, &supplied_format))
                                    : TRY(resolve(string(bytes), parent));
             if (hook_result) {
                 auto changed = TRY(hook_result->get("importAttributes"_utf16));
@@ -214,7 +216,7 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             if (!json_file && json_type)
                 return error(
                     "ERR_IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE", "Module is not of type json", true);
-            return load(url, false, attributes.ptr());
+            return load(url, false, attributes.ptr(), supplied_format);
         };
 
         auto result = load_request();
@@ -557,7 +559,7 @@ JS::ThrowCompletionOr<DataModule::Result> ModuleLoader::data_module(
 }
 
 JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
-    URL::URL const& url, bool require_esm, JS::Value import_attributes)
+    URL::URL const& url, bool require_esm, JS::Value import_attributes, bool supplied_format)
 {
     auto identity = string(url.serialize());
     if (auto found = m_modules.find(identity); found != m_modules.end()) {
@@ -567,6 +569,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
         return *found->second;
     }
 
+    if (m_loads_in_progress.contains(identity))
+        return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + identity);
     if (url.scheme() == "node"sv)
         return builtin_module(identity.substr(5));
     if (url.scheme() == "mite-host"sv)
@@ -575,19 +579,27 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
         if (m_data_module_count >= DataModule::module_limit)
             return error("ERR_MITE_DATA_MODULE_LIMIT", "Data module record budget exceeded");
         auto data = TRY(data_module(url, true));
-        // Charge UTF-16 source storage conservatively, plus both native identity
-        // copies (cache and host metadata). Cache hits and failed parses charge
-        // nothing; successful records live for this loader's lifetime.
-        auto retained = identity.size() * 2 + data.source.size() * 2;
-        if (retained > DataModule::retained_limit - m_data_module_bytes)
+        bool is_json = data.format == DataModule::Format::Json;
+        auto raw_size = data.source.size();
+        Utf16String text;
+        if (m_load_hook_dispatcher && import_attributes.is_object()) {
+            text = TRY(run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes,
+                std::move(data.source), DataModule::source_limit, supplied_format));
+        } else {
+            text = Utf16String::from_utf8_with_replacement_character(view(data.source));
+        }
+
+        // Charge both native identity copies and the larger of the original
+        // byte bound and actual transformed UTF-16 storage. A hook can load
+        // other data modules, so check the live budget after it returns.
+        auto retained = identity.size() * 2 + std::max(raw_size, text.length_in_code_units()) * 2;
+        if (m_data_module_count >= DataModule::module_limit
+            || retained > DataModule::retained_limit - m_data_module_bytes)
             return error("ERR_MITE_DATA_MODULE_LIMIT", "Data module cache budget exceeded");
-        // JSON modules, like Node's UTF-8 JSON translator, accept a leading BOM.
-        // Keep the admitted byte charge for the original decoded source.
-        if (data.format == DataModule::Format::Json && data.source.starts_with("\xef\xbb\xbf"))
-            data.source.erase(0, 3);
-        auto text = Utf16String::from_utf8_with_replacement_character(view(data.source));
+        if (is_json && text.utf16_view().starts_with(u"\ufeff"sv))
+            text = Utf16String::from_utf16(text.utf16_view().substring_view(1));
         auto parse = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
-            if (data.format == DataModule::Format::Json)
+            if (is_json)
                 return TRY(JS::parse_json_module(m_realm, text, ByteString(view(identity))));
             GC::Root metadata { m_vm.heap().allocate<ModuleSource>(identity) };
             auto parsed
@@ -707,8 +719,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
     }
 
     Utf16String text;
-    if (m_file_load_hook_dispatcher && import_attributes.is_object() && extension != ".json") {
-        text = TRY(run_file_load_hooks(identity, import_attributes, source));
+    if (m_load_hook_dispatcher && import_attributes.is_object() && extension != ".json") {
+        text = TRY(run_load_hooks(identity, "module"sv, import_attributes, source));
     } else {
         if (!source.has_value())
             source = read_module_source(path);

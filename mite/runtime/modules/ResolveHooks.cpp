@@ -50,7 +50,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::run_resolve_hooks(std::string con
 }
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
-    JS::Object& result, std::string const& parent)
+    JS::Object& result, std::string const& parent, bool* supplied_format)
 {
     auto value = TRY(result.get("url"_utf16));
     if (!value.is_string())
@@ -89,6 +89,8 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
             return error("ERR_MITE_UNSUPPORTED_API", "Resolve format overrides are unsupported");
     }
 
+    if (supplied_format)
+        *supplied_format = !format.is_nullish();
     return parsed.release_value();
 }
 
@@ -213,15 +215,8 @@ void ModuleLoader::install_resolve_hook_host(JS::Object& host)
                 if (purpose == ResolutionPurpose::Metadata)
                     return result.ptr();
 
-                // Node omits a format hint for builtins/CommonJS require resolution.
-                if (!require && url->scheme() == "data"sv) {
-                    auto format = TRY(self->data_module(*url)).format == DataModule::Format::Json
-                        ? "json"
-                        : "module";
-                    result->define_direct_property(
-                        "format"_utf16, hook_string(vm, format), JS::default_attributes);
-                }
-
+                // Data URL, builtin and CommonJS require resolution leave the
+                // default format hint unset.
                 if (!require && url->scheme() == "file"sv) {
                     auto path = url_path(*url);
                     auto extension = path.extension();

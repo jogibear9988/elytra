@@ -71,6 +71,24 @@ for (const [index, [load, code]] of invalidLoads.entries()) {
   }
 }
 
+const dataLimit = registerHooks({
+  load() {
+    return { shortCircuit: true, format: 'module', source: 'é'.repeat(2 * 1024 * 1024 + 1) };
+  }
+});
+try {
+  await import('data:text/javascript,export%20default%208');
+  throw new Error('oversize transformed data module accepted');
+} catch (error) {
+  check(error.code === 'ERR_MITE_DATA_MODULE_LIMIT', 'transformed data budget');
+} finally {
+  dataLimit.deregister();
+}
+check(
+  (await import('data:text/javascript,export%20default%208')).default === 8,
+  'retry after quota'
+);
+
 const hooks = Array.from({ length: 64 }, () =>
   registerHooks({
     resolve(s, c, n) {

@@ -21840,3 +21840,18 @@ Release host passed the same functional checks. All 172 standalone
 suites, the pristine Ladybird check and 28,549 documentation link
 checks passed on macOS ARM64. Native Windows and Linux remain open
 for the new load path.
+
+## Transform bounded JavaScript and JSON data modules
+
+The synchronous load chain now receives decoded JavaScript and JSON data
+modules while preserving their MIME format, canonical URL, import attributes
+and cache identity. An explicit resolve format hint reaches the hook context.
+Transformed sources must fit the existing data-source byte limit. The loader
+charges retained storage after the hooks return and protects an in-flight
+URL from recursive loading during transformation.
+
+Node 24.15, standalone Mite, the embedded host and the rebuilt Firefly Release
+host passed the data-source transform fixture. The original data-module
+differential and quota checks, an oversized transformed UTF-8 test with retry,
+all 172 local suites and 28,551 documentation links passed on macOS ARM64.
+Native acceptance of the data load hooks remains open.

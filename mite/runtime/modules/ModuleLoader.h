@@ -155,16 +155,18 @@ private:
         std::vector<std::filesystem::path> const* lookup_paths = nullptr,
         ResolutionPurpose = ResolutionPurpose::Load);
 
-    JS::ThrowCompletionOr<URL::URL> hook_result_url(JS::Object&, std::string const&);
+    JS::ThrowCompletionOr<URL::URL> hook_result_url(
+        JS::Object&, std::string const&, bool* supplied_format = nullptr);
 
     void install_resolve_hook_host(JS::Object&);
 
-    void install_file_load_hook_host(JS::Object&);
+    void install_load_hook_host(JS::Object&);
 
     static std::optional<std::string> read_module_source(std::filesystem::path const&);
 
-    JS::ThrowCompletionOr<Utf16String> run_file_load_hooks(std::string const& identity,
-        JS::Value import_attributes, std::optional<std::string> const& source);
+    JS::ThrowCompletionOr<Utf16String> run_load_hooks(std::string const& identity,
+        StringView format, JS::Value import_attributes, std::optional<std::string> const& source,
+        size_t source_byte_limit = 0, bool expose_format = true);
 
     JS::ThrowCompletionOr<JS::Value> load_commonjs(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent = nullptr, bool main = false);
@@ -206,7 +208,7 @@ private:
         std::filesystem::path const&, bool require = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false,
-        JS::Value import_attributes = JS::js_undefined());
+        JS::Value import_attributes = JS::js_undefined(), bool supplied_format = false);
 
     Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(
         std::string const&);
@@ -257,8 +259,8 @@ private:
     GC::Root<JS::Object> m_http_client_hooks;
     GC::Root<JS::Object> m_tls_client_hooks;
     GC::Root<JS::Object> m_resolve_hook_dispatcher;
-    GC::Root<JS::Object> m_file_load_hook_dispatcher;
-    std::unordered_set<std::string> m_file_loads_in_progress;
+    GC::Root<JS::Object> m_load_hook_dispatcher;
+    std::unordered_set<std::string> m_loads_in_progress;
     GC::Root<JS::Object> m_promisify_state;
     std::unordered_map<std::string, GC::Root<JS::Object>> m_builtins;
     std::unordered_set<void const*> m_commonjs_shims;

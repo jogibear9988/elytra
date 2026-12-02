@@ -328,7 +328,7 @@ pinned Code-OSS device identity package passes local macOS checks. See
 
 ## registerHooks(options)
 
-Register synchronous `resolve` and [local ESM `load` hooks](#loading-local-es-modules)
+Register synchronous `resolve` and [`load` hooks](#loading-local-es-modules-and-data-urls)
 and receive an object with an idempotent `deregister()` method. Later
 registrations execute first in each chain. Local macOS Node/Mite and embedded-host
 GC tests pass. Resolve hooks passed native Linux at 6c613ec and Windows at
@@ -402,7 +402,7 @@ Asynchronous registration, worker inheritance and ASAR resolution are
 unavailable. The initial resolution design is in
 [ADR 0109](../architecture/0109-synchronous-resolve-hooks.md).
 
-### Loading local ES modules
+### Loading local ES modules and data URLs
 
 A synchronous `load(url, context, nextLoad)` hook runs before parsing a new
 local ES module reached by a static or dynamic import. It receives the
@@ -429,9 +429,14 @@ hook.deregister();
 ```
 
 Source replacements keep the original URL, import base and cache identity.
-Relative imports in the replacement therefore run through the normal resolver.
-Coverage is limited to existing files that the resolver already classifies as
-ESM. Use a resolve hook for redirects. CommonJS, JSON, data URLs, builtin and
+Relative imports in replacement file modules run through the normal resolver.
+Hooks also receive the decoded source of JavaScript and JSON data URLs.
+For data URLs, the initial context format is undefined unless the resolve chain
+supplies a concrete hint. The final result must retain the MIME-selected format
+and the existing [data-module limits](data-modules.md#limits-and-failures).
+
+File coverage is limited to existing files that the resolver already classifies
+as ESM. Use a resolve hook for redirects. CommonJS, file-backed JSON, builtin and
 host modules, and direct synchronous require use their existing loaders. Format
 switching and custom protocols remain unavailable.
 

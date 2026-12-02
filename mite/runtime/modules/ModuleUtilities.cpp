@@ -170,7 +170,7 @@ JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
 void ModuleLoader::install_module_utilities(JS::Object& host)
 {
     install_resolve_hook_host(host);
-    install_file_load_hook_host(host);
+    install_load_hook_host(host);
     host.define_native_function(m_realm, "findPackageJSON"_utf16,
         GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
             [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

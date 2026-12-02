@@ -30,7 +30,7 @@ function createResolveHooks(host) {
       }
       hooks.push(record);
       if (load && ++loadHooks === 1) {
-        host.setFileLoadDispatcher(dispatchFileLoad);
+        host.setLoadDispatcher(dispatchLoad);
       }
     }
     return {
@@ -39,7 +39,7 @@ function createResolveHooks(host) {
         if (index !== -1) {
           hooks.splice(index, 1);
           if (record.load && --loadHooks === 0) {
-            host.setFileLoadDispatcher(void 0);
+            host.setLoadDispatcher(void 0);
           }
         }
       }
@@ -106,12 +106,16 @@ function createResolveHooks(host) {
     }
     return conditions;
   }
-  function dispatchFileLoad(url, importAttributes, detectedSource) {
+  function dispatchLoad(url, format, importAttributes, originalSource, exposeFormat) {
     const chain = hooks.filter((record) => record.load).map((record) => record.load);
-    const context = { format: "module", importAttributes, conditions: conditionsFor(false) };
+    const context = {
+      format: exposeFormat ? format : void 0,
+      importAttributes,
+      conditions: conditionsFor(false)
+    };
     function invoke(index, input) {
       if (index < 0) {
-        return { format: "module", source: detectedSource ?? host.readFileModuleSource(url) };
+        return { format, source: originalSource ?? host.readFileModuleSource(url) };
       }
       let called = false;
       const nextLoad = (nextURL, changes) => {

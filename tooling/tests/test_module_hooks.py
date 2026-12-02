@@ -58,13 +58,14 @@ def main():
         print("PASS actual host GC with registered/retained resolver continuations")
         (root / "load-target.mjs").write_text("export const value = 'original';\n")
         (root / "load-entry.mjs").write_text("invalid module text !\n")
-        source = root / "file-load.mjs"
-        loaded = run(args.node, source, "--expose-gc")
-        assert loaded == run(args.mite.resolve(), source, "--expose-gc")
-        assert loaded == run(args.host.resolve(), source, host=True)
-        if args.firefly_probe:
-            assert loaded == run(args.firefly_probe.resolve(), source)
-        print(loaded, end="", flush=True)
+        for name in ["file-load.mjs", "data-load.mjs"]:
+            source = root / name
+            loaded = run(args.node, source, "--expose-gc")
+            assert loaded == run(args.mite.resolve(), source, "--expose-gc")
+            assert loaded == run(args.host.resolve(), source, host=True)
+            if args.firefly_probe:
+                assert loaded == run(args.firefly_probe.resolve(), source)
+            print(loaded, end="", flush=True)
         print(run(args.mite.resolve(), root / "mite-only.mjs"), end="", flush=True)
 
 

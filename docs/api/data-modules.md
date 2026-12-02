@@ -54,10 +54,10 @@ or absolute file import retains its ordinary application authority.
 
 Synchronous [registerHooks](module.md#registerhooksoptions) resolve hooks can return
 a data URL and matching module/json format hint. Data-parent contexts and JSON
-attributes are preserved through nextResolve. General load hooks and format/source
-overrides remain unsupported. Data modules never acquire the private CJS, builtin
-or host bridge access held by loader-generated shim records. Public hook results
-cannot turn their URL text into that private module identity.
+attributes are preserved through nextResolve. Synchronous load hooks can transform
+the decoded JavaScript or JSON source while retaining its MIME-selected format.
+The original URL, import attributes, host bridge checks and size budgets still
+apply.
 
 A generic Code-OSS-shaped fixture generates ESM that obtains actual API objects
 from an application-owned registry. Default/named exports, object identity and real
@@ -72,9 +72,9 @@ Limits are per ModuleLoader instance and are deliberate Mite differences:
 | Limit | Bound |
 | --- | --- |
 | Serialized data URL | 8 MiB |
-| Decoded source | 4 MiB |
+| Decoded source and load hook output | 4 MiB each |
 | Successful cached data-module records | 1,024 |
-| Aggregate retained byte charge | 32 MiB, charging twice the URL bytes plus twice the decoded source bytes |
+| Aggregate retained byte charge | 32 MiB, charging twice the URL bytes plus the larger of twice the decoded source bytes and the resulting UTF-16 storage |
 
 Cache hits and failed parses do not consume another reservation. Successful records
 remain rooted for the loader's lifetime, alongside its normal ESM cache. The byte
