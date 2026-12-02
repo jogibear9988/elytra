@@ -83,9 +83,11 @@ def main():
     if args.host and not args.reference_only:
         assert run("Host", args.host.resolve(), "gc-active.mjs") == reference
         reclaimed = run("Host", args.host.resolve(), "gc-reclaimed.mjs")
-        assert (
-            reclaimed
-            == "PASS embedded captureStackTrace unreachable native record target and cache reclaim after idle GC\n"
+        assert reclaimed == (
+            "PASS embedded captureStackTrace unreachable native record target and cache "
+            "reclaim after idle GC\n"
+            "PASS embedded ordinary Error and its self-referencing formatter cache "
+            "reclaim after idle GC\n"
         ), reclaimed
         print(reference + reclaimed, end="", flush=True)
     else:

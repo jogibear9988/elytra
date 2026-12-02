@@ -22476,3 +22476,10 @@ existing explicit capture and GC checks. All 173 local Mite tests
 passed. The macOS offscreen Firefly runtime rebuilt successfully.
 Code-OSS uses this hook to attribute extension errors. The fresh
 workbench rerun and native Linux/Windows validation are pending.
+
+## Verify ordinary Error formatter caches retire with their owner
+
+The embedded idle-GC fixture now retains only weak references to an
+ordinary Error and a custom stack result that itself references the
+error. Both references cleared after idle collection. The complete
+Node, Mite CLI and embedded stack differential passed with this case.

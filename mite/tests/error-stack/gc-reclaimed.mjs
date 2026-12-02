@@ -11,7 +11,23 @@ function install() {
   return { target: new WeakRef(target), cache: new WeakRef(cache) };
 }
 
+function installEngineError() {
+  const target = new Error('ordinary record owner');
+  const previous = Error.prepareStackTrace;
+
+  Error.prepareStackTrace = (actual) => ({ owner: actual, bytes: new Uint8Array(65536) });
+
+  try {
+    const cache = target.stack;
+    assert.equal(cache.owner, target);
+    return { target: new WeakRef(target), cache: new WeakRef(cache) };
+  } finally {
+    Error.prepareStackTrace = previous;
+  }
+}
+
 const installed = install();
+const engine = installEngineError();
 for (let attempt = 0; attempt < 12; ++attempt) {
   await new Promise((resolve) => setTimeout(resolve, 5));
   await collectHostGarbageAtIdle();
@@ -28,4 +44,9 @@ assert.equal(
 );
 console.log(
   'PASS embedded captureStackTrace unreachable native record target and cache reclaim after idle GC'
+);
+assert.equal(engine.target.deref(), undefined, 'Ordinary stack cache does not pin its error');
+assert.equal(engine.cache.deref(), undefined, 'Formatter result retires with its ordinary error');
+console.log(
+  'PASS embedded ordinary Error and its self-referencing formatter cache reclaim after idle GC'
 );
