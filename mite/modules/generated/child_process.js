@@ -881,14 +881,26 @@ function createChildProcessModule(host) {
     if (opts.execPath !== void 0 && opts.execPath !== host.process.execPath) {
       unsupported("Foreign fork execPath");
     }
-    const loaderFlags = ["--experimental-require-module", "--no-experimental-require-module"];
-    const flags = opts.execArgv === void 0 ? host.process.execArgv.filter((flag) => loaderFlags.includes(flag)) : opts.execArgv;
-    if (!Array.isArray(flags)) {
+    const inheritFlags = opts.execArgv === void 0;
+    const sourceFlags = inheritFlags ? host.process.execArgv : opts.execArgv;
+    if (!Array.isArray(sourceFlags)) {
       fail(TypeError, "ERR_INVALID_ARG_TYPE", "fork execArgv must be an array");
     }
-    for (const flag of flags) {
-      text(flag, "execArgv");
-      if (!loaderFlags.includes(flag)) {
+    const flags = [];
+    for (let i = 0; i < sourceFlags.length; i++) {
+      const flag = sourceFlags[i];
+      if (!inheritFlags) {
+        text(flag, "execArgv");
+      }
+      if (flag === "--experimental-require-module" || flag === "--no-experimental-require-module" || typeof flag === "string" && flag.startsWith("--require=") && flag.length > 10) {
+        flags.push(flag);
+      } else if (flag === "--require" || flag === "-r") {
+        const request = sourceFlags[++i];
+        if (typeof request !== "string" || !request || request.startsWith("-")) {
+          fail(TypeError, "ERR_INVALID_ARG_VALUE", "fork --require must name a module");
+        }
+        flags.push(flag, request);
+      } else if (!inheritFlags) {
         unsupported("fork engine flags");
       }
     }

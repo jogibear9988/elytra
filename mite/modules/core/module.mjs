@@ -180,6 +180,12 @@ export default function createModuleUtilities(host) {
     return host.loadResolved(filename, parent, isMain);
   };
 
+  Object.defineProperty(Module.prototype, 'isPreloading', {
+    configurable: true,
+    enumerable: true,
+    get: host.isPreloading
+  });
+
   Module.Module = Module;
   Module.createRequire = createRequire;
   Module.findPackageJSON = findPackageJSON;

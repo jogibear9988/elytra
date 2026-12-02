@@ -21934,3 +21934,19 @@ cache identity through an alias. The rebuilt shared Firefly Release host
 passed the same fixture. All 172 standalone suites, the pristine Ladybird
 check and 28,556 documentation link checks passed on macOS ARM64.
 Fresh native validation of virtual file URLs remains open.
+
+## Preload startup modules through CommonJS require
+
+The CLI now accepts -r, --require and --require= forms. It loads preloads
+in order from a synthetic parent anchored to the startup working directory.
+Preloads use ordinary package resolution and therefore can register hooks
+before subsequent modules run. Native workers and forked runtimes inherit
+the flags by default and accept an explicit execArgv to replace them.
+Asynchronous --import preloading remains open.
+
+Node 24.15, standalone Mite and the rebuilt shared Firefly Release host
+passed the differential preload fixture, including a bare package, a
+synchronous ESM preload, startup hook execution, a missing preload and
+inheritance through real Workers and forks. All 172 standalone suites,
+the pristine Ladybird check and 28,560 documentation link checks passed
+on macOS ARM64. Native Linux and Windows validation remains open.

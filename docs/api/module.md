@@ -328,6 +328,20 @@ native inventory. The original fs-extra/graceful-fs storage path used by the
 pinned Code-OSS device identity package passes local macOS checks. See
 [Node's legacy implementation](https://github.com/nodejs/node/blob/v24.15.0/lib/constants.js).
 
+## Startup require preloads
+
+Use `-r <module>` or `--require=<module>` to run a startup module before the
+entry file or eval source. The option uses the usual CommonJS lookup rules
+from the startup working directory. It supports bare packages, local paths
+and synchronous ES modules admitted by the normal require loader. Multiple
+preloads run in command-line order. A preload can register resolve or load
+hooks for later imports and requires.
+
+Native Workers and forked runtimes inherit require preloads by default. An
+explicit empty `execArgv` clears the inherited flags. A worker or fork can
+supply its own require flags. Asynchronous `--import` startup preloads are
+outside this API.
+
 ## registerHooks(options)
 
 Register synchronous `resolve` and [`load` hooks](#loading-sources)

@@ -124,6 +124,73 @@ def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
     print("PASS modules/require-esm.cjs and syntax-detected entries")
 
 
+def require_preload_fixtures(node, mite, firefly_probe, fixtures):
+    with tempfile.TemporaryDirectory(prefix="mite preload Grüße ") as directory:
+        root = Path(directory).resolve()
+        sources = {
+            "first.cjs": (
+                "const assert = require('node:assert/strict');"
+                "assert.equal(module.isPreloading, true);"
+                "assert.equal(module.parent.id, 'internal/preload');"
+                "globalThis.startupOrder = ['first'];"
+                "require('node:module').registerHooks({ load(url, context, next) {"
+                "if (url.endsWith('/startup-require.mjs')) globalThis.sawStartupEntry = true;"
+                "const old = next(url, context);"
+                "return url.endsWith('/payload.mjs') ? "
+                "{ ...old, source: String(old.source).replace('original', 'transformed') } : old;"
+                "} });"
+            ),
+            "node_modules/preload-package/index.cjs": (
+                "require('node:assert/strict').equal(module.isPreloading, true);"
+                "(globalThis.startupOrder ??= []).push('package');"
+            ),
+            "node_modules/preload-package/package.json": '{"main":"index.cjs"}',
+            "preload.mjs": "globalThis.startupOrder.push('esm');",
+            "nested/payload.mjs": "export default 'original';",
+            "nested/late.cjs": "module.exports = module.isPreloading;",
+            "nested/child.cjs": (
+                "const { parentPort } = require('node:worker_threads');"
+                "const value = globalThis.startupOrder || [];"
+                "if (parentPort) parentPort.postMessage(value); else process.send(value);"
+            ),
+        }
+        for name, source in sources.items():
+            filename = root / name
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            filename.write_text(source, encoding="utf-8")
+        entry = root / "nested/startup-require.mjs"
+        shutil.copyfile(fixtures / entry.name, entry)
+        for binary in [node, mite] + ([firefly_probe] if firefly_probe else []):
+
+            def invoke(*args):
+                return subprocess.run(
+                    [str(Path(binary).resolve()), *map(str, args)],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=25,
+                )
+
+            result = invoke(
+                "-r",
+                "./first.cjs",
+                "--require=preload-package",
+                "--require",
+                "./preload.mjs",
+                entry,
+            )
+            assert result.returncode == 0 and result.stderr == "", result
+            assert (
+                result.stdout
+                == "PASS require preloads before entry, loader hooks and child inheritance\n"
+            ), result
+            failed = invoke("--require", "./missing.cjs", "-e", "console.log('entry executed')")
+            assert failed.returncode == 1 and not failed.stdout, failed
+            assert "Cannot find module" in failed.stderr and "missing.cjs" in failed.stderr, failed
+    print("PASS CLI preload order, error handling and Worker/fork inheritance")
+
+
 def module_input_fixtures(node, mite, firefly_probe):
     with tempfile.TemporaryDirectory(prefix="mite module input Grüße # ") as directory:
         root = Path(directory).resolve()
@@ -301,6 +368,7 @@ def main():
             print(f"Node: {node}\nMite: {mite}", file=sys.stderr)
     require_esm_fixtures(args.node, args.mite, args.host, args.firefly_probe, fixtures)
     module_input_fixtures(args.node, args.mite, args.firefly_probe)
+    require_preload_fixtures(args.node, args.mite, args.firefly_probe, fixtures)
     return int(bool(failures))
 
 

@@ -354,6 +354,7 @@ namespace {
         std::shared_ptr<ChildEndpoint> child;
         bool global_module_search;
         bool require_module;
+        std::vector<std::string> require_preloads;
         std::unordered_map<uint32_t, Worker*> workers;
         bool stopping {};
         uv_async_t local_port_ref {};
@@ -497,11 +498,12 @@ namespace {
     };
 }
 
-GC::Ref<JS::Object> create_worker_host(
-    JS::VM& vm, JS::Realm& realm, EventLoop& loop, bool global_module_search, bool require_module)
+GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& loop,
+    bool global_module_search, bool require_module,
+    std::vector<std::string> const& require_preloads)
 {
     auto service = std::make_shared<Service>(
-        vm, realm, loop, current_child, global_module_search, require_module);
+        vm, realm, loop, current_child, global_module_search, require_module, require_preloads);
     if (service->child && !service->child->initialized)
         service->child->attach(vm, realm, loop);
     loop.on_shutdown([service] { service->stop(); });
@@ -540,16 +542,33 @@ GC::Ref<JS::Object> create_worker_host(
                     auto count = TRY(JS::length_of_array_like(vm, options));
                     session.require_module = true;
                     for (size_t i = 0; i < count; ++i) {
-                        auto option = TRY(string(vm, TRY(options.get(i)), 64));
-                        if (option != "--experimental-require-module"
-                            && option != "--no-experimental-require-module")
+                        auto option = TRY(string(vm, TRY(options.get(i)), 32768));
+                        session.exec_argv.push_back(option);
+                        if (option == "--experimental-require-module"
+                            || option == "--no-experimental-require-module") {
+                            session.require_module = option == "--experimental-require-module";
+                        } else if (option.starts_with("--require=") && option.size() > 10) {
+                            session.require_preloads.push_back(option.substr(10));
+                        } else if ((option == "--require" || option == "-r") && i + 1 < count) {
+                            auto request = TRY(string(vm, TRY(options.get(++i)), 32768));
+                            if (request.empty() || request.starts_with('-'))
+                                return vm.throw_completion<JS::TypeError>(
+                                    "Invalid worker preload"_utf16);
+                            session.require_preloads.push_back(request);
+                            session.exec_argv.push_back(std::move(request));
+                        } else {
                             return vm.throw_completion<JS::TypeError>(
                                 "Invalid worker loader flag"_utf16);
-                        session.require_module = option == "--experimental-require-module";
-                        session.exec_argv.push_back(std::move(option));
+                        }
                     }
-                } else if (!session.require_module) {
-                    session.exec_argv.emplace_back("--no-experimental-require-module");
+                } else {
+                    if (!session.require_module)
+                        session.exec_argv.emplace_back("--no-experimental-require-module");
+                    session.require_preloads = service.require_preloads;
+                    for (auto const& request : session.require_preloads) {
+                        session.exec_argv.emplace_back("--require");
+                        session.exec_argv.push_back(request);
+                    }
                 }
 
                 if (active_workers.fetch_add(1) >= worker_limit) {

@@ -3,6 +3,7 @@
 #include "modules/BuiltinNames.h"
 #include "modules/ModuleLoader.h"
 #include "modules/ModulePaths.h"
+#include <AK/TemporaryChange.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Intrinsics.h>
@@ -167,10 +168,37 @@ JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
     return {};
 }
 
+JS::ThrowCompletionOr<void> ModuleLoader::run_require_preloads()
+{
+    if (m_require_preloads.empty())
+        return {};
+    std::error_code ec;
+    auto directory = fs::current_path(ec);
+    if (ec)
+        return error("MODULE_NOT_FOUND", "Cannot resolve the startup working directory");
+
+    // One uncached parent anchors all startup lookups, even if a preload calls chdir().
+    auto filename = directory / "internal-preload.cjs";
+    GC::Root parent { TRY(make_commonjs_module(filename, nullptr, false)) };
+    parent->define_direct_property("id"_utf16,
+        JS::PrimitiveString::create(m_vm, "internal/preload"_utf16), JS::default_attributes);
+    GC::Root require { make_require(filename, *parent) };
+    TemporaryChange preloading(m_is_preloading, true);
+    for (auto const& request : m_require_preloads)
+        TRY(JS::call(m_vm, require.ptr(), JS::js_undefined(), module_string(m_vm, request)));
+    return {};
+}
+
 void ModuleLoader::install_module_utilities(JS::Object& host)
 {
     install_resolve_hook_host(host);
     install_load_hook_host(host);
+    host.define_native_function(m_realm, "isPreloading"_utf16,
+        GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+            [](auto& owner, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                return JS::Value(owner.get().m_is_preloading);
+            }),
+        0, JS::default_attributes);
     host.define_native_function(m_realm, "findPackageJSON"_utf16,
         GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
             [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

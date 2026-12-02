@@ -52,6 +52,7 @@ struct OwnerSession {
     std::string source;
     std::vector<std::string> argv;
     std::vector<std::string> exec_argv;
+    std::vector<std::string> require_preloads;
     std::string dns_result_order;
     std::unordered_map<std::string, std::string> environment;
     Input input { Input::File };

@@ -123,8 +123,10 @@ JS::Completion ModuleLoader::error(char const* code, std::string const& message,
     return JS::throw_completion(exception);
 }
 
-ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, fs::path entry_path)
-    : m_vm(vm)
+ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, fs::path entry_path,
+    std::vector<std::string> require_preloads)
+    : m_require_preloads(std::move(require_preloads))
+    , m_vm(vm)
     , m_realm(realm)
     , m_event_loop(event_loop)
     , m_entry_path(std::move(entry_path))
@@ -852,7 +854,11 @@ JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::run_entry()
 {
     auto url = TRY(resolve(m_entry_url, m_entry_url));
     m_entry_url = string(url.serialize());
-    return evaluate_entry(TRY(load(url)));
+    GC::Root<JS::Object> attributes;
+    if (m_load_hook_dispatcher)
+        attributes = JS::Object::create(m_realm, nullptr);
+    return evaluate_entry(
+        TRY(load(url, false, attributes ? JS::Value(attributes.ptr()) : JS::js_undefined())));
 }
 
 JS::ThrowCompletionOr<GC::Ref<JS::Promise>> ModuleLoader::run_module_eval(std::string const& source)
@@ -1260,7 +1266,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(fs::path const& fil
     bool json = filename.extension() == ".json";
     GC::Root<JS::Script> compiled;
     Optional<Utf16String> transformed;
-    if (json && !imported_json && !main) {
+    if (json && !imported_json) {
         auto file_url = string(path_to_url(filename).serialize());
         if (m_loads_in_progress.contains(file_url))
             return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + file_url);
@@ -1282,7 +1288,7 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(fs::path const& fil
         auto file_url = string(path_to_url(filename).serialize());
         if (m_loads_in_progress.contains(file_url))
             return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + file_url);
-        auto run_hook = m_load_hook_dispatcher && !main;
+        auto run_hook = m_load_hook_dispatcher.ptr() != nullptr;
         std::optional<std::string> source;
         if (!type.has_value()) {
             source = read_module_source(filename);

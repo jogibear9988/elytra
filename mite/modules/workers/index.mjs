@@ -100,13 +100,24 @@ export default function createWorkers(host) {
           name = value;
         } else if (key === 'execArgv' && Array.isArray(value)) {
           execArgv = [...value];
-          for (const flag of execArgv) {
+          for (let i = 0; i < execArgv.length; i++) {
+            const flag = execArgv[i];
             if (
-              flag !== '--experimental-require-module' &&
-              flag !== '--no-experimental-require-module'
+              flag === '--experimental-require-module' ||
+              flag === '--no-experimental-require-module'
             ) {
-              unsupported('Worker option execArgv');
+              continue;
             }
+            if (typeof flag === 'string' && flag.startsWith('--require=') && flag.length > 10) {
+              continue;
+            }
+            if (flag === '--require' || flag === '-r') {
+              const request = execArgv[++i];
+              if (typeof request === 'string' && request && !request.startsWith('-')) {
+                continue;
+              }
+            }
+            unsupported('Worker option execArgv');
           }
         } else {
           unsupported(`Worker option ${key}`);

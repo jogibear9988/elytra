@@ -33,7 +33,8 @@ class ModuleLoader : public NativeCaptureOwner<ModuleLoader> {
 public:
     void visit_capture_edges(GC::Cell::Visitor&) const;
 
-    ModuleLoader(JS::VM&, JS::Realm&, EventLoop&, std::filesystem::path entry_path);
+    ModuleLoader(JS::VM&, JS::Realm&, EventLoop&, std::filesystem::path entry_path,
+        std::vector<std::string> require_preloads = {});
 
     ~ModuleLoader();
 
@@ -60,6 +61,8 @@ public:
     JS::ThrowCompletionOr<void> register_host_filesystem(std::string const& name);
 
     JS::ThrowCompletionOr<bool> is_es_module(std::filesystem::path const&, bool require = false);
+
+    JS::ThrowCompletionOr<void> run_require_preloads();
 
     JS::ThrowCompletionOr<GC::Ref<JS::Promise>> run_entry();
 
@@ -241,6 +244,8 @@ private:
 
     static URL::URL path_to_url(std::filesystem::path const&);
 
+    std::vector<std::string> m_require_preloads;
+    bool m_is_preloading {};
     bool m_fork_child { false };
     bool m_global_module_search { true };
     bool m_require_module { true };

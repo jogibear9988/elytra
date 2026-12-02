@@ -55,7 +55,9 @@ entry point. Invalid snapshots throw synchronously in the constructor.
 
 The worker inherits the parent's synchronous ESM require setting by default.
 An explicit empty execArgv restores the default enabled setting. The supported
-entries are --experimental-require-module and --no-experimental-require-module.
+entries are --experimental-require-module, --no-experimental-require-module
+and the [require preload flags](module.md#startup-require-preloads). An
+explicit execArgv replaces inherited preloads.
 
 ## Worker environment data
 

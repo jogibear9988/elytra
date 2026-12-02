@@ -299,6 +299,11 @@ function createModuleUtilities(host) {
     const filename = request.startsWith("node:") ? host.resolveFilename(request, parent?.filename || resolve("noop.js"), [], true) : Module._resolveFilename(request, parent, isMain);
     return host.loadResolved(filename, parent, isMain);
   };
+  Object.defineProperty(Module.prototype, "isPreloading", {
+    configurable: true,
+    enumerable: true,
+    get: host.isPreloading
+  });
   Module.Module = Module;
   Module.createRequire = createRequire;
   Module.findPackageJSON = findPackageJSON;

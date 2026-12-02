@@ -46,6 +46,7 @@ static constexpr char runtime_usage[]
       "       mite [--expose-gc] [--input-type=module] -e <source>\n"
       "       mite [--input-type=module|commonjs] - [arguments...]\n"
       "       mite [--expose-gc] -p <source>\n"
+      "       mite [-r module | --require=module] <script.js> [arguments...]\n"
       "       mite --no-global-search-paths <script.js> [arguments...]\n"
       "       mite --no-experimental-require-module <script.js> [arguments...]\n"
       "       mite --version";
@@ -186,6 +187,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     std::optional<OwnerSession::Input> input_type;
     bool print_completion = false;
     std::vector<std::string> exec_options;
+    std::vector<std::string> require_preloads;
     std::string dns_result_order;
     std::string filename;
     std::filesystem::path native_filename;
@@ -249,6 +251,29 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         if (option == "--expose-gc") {
             expose_gc = true;
             exec_options.emplace_back(argv[argument++]);
+            continue;
+        }
+
+        constexpr std::string_view require_option = "--require";
+        if (option == "-r" || option == require_option || option.starts_with("--require=")) {
+            exec_options.emplace_back(argv[argument++]);
+            if (option.starts_with("--require=")) {
+                if (option.size() == require_option.size() + 1) {
+                    fputs("mite: --require requires a module\n", stderr);
+                    return 9;
+                }
+
+                require_preloads.emplace_back(option.substr(require_option.size() + 1));
+            } else {
+                if (argument == argc || std::string_view(argv[argument]).starts_with("-")) {
+                    fputs("mite: --require requires a module\n", stderr);
+                    return 9;
+                }
+
+                require_preloads.emplace_back(argv[argument]);
+                exec_options.emplace_back(argv[argument++]);
+            }
+
             continue;
         }
 
@@ -417,6 +442,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.print_completion = print_completion;
     session.expose_gc = expose_gc;
     session.exec_argv = std::move(exec_options);
+    session.require_preloads = std::move(require_preloads);
     session.dns_result_order = std::move(dns_result_order);
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
@@ -550,7 +576,7 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     }
 
     // CLI captures immutable process trust before entering this reusable owner session.
-    Mite::ModuleLoader modules(*vm, realm, event_loop, entry_path);
+    Mite::ModuleLoader modules(*vm, realm, event_loop, entry_path, session.require_preloads);
     bool host_active = true;
     auto stop_host = [&] {
         if (!host_active)
@@ -591,7 +617,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
 
     auto drive
         = [&] { return hooks.drive ? hooks.drive(event_loop) : event_loop.run_until_idle(); };
-    auto module_format = session.input == OwnerSession::Input::File
+    auto preloaded = modules.run_require_preloads();
+    auto module_format = !preloaded.is_error() && session.input == OwnerSession::Input::File
         ? modules.is_es_module(entry_path)
         : JS::ThrowCompletionOr<bool>(session.input == OwnerSession::Input::EvalModule);
     auto finish_module = [&](JS::ThrowCompletionOr<GC::Ref<JS::Promise>> result) -> int {
@@ -623,7 +650,10 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     int status = 0;
-    if (module_format.is_error()) {
+    if (preloaded.is_error()) {
+        event_loop.uncaught_exception(preloaded.error_value());
+        status = event_loop.status() ? event_loop.status() : drive();
+    } else if (module_format.is_error()) {
         report(module_format.error_value());
         status = 1;
     } else if (module_format.value()) {
