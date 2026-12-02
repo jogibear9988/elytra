@@ -22354,3 +22354,18 @@ Linux Designer and package gates remain required for this workflow.
 The workflow YAML, both shell steps and the rebuilt documentation site
 pass local checks. The first hosted Linux workbench run and a Linux
 Code-OSS package remain outstanding.
+
+## Recheck the integrated macOS Code-OSS sample
+
+A fresh sealed sample compiled 12,348 pinned Code-OSS source files and
+ran against the merged macOS ARM64 offscreen runtime. Two ordinary runs
+switched folders and reached the editor, but the new extension host
+exited with status 7 before completing the save. Both runs timed out.
+Removing startup diagnostics made no difference.
+
+A third run used the same staged app and a temporary uncaught-exception
+monitor in the owned test extension. It passed the full workflow,
+including settings, external file reload, three parent-liveness checks
+and the Bash terminal. No exception was captured and the app exited
+normally with zero cleanup signals. The uninstrumented reliability
+issue remains open. Compact sanitized evidence was preserved.
