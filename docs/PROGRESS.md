@@ -22565,3 +22565,23 @@ process exited zero with no forced cleanup and no reported extension-host
 exit. Task fixture preparation and the command/output control also passed.
 The generated sample and test profile were removed with Finder metadata
 preserved. Native packaged and other-platform task acceptance remain open.
+
+## Read native standard input and run the pinned JSON language server
+
+The actual Code-OSS JSON server stopped before initialization because
+`vscode-languageserver/node` reads `process.stdin` in stdio mode. Mite now
+supplies a lazy shared Readable through the global, CommonJS, default
+and named process imports. Libuv reads pipe and terminal input on demand
+and uses the inherited cursor of redirected files. Wrapper retirement
+keeps descriptor 0 borrowed. The worker stream ends without reading the
+process's descriptor.
+
+The macOS ARM64 Node/Mite differential passed pipe, file and actual
+pseudo-terminal reads, byte preservation, EOF, pause/resume, inherited
+descriptor ownership and flag restoration. The existing output and
+embedded descriptor restoration regressions passed too. The standalone
+original JSON server from Code-OSS `6531648f`, built with the frozen
+extensions lockfile and esbuild as ESM, passed initialize, malformed and
+repaired document diagnostics, symbols and clean shutdown under Node,
+Mite and Firefly's runtime-only entry. Workbench client integration and
+other-platform stdin verification remain pending.

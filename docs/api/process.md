@@ -93,6 +93,37 @@ unchanged pinned xterm package now gets past its process-title-based runtime
 detection; constructing its Terminal currently requires the still-missing global
 `structuredClone`. This is not terminal or VS Code acceptance.
 
+## Standard input
+
+`process.stdin` is a lazy `Readable` for standard input. The global process,
+default/CommonJS import and named `stdin` export share the stream. Pipe,
+socket and terminal reads use the native event loop. Redirected files use
+asynchronous reads at the inherited file offset. The wrapper reads at most
+64 KiB per native request, delivers binary chunks and reports end of input.
+Use `setEncoding()` for text or consume the stream with async iteration.
+
+```js
+import { stdin } from 'node:process';
+
+stdin.setEncoding('utf8');
+for await (const chunk of stdin) {
+  console.log(chunk);
+}
+```
+
+Accessing the stream leaves it idle until a consumer asks for data.
+Pausing cancels the outstanding stream read, and destroying the wrapper
+leaves the borrowed descriptor open. Mite restores the original nonblocking
+flag when the final owner closes. A terminal reports `isTTY`; raw mode and
+public terminal `ref()`/`unref()` controls remain open. Workers receive an
+empty stream. The worker stdin forwarding option remains unsupported.
+
+Pipe, redirected-file and pseudo-terminal reads, EOF, pause/resume and
+borrowed descriptor restoration pass the macOS ARM64 Node differential
+fixture. The original pinned Code-OSS JSON language server also passes
+initialize, diagnostics, symbol queries and shutdown over Mite stdio.
+Fresh native Linux and Windows input acceptance remains pending.
+
 ## Standard output
 
 process.stdout and process.stderr are real Writable streams using borrowed native
@@ -121,9 +152,8 @@ end()/destroy() retire the JS wrapper without closing the host's descriptor or
 shutting down its shared pipe/socket. An already submitted write may still finish.
 This differs from Node's special non-ending standard streams. process.exit()
 remains immediate and may truncate genuinely pending asynchronous output; await
-callbacks for required output. Public stdout TTY metadata/control/ref-unref and
-process.stdin remain separate work. Reading process.stdin explicitly throws
-ERR_MITE_UNSUPPORTED_API; it is not a named ESM export.
+callbacks for required output. Public stdout TTY metadata, control and
+ref/unref remain separate work.
 
 Actual local macOS Node/Mite controls pass binary/UTF-8 bytes, short writes,
 callbacks/EOF, small-write unref behavior, regular files, slow pipe backpressure
@@ -321,7 +351,7 @@ path, not the full Code-OSS main entry or desktop application.
 
 ## Limits, example and validation
 
-Process lifecycle/rejection events, stdin/full stdio semantics, broader signals, per-thread CPU usage,
+Broader process lifecycle, stdio controls, signals, per-thread CPU usage,
 heap memory accounting, diagnostic reports and broader performance profiling remain unfinished.
 [node:perf_hooks](perf-hooks.md) now supplies native now/timeOrigin only. Absent members
 produce ordinary API/import errors; they do not return fabricated measurements.

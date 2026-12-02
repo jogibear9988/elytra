@@ -1,6 +1,6 @@
-/** Real borrowed standard-output descriptors; stream retirement never closes OS fd 1/2. */
+/** Standard streams borrow the embedding process's descriptors. */
 export default function installProcessStdio(host, process) {
-  const { Writable, fs } = host;
+  const { Readable, Writable, fs, native } = host;
 
   function output(fd) {
     const stream = new Writable({
@@ -53,6 +53,51 @@ export default function installProcessStdio(host, process) {
     return stream;
   }
 
+  function input() {
+    const stream = new Readable({
+      read() {
+        if (host.worker) {
+          this.push(null);
+          return;
+        }
+
+        native.read((error, chunk) => {
+          if (error) {
+            this.destroy(error);
+          } else {
+            this.push(chunk);
+          }
+        });
+      },
+
+      destroy(error, callback) {
+        if (!host.worker) {
+          native.retireRead();
+        }
+        callback(error);
+      }
+    });
+    if (!host.worker) {
+      // Cancel the outstanding native stream read when a consumer pauses or
+      // pipe backpressure stops flow. Readable must be able to request it again.
+      const pause = stream.pause;
+
+      stream.pause = function pauseInput() {
+        if (native.pauseRead()) {
+          this._readableState.reading = false;
+        }
+        return pause.call(this);
+      };
+
+      Object.defineProperty(stream, 'fd', { value: 0, enumerable: true });
+      if (native.inputIsTTY) {
+        stream.isTTY = true;
+      }
+    }
+    return stream;
+  }
+
+  let stdin;
   Object.defineProperties(process, {
     stdout: { value: output(1), enumerable: true, configurable: true },
     stderr: { value: output(2), enumerable: true, configurable: true },
@@ -61,9 +106,13 @@ export default function installProcessStdio(host, process) {
       configurable: true,
 
       get() {
-        throw Object.assign(new Error('process.stdin is not implemented'), {
-          code: 'ERR_MITE_UNSUPPORTED_API'
-        });
+        if (!native) {
+          throw Object.assign(new Error('Standard input requires the native stdio host'), {
+            code: 'ERR_MITE_UNSUPPORTED_API'
+          });
+        }
+        stdin ??= input();
+        return stdin;
       }
     }
   });

@@ -41,7 +41,7 @@ public:
 
     JS::ThrowCompletionOr<void> install_globals(bool allow_process_signals = false,
         bool fork_child = false, bool use_env_proxy = false, std::string_view dns_result_order = {},
-        bool global_module_search = true, bool require_module = true);
+        bool global_module_search = true, bool require_module = true, bool worker = false);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Object>> builtin_exports(std::string const& name)
     {

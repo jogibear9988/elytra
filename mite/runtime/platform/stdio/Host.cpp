@@ -4,8 +4,9 @@
  * libuv write request. No stdio write uses the filesystem worker pool.
  * Original descriptors are borrowed: close only owned duplicates, never call
  * shutdown(), and restore shared nonblocking state after the last owner closes.
- * Embedders keep fd1/2 stable while runtimes overlap; the first lease anchors
- * their output identities. External descriptor replacement is not retargeted.
+ * Stdin reads on demand through libuv streams or file requests.
+ * Embedders keep standard descriptors stable while runtimes overlap. External descriptor
+ * replacement is not retargeted.
  */
 #include "platform/stdio/Host.h"
 #include "core/EventLoop.h"
@@ -16,6 +17,7 @@
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +35,7 @@
 namespace Mite {
 namespace {
     constexpr size_t chunk_limit = 2 * 1024 * 1024;
+    constexpr size_t read_limit = 64 * 1024;
     constexpr size_t queue_limit = 8 * 1024 * 1024;
 
     int duplicate(int fd)
@@ -84,15 +87,18 @@ namespace {
     };
 
     struct LeaseGroup {
-        std::array<Anchor, 2> outputs;
+        std::array<Anchor, 3> descriptors;
+#ifndef _WIN32
+        std::atomic<bool> input_stream_opened { false };
+#endif
 
         LeaseGroup()
         {
-            // Snapshot BOTH descriptors before any uv handle can set O_NONBLOCK.
-            // fd1/fd2 can alias one open-file-description; per-fd leases are unsafe.
-            for (size_t index = 0; index < outputs.size(); ++index) {
-                auto& output = outputs[index];
-                output.descriptor = duplicate(static_cast<int>(index) + 1);
+            // Snapshot all descriptors before any uv handle can set O_NONBLOCK.
+            // Multiple descriptors can alias one open file description.
+            for (size_t index = 0; index < descriptors.size(); ++index) {
+                auto& output = descriptors[index];
+                output.descriptor = duplicate(static_cast<int>(index));
                 if (output.descriptor < 0) {
                     output.error = uv_translate_sys_error(errno);
                     continue;
@@ -110,10 +116,12 @@ namespace {
 
         void restore_flags()
         {
-            for (auto& output : outputs) {
+#ifndef _WIN32
+            auto start = input_stream_opened.load() ? size_t { 0 } : size_t { 1 };
+            for (size_t index = start; index < descriptors.size(); ++index) {
+                auto& output = descriptors[index];
                 if (output.descriptor < 0)
                     continue;
-#ifndef _WIN32
                 auto current = fcntl(output.descriptor, F_GETFL);
                 if (current >= 0 && output.flags >= 0) {
                     // Restore only our shared O_NONBLOCK bit, preserving unrelated
@@ -122,14 +130,14 @@ namespace {
                     if (restored != current)
                         (void)fcntl(output.descriptor, F_SETFL, restored);
                 }
-#endif
             }
+#endif
         }
 
         void restore()
         {
             restore_flags();
-            for (auto& output : outputs) {
+            for (auto& output : descriptors) {
                 if (output.descriptor >= 0)
                     close_descriptor(output.descriptor);
                 output.descriptor = -1;
@@ -168,7 +176,7 @@ namespace {
         group.reset();
     }
 
-    JS::Value error(JS::VM& vm, int status)
+    JS::Value error(JS::VM& vm, int status, Utf16View syscall = "write"_utf16)
     {
         auto message = uv_strerror(status);
         GC::Root result { JS::Error::create(vm.realm(),
@@ -179,21 +187,24 @@ namespace {
             JS::PrimitiveString::create(vm, Utf16String::from_utf8(StringView(code, strlen(code)))),
             JS::default_attributes);
         result->define_direct_property("errno"_utf16, JS::Value(status), JS::default_attributes);
-        result->define_direct_property("syscall"_utf16,
-            JS::PrimitiveString::create(vm, "write"_utf16), JS::default_attributes);
+        result->define_direct_property(
+            "syscall"_utf16, JS::PrimitiveString::create(vm, syscall), JS::default_attributes);
         return result;
     }
 
     struct Service;
 
-    struct Output {
-        Service* owner {};
+    struct Stream {
         uv_pipe_t pipe {};
         uv_tcp_t tcp {};
         uv_tty_t tty {};
         uv_stream_t* stream {};
         bool initialized {}, closed {};
         int initialization_error {};
+    };
+
+    struct Output : Stream {
+        Service* owner {};
         size_t pending {};
     };
 
@@ -206,11 +217,20 @@ namespace {
         GC::Root<AsyncCarrier> context;
     };
 
+    struct Input : Stream {
+        uv_fs_t file_request {};
+        std::vector<char> bytes;
+        GC::Root<JS::FunctionObject> callback;
+        GC::Root<AsyncCarrier> context;
+        bool file_pending {}, retired {};
+    };
+
     struct Service {
         JS::Realm& realm;
         EventLoop& loop;
         std::shared_ptr<LeaseGroup> lease { acquire_group() };
         std::array<Output, 2> outputs {};
+        Input input;
         std::unordered_set<Write*> writes;
         size_t queued {};
         bool stopping {};
@@ -228,6 +248,8 @@ namespace {
             if (stopping)
                 return;
             visitor.visit(realm);
+            visitor.visit(input.callback.ptr());
+            visitor.visit(input.context.ptr());
             for (auto* write : writes) {
                 visitor.visit(write->callback.ptr());
                 visitor.visit(write->context.ptr());
@@ -241,12 +263,15 @@ namespace {
             for (auto const& output : outputs)
                 if (output.initialized && !output.closed)
                     return;
+            if (input.file_pending || (input.initialized && !input.closed))
+                return;
             release_group(lease);
         }
 
         void stop()
         {
             stopping = true;
+            retire_input();
             for (auto* write : writes) {
                 write->callback = nullptr;
                 write->context = nullptr;
@@ -270,6 +295,133 @@ namespace {
             release_if_closed();
         }
 
+        bool pause_input()
+        {
+            if (!input.callback || !input.stream || !input.initialized || input.retired)
+                return false;
+            uv_read_stop(input.stream);
+            input.callback = nullptr;
+            input.context = nullptr;
+            return true;
+        }
+
+        void retire_input()
+        {
+            if (input.retired)
+                return;
+            pause_input();
+            input.retired = true;
+            input.callback = nullptr;
+            input.context = nullptr;
+            if (input.file_pending)
+                uv_cancel(reinterpret_cast<uv_req_t*>(&input.file_request));
+            if (input.initialized) {
+                uv_close(reinterpret_cast<uv_handle_t*>(input.stream), [](uv_handle_t* handle) {
+                    auto& service = *static_cast<Service*>(handle->data);
+                    service.input.closed = true;
+                    service.release_if_closed();
+                });
+            }
+        }
+
+        void complete_input(ssize_t count)
+        {
+            GC::Root<JS::FunctionObject> callback { input.callback.ptr() };
+            GC::Root<AsyncCarrier> context { input.context.ptr() };
+            input.callback = nullptr;
+            input.context = nullptr;
+            if (!callback)
+                return;
+            AsyncContext::Scope scope(loop.async_context(), context.ptr());
+            loop.dispatch([&]() -> JS::ThrowCompletionOr<JS::Value> {
+                auto& vm = realm.vm();
+                if (count < 0 && count != UV_EOF)
+                    return JS::call(vm, *callback, JS::js_undefined(),
+                        error(vm, static_cast<int>(count), "read"_utf16));
+                if (count <= 0)
+                    return JS::call(
+                        vm, *callback, JS::js_undefined(), JS::js_undefined(), JS::js_null());
+                GC::Root bytes { TRY(JS::Uint8Array::create(realm, static_cast<size_t>(count))) };
+                bytes->viewed_array_buffer()->overwrite(
+                    0, input.bytes.data(), static_cast<size_t>(count));
+                return JS::call(vm, *callback, JS::js_undefined(), JS::js_undefined(), bytes.ptr());
+            });
+        }
+
+        JS::ThrowCompletionOr<JS::Value> read(JS::VM& vm)
+        {
+            if (!vm.argument(0).is_function())
+                return byte_source_error(
+                    vm, "ERR_INVALID_ARG_TYPE", "Invalid native stdio read"_utf16);
+            GC::Root callback { vm.argument(0).as_function() };
+            auto fail = [&](int status) {
+                return JS::call(vm, *callback, JS::js_undefined(), error(vm, status, "read"_utf16));
+            };
+
+            if (input.retired || stopping)
+                return fail(UV_EBADF);
+            if (input.callback)
+                return fail(UV_EBUSY);
+            auto const& anchor = lease->descriptors[0];
+            if (anchor.error)
+                return fail(anchor.error);
+            if (anchor.type != UV_FILE) {
+#ifndef _WIN32
+                lease->input_stream_opened.store(true);
+#endif
+                auto status = initialize_stream(input, anchor, this, true);
+                if (status)
+                    return fail(status);
+            }
+
+            input.bytes.resize(read_limit);
+            input.callback = callback.ptr();
+            input.context = loop.async_context().capture();
+            int status;
+            if (anchor.type == UV_FILE) {
+                auto buffer = uv_buf_init(input.bytes.data(), read_limit);
+                input.file_request.data = this;
+                status = uv_fs_read(&loop.native_loop(), &input.file_request, anchor.descriptor,
+                    &buffer, 1, -1, [](uv_fs_t* request) {
+                        auto& service = *static_cast<Service*>(request->data);
+                        auto count = request->result;
+                        uv_fs_req_cleanup(request);
+                        service.input.file_pending = false;
+                        service.loop.request_finished();
+                        service.complete_input(count);
+                        service.release_if_closed();
+                    });
+                if (!status) {
+                    input.file_pending = true;
+                    loop.request_started();
+                } else {
+                    uv_fs_req_cleanup(&input.file_request);
+                }
+            } else {
+                status = uv_read_start(
+                    input.stream,
+                    [](uv_handle_t* handle, size_t, uv_buf_t* buffer) {
+                        auto& service = *static_cast<Service*>(handle->data);
+                        *buffer = uv_buf_init(service.input.bytes.data(), read_limit);
+                    },
+                    [](uv_stream_t* stream, ssize_t count, uv_buf_t const*) {
+                        if (!count)
+                            return;
+                        auto& service = *static_cast<Service*>(stream->data);
+                        uv_read_stop(stream);
+                        service.complete_input(count);
+                    });
+            }
+
+            if (status) {
+                input.callback = nullptr;
+                input.context = nullptr;
+                return fail(status);
+            }
+
+            return JS::js_undefined();
+        }
+
         bool synchronous(Anchor const& anchor)
         {
 #ifdef _WIN32
@@ -279,12 +431,12 @@ namespace {
 #endif
         }
 
-        int initialize(Output& output, Anchor const& anchor)
+        int initialize_stream(Stream& handle_state, Anchor const& anchor, void* data, bool readable)
         {
-            if (output.initialization_error)
-                return output.initialization_error;
-            if (output.initialized)
-                return output.closed ? UV_EPIPE : 0;
+            if (handle_state.initialization_error)
+                return handle_state.initialization_error;
+            if (handle_state.initialized)
+                return handle_state.closed ? UV_EPIPE : 0;
             if (!exit_hook_registered)
                 return UV_ENOSYS;
 #ifdef _WIN32
@@ -298,37 +450,36 @@ namespace {
                 return uv_translate_sys_error(errno);
             int status = 0;
             if (anchor.type == UV_NAMED_PIPE) {
-                status = uv_pipe_init(&loop.native_loop(), &output.pipe, 0);
-                output.stream = reinterpret_cast<uv_stream_t*>(&output.pipe);
+                status = uv_pipe_init(&loop.native_loop(), &handle_state.pipe, 0);
+                handle_state.stream = reinterpret_cast<uv_stream_t*>(&handle_state.pipe);
                 if (!status) {
-                    output.initialized = true;
-                    status = uv_pipe_open(&output.pipe, descriptor);
+                    handle_state.initialized = true;
+                    status = uv_pipe_open(&handle_state.pipe, descriptor);
                 }
             } else if (anchor.type == UV_TCP) {
-                status = uv_tcp_init(&loop.native_loop(), &output.tcp);
-                output.stream = reinterpret_cast<uv_stream_t*>(&output.tcp);
+                status = uv_tcp_init(&loop.native_loop(), &handle_state.tcp);
+                handle_state.stream = reinterpret_cast<uv_stream_t*>(&handle_state.tcp);
                 if (!status) {
-                    output.initialized = true;
-                    status = uv_tcp_open(&output.tcp, descriptor);
+                    handle_state.initialized = true;
+                    status = uv_tcp_open(&handle_state.tcp, descriptor);
                 }
-#ifdef _WIN32
             } else if (anchor.type == UV_TTY) {
-                status = uv_tty_init(&loop.native_loop(), &output.tty, descriptor, 0);
-                output.stream = reinterpret_cast<uv_stream_t*>(&output.tty);
-                output.initialized = !status;
-#endif
+                status = uv_tty_init(&loop.native_loop(), &handle_state.tty, descriptor, readable);
+                handle_state.stream = reinterpret_cast<uv_stream_t*>(&handle_state.tty);
+                handle_state.initialized = !status;
             } else {
                 status = UV_ENOSYS;
             }
 
             if (status) {
                 close_descriptor(descriptor);
-                output.initialization_error = status;
+                handle_state.initialization_error = status;
             }
 
-            if (output.initialized) {
-                output.stream->data = &output;
-                uv_unref(reinterpret_cast<uv_handle_t*>(output.stream));
+            if (handle_state.initialized) {
+                handle_state.stream->data = data;
+                if (!readable)
+                    uv_unref(reinterpret_cast<uv_handle_t*>(handle_state.stream));
             }
 
             return status;
@@ -351,7 +502,7 @@ namespace {
             if (stopping)
                 return complete(UV_EPIPE);
             auto index = static_cast<size_t>(vm.argument(0).as_i32() - 1);
-            auto& anchor = lease->outputs[index];
+            auto& anchor = lease->descriptors[index + 1];
             auto& output = outputs[index];
             if (anchor.error)
                 return complete(anchor.error);
@@ -391,7 +542,7 @@ namespace {
                 return complete(0);
             }
 
-            auto status = initialize(output, anchor);
+            auto status = initialize_stream(output, anchor, &output, false);
             if (status)
                 return complete(status);
             size_t offset = 0;
@@ -469,6 +620,25 @@ GC::Ref<JS::Object> create_stdio_host(JS::Realm& realm, EventLoop& loop)
         GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM& vm) { return service->write(vm); }),
         3, JS::default_attributes);
+    host->define_native_function(realm, "read"_utf16,
+        GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM& vm) { return service->read(vm); }),
+        1, JS::default_attributes);
+    host->define_native_function(realm, "pauseRead"_utf16,
+        GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                return JS::Value(service->pause_input());
+            }),
+        0, JS::default_attributes);
+    host->define_native_function(realm, "retireRead"_utf16,
+        GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service)),
+            [](auto& service, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+                service->retire_input();
+                return JS::js_undefined();
+            }),
+        0, JS::default_attributes);
+    host->define_direct_property("inputIsTTY"_utf16,
+        JS::Value(service->lease->descriptors[0].type == UV_TTY), JS::default_attributes);
     return *host;
 }
 }

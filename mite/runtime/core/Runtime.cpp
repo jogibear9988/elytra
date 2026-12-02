@@ -590,9 +590,9 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     ScopeGuard stop_guard(stop_host);
-    auto globals
-        = modules.install_globals(hooks.allow_process_signals, fork_child, session.use_env_proxy,
-            session.dns_result_order, session.global_module_search, session.require_module);
+    auto globals = modules.install_globals(hooks.allow_process_signals, fork_child,
+        session.use_env_proxy, session.dns_result_order, session.global_module_search,
+        session.require_module, session.worker);
     if (globals.is_error()) {
         report(globals.error_value());
         vm->pop_execution_context();

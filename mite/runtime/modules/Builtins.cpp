@@ -70,7 +70,7 @@ static constexpr std::string_view events_exports[] = { "EventEmitter", "errorMon
 static constexpr std::string_view process_exports[] = { "nextTick", "cwd", "chdir", "env", "pid",
     "ppid", "platform", "arch", "execPath", "execArgv", "argv", "argv0", "version", "versions",
     "release", "exit", "kill", "emitWarning", "hrtime", "uptime", "cpuUsage", "resourceUsage",
-    "stdout", "stderr", "title", "features", "getBuiltinModule" };
+    "stdin", "stdout", "stderr", "title", "features", "getBuiltinModule" };
 static constexpr std::string_view path_exports[] = { "resolve", "normalize", "isAbsolute", "join",
     "relative", "dirname", "basename", "extname", "format", "parse", "toNamespacedPath",
     "_makeLong", "sep", "delimiter", "win32", "posix" };
@@ -715,7 +715,7 @@ JS::ThrowCompletionOr<void> ModuleLoader::register_host_filesystem(std::string c
 
 JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_signals,
     bool fork_child, bool use_env_proxy, std::string_view dns_result_order,
-    bool global_module_search, bool require_module)
+    bool global_module_search, bool require_module, bool worker)
 {
     m_fork_child = fork_child;
     m_global_module_search = global_module_search;
@@ -830,6 +830,9 @@ JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_sig
     stdio_host->define_direct_property(
         "native"_utf16, create_stdio_host(m_realm, m_event_loop), JS::default_attributes);
     auto stdio_streams = TRY(builtin("stream"));
+    stdio_host->define_direct_property("worker"_utf16, JS::Value(worker), JS::default_attributes);
+    stdio_host->define_direct_property(
+        "Readable"_utf16, TRY(stdio_streams->get("Readable"_utf16)), JS::default_attributes);
     stdio_host->define_direct_property(
         "Writable"_utf16, TRY(stdio_streams->get("Writable"_utf16)), JS::default_attributes);
     stdio_host->define_direct_property("fs"_utf16, TRY(builtin("fs")), JS::default_attributes);

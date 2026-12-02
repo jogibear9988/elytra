@@ -158,6 +158,78 @@ def borrowed_flags(binary, *, host=False, aliases=False):
     return True
 
 
+def terminal_input(binary, source):
+    import fcntl
+    import pty
+    import termios
+
+    master, slave = pty.openpty()
+    try:
+        flags = fcntl.fcntl(slave, fcntl.F_GETFL)
+        attributes = termios.tcgetattr(slave)
+        with subprocess.Popen(
+            [binary, str(source), "tty"],
+            stdin=slave,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            os.write(master, b"terminal input\n" + attributes[6][termios.VEOF])
+            try:
+                output, errors = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
+            assert (process.returncode, output, errors) == (0, b"terminal input\n", b""), errors
+        assert fcntl.fcntl(slave, fcntl.F_GETFL) == flags
+        assert termios.tcgetattr(slave) == attributes
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def native_input(binary, *, mite=False):
+    source = ROOT / "mite/tests/process-stdio/input.mjs"
+    data = bytes(range(256)) * 1025 + "Grüße 🦋\n".encode()
+    for mode in ("mirror", "resume"):
+        result = subprocess.run(
+            [binary, str(source), mode], input=data, capture_output=True, timeout=15
+        )
+        assert (result.returncode, result.stdout, result.stderr) == (0, data, b""), result
+    with tempfile.TemporaryFile() as redirected:
+        redirected.write(b"skip" + data)
+        redirected.seek(4)
+        result = subprocess.run(
+            [binary, str(source), "mirror"], stdin=redirected, capture_output=True, timeout=15
+        )
+        assert (result.returncode, result.stdout, result.stderr) == (0, data, b""), result
+        assert redirected.tell() == 4 + len(data), "The inherited file cursor did not advance"
+    for mode, expected in (("idle", b""), ("pause", b"paused\n")):
+        read, write = os.pipe()
+        try:
+            if os.name != "nt":
+                import fcntl
+
+                original = fcntl.fcntl(read, fcntl.F_GETFL)
+            # The writer remains open and silent throughout this run.
+            result = subprocess.run(
+                [binary, str(source), mode], stdin=read, capture_output=True, timeout=10
+            )
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+            if os.name != "nt":
+                assert fcntl.fcntl(read, fcntl.F_GETFL) == original, "Borrowed stdin flags changed"
+        finally:
+            os.close(read)
+            os.close(write)
+    if os.name == "posix":
+        terminal_input(binary, source)
+    if mite:
+        result = subprocess.run(
+            [binary, str(source), "destroy"], input=b"raw", capture_output=True, timeout=15
+        )
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mite", required=True)
@@ -190,6 +262,9 @@ def main():
     print(
         "PASS process stdio: independent slow pipe drain preserves exact suffix/FIFO and backpressure"
     )
+    native_input(args.node)
+    native_input(args.mite, mite=True)
+    print("PASS standard input: pipe and file bytes, EOF, pause/resume and borrowed ownership")
     if borrowed_flags(args.node) and borrowed_flags(args.node, aliases=True):
         print(
             "PASS Node reference: full borrowed pipe flags restored for separate/aliased descriptors"

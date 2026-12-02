@@ -3,7 +3,7 @@
 'use strict';
 // mite/modules/core/process-stdio.mjs
 function installProcessStdio(host, process) {
-  const { Writable, fs } = host;
+  const { Readable, Writable, fs, native } = host;
   function output(fd) {
     const stream = new Writable({
       autoDestroy: false,
@@ -45,6 +45,44 @@ function installProcessStdio(host, process) {
     Object.defineProperty(stream, "fd", { value: fd, enumerable: true });
     return stream;
   }
+  function input() {
+    const stream = new Readable({
+      read() {
+        if (host.worker) {
+          this.push(null);
+          return;
+        }
+        native.read((error, chunk) => {
+          if (error) {
+            this.destroy(error);
+          } else {
+            this.push(chunk);
+          }
+        });
+      },
+      destroy(error, callback) {
+        if (!host.worker) {
+          native.retireRead();
+        }
+        callback(error);
+      }
+    });
+    if (!host.worker) {
+      const pause = stream.pause;
+      stream.pause = function pauseInput() {
+        if (native.pauseRead()) {
+          this._readableState.reading = false;
+        }
+        return pause.call(this);
+      };
+      Object.defineProperty(stream, "fd", { value: 0, enumerable: true });
+      if (native.inputIsTTY) {
+        stream.isTTY = true;
+      }
+    }
+    return stream;
+  }
+  let stdin;
   Object.defineProperties(process, {
     stdout: { value: output(1), enumerable: true, configurable: true },
     stderr: { value: output(2), enumerable: true, configurable: true },
@@ -52,9 +90,13 @@ function installProcessStdio(host, process) {
       enumerable: true,
       configurable: true,
       get() {
-        throw Object.assign(new Error("process.stdin is not implemented"), {
-          code: "ERR_MITE_UNSUPPORTED_API"
-        });
+        if (!native) {
+          throw Object.assign(new Error("Standard input requires the native stdio host"), {
+            code: "ERR_MITE_UNSUPPORTED_API"
+          });
+        }
+        stdin ??= input();
+        return stdin;
       }
     }
   });

@@ -1,4 +1,4 @@
-/** Borrowed process output with descriptor-specific native write semantics. */
+/** Borrowed standard streams with descriptor-specific native transport. */
 #pragma once
 #include <LibJS/Runtime/Realm.h>
 
