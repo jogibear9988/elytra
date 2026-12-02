@@ -32,7 +32,7 @@ attached later with watcher.on('change', listener).
 | --- | --- |
 | encoding | Default utf8. A string options argument selects encoding. Supported Buffer encodings decode the actual filename bytes; buffer returns a fresh Buffer. Falsy values select utf8. |
 | persistent | Default true; falsy values unref the handle. |
-| recursive | Default false. True uses native libuv recursive events on macOS/Windows. Linux currently throws ERR_MITE_UNSUPPORTED_API; Node's separate recursive directory-tree implementation is not provided. |
+| recursive | Default false. True uses native libuv recursive events on macOS and Windows. Linux uses native inotify over one libuv poll handle, with a bound of 8,192 directories and 128 levels per watch. Linux acceptance for the new backend is pending. |
 | signal | A genuine AbortSignal closes the watcher when aborted. Cancellation uses private subscriptions; overriding public signal listeners cannot revoke native cleanup. |
 
 Non-null ignore filters fail explicitly because Node's filter facility is not yet

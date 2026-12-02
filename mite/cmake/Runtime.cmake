@@ -153,6 +153,7 @@ function(mite_add_runtime target root js_target)
         platform/filesystem/Directory
         platform/filesystem/StatWatcher
         platform/filesystem/EventWatcher
+        platform/filesystem/LinuxRecursiveWatch
         # platform/network
         platform/network/Network
         platform/network/DNS

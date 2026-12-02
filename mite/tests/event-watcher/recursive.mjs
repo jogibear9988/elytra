@@ -1,7 +1,7 @@
 /** Genuine native recursive backend only on the platforms admitted by Mite. */
 import fs from 'node:fs';
 import path from 'node:path';
-if (process.platform !== 'darwin' && process.platform !== 'win32') {
+if (!['darwin', 'linux', 'win32'].includes(process.platform)) {
   console.log('SKIP native recursive watcher fixture on this platform');
 } else {
   fs.mkdirSync('recursive/nested', { recursive: true });

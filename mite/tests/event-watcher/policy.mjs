@@ -249,7 +249,7 @@ function fixture(platform = 'darwin') {
 }
 
 {
-  const { state, api } = fixture('linux');
+  const { state, api } = fixture('aix');
   for (const encoding of ['unknown', 1, true, {}]) {
     fails(() => api.watch('/bad', { encoding }), 'ERR_INVALID_ARG_VALUE');
   }
@@ -274,7 +274,7 @@ function fixture(platform = 'darwin') {
     watcher.close();
   }
   console.log(
-    'PASS strict validation native admission boundaries Linux recursion and Node option defaults'
+    'PASS strict validation native admission boundaries unsupported recursion and Node option defaults'
   );
 }
 

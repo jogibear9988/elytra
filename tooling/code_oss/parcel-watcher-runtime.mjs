@@ -83,11 +83,8 @@ function reconcile(previous, next, events) {
 }
 
 function supportedBackend(options) {
-  const expected = process.platform === 'win32' ? 'windows' : 'fs-events';
-  if (
-    !['darwin', 'win32'].includes(process.platform) ||
-    (options.backend && options.backend !== expected)
-  ) {
+  const expected = { darwin: 'fs-events', linux: 'inotify', win32: 'windows' }[process.platform];
+  if (!expected || (options.backend && options.backend !== expected)) {
     const error = Error('Native recursive workspace watches are unavailable for this backend');
     error.code = 'ERR_MITE_UNSUPPORTED_API';
     throw error;

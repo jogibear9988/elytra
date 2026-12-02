@@ -2,6 +2,7 @@
 #include "platform/filesystem/EventWatcher.h"
 #include "core/EventLoop.h"
 #include "core/GCCaptures.h"
+#include "platform/filesystem/LinuxRecursiveWatch.h"
 #include "platform/filesystem/WatcherSupport.h"
 #include "platform/filesystem/WindowsWatchPath.h"
 #include <LibJS/Runtime/AbstractOperations.h>
@@ -19,6 +20,10 @@ namespace {
         uv_fs_event_t handle {};
         GC::Root<JS::FunctionObject> callback;
         GC::Root<AsyncCarrier> context;
+        uv_handle_t* base {};
+#if defined(__linux__)
+        std::unique_ptr<LinuxRecursiveWatch> recursive {};
+#endif
     };
 
     struct State {
@@ -57,8 +62,14 @@ namespace {
             // Callback roots and admission are revoked before native close. The
             // shared owner and handle storage survive until the real close callback.
             watch.callback = nullptr;
-            uv_fs_event_stop(&watch.handle);
-            uv_close(reinterpret_cast<uv_handle_t*>(&watch.handle), [](uv_handle_t* handle) {
+#if defined(__linux__)
+            if (watch.recursive)
+                watch.recursive->stop();
+            else
+#endif
+                uv_fs_event_stop(&watch.handle);
+            watch.base->data = &watch;
+            uv_close(watch.base, [](uv_handle_t* handle) {
                 auto* watch = static_cast<Watch*>(handle->data);
                 --watch->owner->handles;
                 delete watch;
@@ -66,9 +77,8 @@ namespace {
         }
     };
 
-    void changed(uv_fs_event_t* handle, char const* filename, int events, int status)
+    void deliver(Watch& watch, char const* filename, int events, int status)
     {
-        auto& watch = *static_cast<Watch*>(handle->data);
         auto& owner = *watch.owner;
         if (!watch.callback || owner.stopped)
             return;
@@ -97,6 +107,46 @@ namespace {
                 JS::Value(events), bytes ? JS::Value(bytes.ptr()) : JS::js_null());
         });
     }
+
+    int start(Watch& watch, std::string const& path, bool recursive)
+    {
+        auto& loop = watch.owner->loop.native_loop();
+        unsigned flags {};
+        if (recursive) {
+#if defined(__linux__)
+            watch.recursive = std::make_unique<LinuxRecursiveWatch>();
+            auto status = watch.recursive->start(
+                loop, path.c_str(), [&watch](char const* filename, int events, int error) {
+                    deliver(watch, filename, events, error);
+                });
+            if (watch.recursive->initialized())
+                watch.base = watch.recursive->handle();
+            else
+                watch.recursive->stop();
+            if (status != UV_ENOTDIR || watch.base)
+                return status;
+
+            // For a file, Node's recursive option still observes the file.
+            watch.recursive.reset();
+#elif defined(__APPLE__) || defined(_WIN32)
+            flags = UV_FS_EVENT_RECURSIVE;
+#else
+            return UV_ENOSYS;
+#endif
+        }
+
+        auto status = uv_fs_event_init(&loop, &watch.handle);
+        if (status)
+            return status;
+        watch.base = reinterpret_cast<uv_handle_t*>(&watch.handle);
+        watch.handle.data = &watch;
+        return uv_fs_event_start(
+            &watch.handle,
+            [](uv_fs_event_t* handle, char const* filename, int events, int error) {
+                deliver(*static_cast<Watch*>(handle->data), filename, events, error);
+            },
+            path.c_str(), flags);
+    }
 }
 
 void install_event_watcher_host(JS::Realm& realm, JS::Object& host, EventLoop& loop)
@@ -116,20 +166,9 @@ void install_event_watcher_host(JS::Realm& realm, JS::Object& host, EventLoop& l
                     return vm.throw_completion<JS::TypeError>(
                         "Invalid internal event watcher arguments"_utf16);
                 GC::Root result { JS::Object::create(state->realm, nullptr) };
-                unsigned flags {};
                 int status = state->stopped                                          ? UV_ECANCELED
                     : state->handles >= 256 || state->next_id >= 9007199254740992ULL ? UV_ENOSPC
                                                                                      : 0;
-                if (vm.argument(2).as_bool()) {
-#if defined(__APPLE__) || defined(_WIN32)
-                    flags = UV_FS_EVENT_RECURSIVE;
-#else
-                // Node's Linux recursive directory-tree watcher is separate
-                // userland machinery. libuv cannot implement that contract here.
-                status = UV_ENOSYS;
-#endif
-                }
-
                 if (!status)
                     status = WatcherSupport::expand_event_watch_path(path);
 
@@ -139,18 +178,16 @@ void install_event_watcher_host(JS::Realm& realm, JS::Object& host, EventLoop& l
                         GC::Root { vm.argument(3).as_function() },
                         GC::Root { state->loop.async_context().capture() } };
                     id = watch->id;
-                    status = uv_fs_event_init(&state->loop.native_loop(), &watch->handle);
-                    if (status)
+                    status = start(*watch, path, vm.argument(2).as_bool());
+                    if (!watch->base)
                         delete watch;
                     else {
                         ++state->handles;
-                        watch->handle.data = watch;
                         state->active.emplace(watch->id, watch);
-                        status = uv_fs_event_start(&watch->handle, changed, path.c_str(), flags);
                         if (status)
                             state->close(*watch);
                         else if (!vm.argument(1).as_bool())
-                            uv_unref(reinterpret_cast<uv_handle_t*>(&watch->handle));
+                            uv_unref(watch->base);
                     }
                 }
 
@@ -174,9 +211,9 @@ void install_event_watcher_host(JS::Realm& realm, JS::Object& host, EventLoop& l
             [](auto& state, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
                 if (auto* watch = state->get(vm.argument(0))) {
                     if (vm.argument(1).to_boolean())
-                        uv_ref(reinterpret_cast<uv_handle_t*>(&watch->handle));
+                        uv_ref(watch->base);
                     else
-                        uv_unref(reinterpret_cast<uv_handle_t*>(&watch->handle));
+                        uv_unref(watch->base);
                 }
 
                 return JS::js_undefined();

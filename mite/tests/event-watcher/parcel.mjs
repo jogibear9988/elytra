@@ -16,7 +16,7 @@ const ignored = resolve(root, 'nested', 'ignore.txt');
 const removed = resolve(root, 'nested', 'obsolete.txt');
 const temporary = resolve('replacement.tmp');
 const snapshot = resolve('snapshot.json');
-const backend = { darwin: 'fs-events', win32: 'windows' }[process.platform];
+const backend = { darwin: 'fs-events', linux: 'inotify', win32: 'windows' }[process.platform];
 const options = { backend, ignorePaths: [ignored] };
 await mkdir(resolve(root, 'nested'), { recursive: true });
 await writeFile(existing, 'before');

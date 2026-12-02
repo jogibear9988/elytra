@@ -117,6 +117,7 @@ def main():
     for fixture in [
         "main",
         "recursive",
+        "recursive-linux",
         "parcel",
         "abort",
         "validation",

@@ -198,7 +198,7 @@ export default function createEventWatchers(host, helpers) {
         Error
       );
     }
-    if (recursive && host.platform !== 'darwin' && host.platform !== 'win32') {
+    if (recursive && !['darwin', 'linux', 'win32'].includes(host.platform)) {
       throw error(
         'ERR_MITE_UNSUPPORTED_API',
         'Recursive filesystem events are unavailable on this platform',

@@ -153,7 +153,8 @@ consumer's explicit polling mode. The local macOS ARM64 acceptance
 changes a workspace setting and reloads a file replaced by a separate
 native process. The test verifies both the original edit and the
 replacement bytes. Native Windows and hosted Cocoa acceptance remain
-open. Linux recursive subscriptions report that this backend is unavailable.
+open. The new Linux inotify backend is wired into the staged watcher and
+awaits native workspace acceptance.
 
 ## Native dependency size
 

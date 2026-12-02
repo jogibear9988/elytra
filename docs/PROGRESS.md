@@ -22099,3 +22099,15 @@ cleanup signals. The earlier smaller run needed two helper cleanup
 signals. Sample integrity and maintained source checks passed. The
 macOS release gate now requests the reload check. Hosted Cocoa and
 Windows verification remain pending.
+
+## Watch Code-OSS workspaces recursively on Linux
+
+Mite uses inotify and its existing libuv loop to watch nested workspace
+directories on Linux. It handles subtrees moved in or out, preserves raw
+filename bytes, and reports native overflow and traversal errors. The
+staged Parcel wrapper selects the same binding on Linux. The workspace
+watcher stays in Mite and requires no Code-OSS or Ladybird changes.
+
+All standalone Mite CTest suites and the focused watcher checks passed
+on macOS ARM64. Hosted native Linux validation is required for the
+inotify implementation and the new subtree-move regression.
