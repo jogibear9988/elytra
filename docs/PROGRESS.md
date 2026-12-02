@@ -22500,3 +22500,17 @@ The optimized macOS candidate with the runtime change and its GC
 regression is queued in 46852735823. Native Linux and Windows runtime
 runs for the production change are queued in 46852166632 and
 46852166631.
+
+## Correct the macOS release window-option acceptance fixture
+
+Hosted optimized run 46834450608 stopped before packaging because its
+negative constructor fixture still expected Cocoa's supported
+`titleBarStyle: 'hidden'` to fail. The fixture now checks unsupported
+`hiddenInset` and a non-string title bar style. It verifies the
+specific error codes and identifies any option that fails the check.
+The dedicated native Cocoa title-bar acceptance remains enabled.
+
+The complete corrected constructor fixture, including invalid exit
+codes and missing-file handling, passed on the existing macOS ARM64
+offscreen runtime. The optimized hosted packaging and release gates
+remain pending.

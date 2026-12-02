@@ -278,9 +278,26 @@ def main():
         script.write_text("""
 const {app,BrowserWindow}=require('firefly');
 app.whenReady().then(async()=>{
-  for(const options of [{webPreferences:{preload:'x.js'}},{webPreferences:{nodeIntegration:true}},{webPreferences:{contextIsolation:false}},{width:0},{transparent:true},{frame:'false'},{titleBarStyle:'hidden'}]) {
-    let denied=false;try{new BrowserWindow(options);}catch(e){denied=!!e.code;}
-    if(!denied)throw Error('unsupported or invalid option accepted');
+  const invalidWindowOptions = [
+    [{ webPreferences: { preload: 'x.js' } }, 'ERR_INVALID_ARG_VALUE'],
+    [{ webPreferences: { nodeIntegration: true } }, 'ERR_FIREFLY_UNSUPPORTED_API'],
+    [{ webPreferences: { contextIsolation: false } }, 'ERR_FIREFLY_UNSUPPORTED_API'],
+    [{ width: 0 }, 'ERR_INVALID_ARG_VALUE'],
+    [{ transparent: true }, 'ERR_FIREFLY_UNSUPPORTED_API'],
+    [{ frame: 'false' }, 'ERR_INVALID_ARG_TYPE'],
+    [{ titleBarStyle: 'hiddenInset' }, 'ERR_FIREFLY_UNSUPPORTED_API'],
+    [{ titleBarStyle: true }, 'ERR_INVALID_ARG_TYPE']
+  ];
+  for (const [options, expectedCode] of invalidWindowOptions) {
+    let actualCode;
+    try {
+      new BrowserWindow({ ...options, show: false });
+    } catch (error) {
+      actualCode = error.code;
+    }
+    if (actualCode !== expectedCode) {
+      throw Error(`Invalid option ${JSON.stringify(options)} returned ${actualCode}, expected ${expectedCode}`);
+    }
   }
   const win=new BrowserWindow();let rejected=false;
   for(const code of ['7',NaN,Infinity,{},1.5,-2147483649,2147483648]) {
