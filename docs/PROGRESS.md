@@ -21299,3 +21299,6 @@ The unsupported-host guard and simulated handle results for confirmed
 exit, continued liveness and other API errors passed locally. A native
 Windows rerun is needed to determine whether teardown explains the CI
 failure.
+
+The maintained source formatters pass for the C++ and HTML port fixtures
+after normalizing the native include order and inline script indentation.

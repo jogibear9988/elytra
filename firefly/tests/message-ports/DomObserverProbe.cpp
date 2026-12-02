@@ -91,8 +91,8 @@ public:
     {
         m_delivery.early_close |= m_delivery.closing->closed.load();
         auto value = O::message_payload(event);
-        m_delivery.wrong_data |= !value.has_value() || !value->is_number()
-            || value->as_double() != 4242;
+        m_delivery.wrong_data
+            |= !value.has_value() || !value->is_number() || value->as_double() != 4242;
 
         ++m_delivery.count;
         return true;
