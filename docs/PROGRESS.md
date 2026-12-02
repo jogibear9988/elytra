@@ -21230,3 +21230,16 @@ same main.cpp as the renderer probe and now joins the common argument-library
 dependency list. The generated Ninja command plan from the shared CMake
 wired both translation units into the probe. The pinned source formatter
 passed. Full native Linux renderer and relocation acceptance remain pending.
+
+## Link the shared argument adapter into the protocol renderer acceptance
+
+Linux run 46830010828 passed the repaired preload probe, native file/stream
+transport and owned helper tests. The trusted scheme test then linked its
+separate RendererProbe.cpp without the ProtocolArguments implementation.
+The probe now links the same argument library.
+
+An audit mapped every source that instantiates ProtocolArguments to its
+actual CMake executable definitions. The generated Ninja links include the
+library for all ten targets in the owned-helper graph and all seven in the
+Windows diagnostics graph without the experimental helper. The pinned
+formatter passed. Hosted desktop and release acceptance remain pending.

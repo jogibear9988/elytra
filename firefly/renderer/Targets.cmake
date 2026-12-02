@@ -263,6 +263,7 @@ foreach(
     probe
     firefly-renderer-probe
     firefly-preload-probe
+    firefly-protocol-renderer-probe
     firefly-resource-renderer-probe
     firefly-protocol-server-probe
     firefly-protocol-files-probe
