@@ -4,6 +4,7 @@
 // mite/modules/core/module-hooks.mjs
 function createResolveHooks(host) {
   const hooks = [];
+  let loadHooks = 0;
   function failure(code, message, Type = Error) {
     const error = new Type(message);
     error.code = code;
@@ -22,27 +23,24 @@ function createResolveHooks(host) {
         throw failure("ERR_INVALID_ARG_TYPE", `${name} must be a function`, TypeError);
       }
     }
-    if (load != null) {
-      throw failure(
-        "ERR_MITE_UNSUPPORTED_API",
-        "Synchronous module load hooks are not implemented"
-      );
-    }
-    const record = { resolve };
-    if (resolve) {
+    const record = { resolve, load };
+    if (resolve || load) {
       if (hooks.length >= 64) {
-        throw failure(
-          "ERR_MITE_RESOLVE_HOOK_LIMIT",
-          "At most 64 active resolve hooks are supported"
-        );
+        throw failure("ERR_MITE_RESOLVE_HOOK_LIMIT", "At most 64 active hooks are supported");
       }
       hooks.push(record);
+      if (load && ++loadHooks === 1) {
+        host.setFileLoadDispatcher(dispatchFileLoad);
+      }
     }
     return {
       deregister() {
         const index = hooks.indexOf(record);
         if (index !== -1) {
           hooks.splice(index, 1);
+          if (record.load && --loadHooks === 0) {
+            host.setFileLoadDispatcher(void 0);
+          }
         }
       }
     };
@@ -51,17 +49,14 @@ function createResolveHooks(host) {
     if (!hooks.length) {
       return void 0;
     }
-    const context = {
-      parentURL,
-      conditions: require2 ? ["require", "node", "node-addons"] : ["node", "import", "node-addons"]
-    };
-    if (host.requireModuleEnabled) {
-      context.conditions.push("module-sync");
+    const chain = hooks.filter((record) => record.resolve).map((record) => record.resolve);
+    if (!chain.length) {
+      return void 0;
     }
+    const context = { parentURL, conditions: conditionsFor(require2) };
     if (!require2) {
       context.importAttributes = importAttributes;
     }
-    const chain = hooks.map((record) => record.resolve);
     function invoke(index, request, input) {
       if (typeof request !== "string") {
         throw failure("ERR_INVALID_ARG_TYPE", "Module specifier must be a string", TypeError);
@@ -103,6 +98,47 @@ function createResolveHooks(host) {
       return result;
     }
     return invoke(chain.length - 1, specifier, context);
+  }
+  function conditionsFor(require2) {
+    const conditions = require2 ? ["require", "node", "node-addons"] : ["node", "import", "node-addons"];
+    if (host.requireModuleEnabled) {
+      conditions.push("module-sync");
+    }
+    return conditions;
+  }
+  function dispatchFileLoad(url, importAttributes, detectedSource) {
+    const chain = hooks.filter((record) => record.load).map((record) => record.load);
+    const context = { format: "module", importAttributes, conditions: conditionsFor(false) };
+    function invoke(index, input) {
+      if (index < 0) {
+        return { format: "module", source: detectedSource ?? host.readFileModuleSource(url) };
+      }
+      let called = false;
+      const nextLoad = (nextURL, changes) => {
+        if (nextURL !== url) {
+          throw failure("ERR_MITE_UNSUPPORTED_API", "Use a resolve hook to redirect a module URL");
+        }
+        called = true;
+        return invoke(index - 1, changes === void 0 ? input : { ...input, ...changes });
+      };
+      const result = Reflect.apply(chain[index], void 0, [url, input, nextLoad]);
+      if (result === null || typeof result !== "object" || typeof result.then === "function") {
+        throw failure(
+          "ERR_INVALID_RETURN_VALUE",
+          "Load hook must synchronously return an object",
+          TypeError
+        );
+      }
+      if (!called && result.shortCircuit !== true) {
+        throw failure(
+          "ERR_INVALID_RETURN_PROPERTY_VALUE",
+          "Load hook must call nextLoad or shortCircuit",
+          TypeError
+        );
+      }
+      return result;
+    }
+    return invoke(chain.length - 1, context);
   }
   host.setResolveDispatcher(dispatch);
   return registerHooks;

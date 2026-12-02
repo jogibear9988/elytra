@@ -60,6 +60,7 @@ void ModuleLoader::visit_capture_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_http_client_hooks.ptr());
     visitor.visit(m_tls_client_hooks.ptr());
     visitor.visit(m_resolve_hook_dispatcher.ptr());
+    visitor.visit(m_file_load_hook_dispatcher.ptr());
     visitor.visit(m_promisify_state.ptr());
     for (auto const& entry : m_builtins)
         visitor.visit(entry.second.ptr());
@@ -213,7 +214,7 @@ ModuleLoader::ModuleLoader(JS::VM& vm, JS::Realm& realm, EventLoop& event_loop, 
             if (!json_file && json_type)
                 return error(
                     "ERR_IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE", "Module is not of type json", true);
-            return load(url);
+            return load(url, false, attributes.ptr());
         };
 
         auto result = load_request();
@@ -334,7 +335,7 @@ std::string ModuleLoader::referrer_url(JS::ImportedModuleReferrer const& referre
     });
 }
 
-static std::optional<std::string> read_module_source(fs::path const& path)
+std::optional<std::string> ModuleLoader::read_module_source(fs::path const& path)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input)
@@ -555,7 +556,8 @@ JS::ThrowCompletionOr<DataModule::Result> ModuleLoader::data_module(
     VERIFY_NOT_REACHED();
 }
 
-JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& url, bool require_esm)
+JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(
+    URL::URL const& url, bool require_esm, JS::Value import_attributes)
 {
     auto identity = string(url.serialize());
     if (auto found = m_modules.find(identity); found != m_modules.end()) {
@@ -704,11 +706,17 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         return module;
     }
 
-    if (!source.has_value())
-        source = read_module_source(path);
-    if (!source.has_value())
-        return error("ERR_MODULE_NOT_FOUND", "Cannot read module: " + path_string(path));
-    auto text = Utf16String::from_utf8_with_replacement_character(view(*source));
+    Utf16String text;
+    if (m_file_load_hook_dispatcher && import_attributes.is_object() && extension != ".json") {
+        text = TRY(run_file_load_hooks(identity, import_attributes, source));
+    } else {
+        if (!source.has_value())
+            source = read_module_source(path);
+        if (!source.has_value())
+            return error("ERR_MODULE_NOT_FOUND", "Cannot read module: " + path_string(path));
+        text = Utf16String::from_utf8_with_replacement_character(view(*source));
+    }
+
     auto parse_source = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
         if (extension == ".json") {
             if (!url.query().has_value() && !url.fragment().has_value()) {

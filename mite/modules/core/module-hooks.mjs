@@ -1,6 +1,7 @@
-/** Realm-local synchronous resolve chains. Native code retains this dispatcher, not user closures. */
+/** Synchronous loader chains are local to the owning runtime realm. */
 export default function createResolveHooks(host) {
   const hooks = [];
+  let loadHooks = 0;
 
   function failure(code, message, Type = Error) {
     const error = new Type(message);
@@ -21,28 +22,25 @@ export default function createResolveHooks(host) {
         throw failure('ERR_INVALID_ARG_TYPE', `${name} must be a function`, TypeError);
       }
     }
-    if (load != null) {
-      throw failure(
-        'ERR_MITE_UNSUPPORTED_API',
-        'Synchronous module load hooks are not implemented'
-      );
-    }
-    // Remove the loader's reference on deregistration; active chains and retained handles own theirs.
-    const record = { resolve };
-    if (resolve) {
+    // Active dispatches and retained continuations hold snapshots of their chain.
+    const record = { resolve, load };
+    if (resolve || load) {
       if (hooks.length >= 64) {
-        throw failure(
-          'ERR_MITE_RESOLVE_HOOK_LIMIT',
-          'At most 64 active resolve hooks are supported'
-        );
+        throw failure('ERR_MITE_RESOLVE_HOOK_LIMIT', 'At most 64 active hooks are supported');
       }
       hooks.push(record);
+      if (load && ++loadHooks === 1) {
+        host.setFileLoadDispatcher(dispatchFileLoad);
+      }
     }
     return {
       deregister() {
         const index = hooks.indexOf(record);
         if (index !== -1) {
           hooks.splice(index, 1);
+          if (record.load && --loadHooks === 0) {
+            host.setFileLoadDispatcher(undefined);
+          }
         }
       }
     };
@@ -52,18 +50,14 @@ export default function createResolveHooks(host) {
     if (!hooks.length) {
       return undefined;
     }
-    const context = {
-      parentURL,
-      conditions: require ? ['require', 'node', 'node-addons'] : ['node', 'import', 'node-addons']
-    };
-    if (host.requireModuleEnabled) {
-      context.conditions.push('module-sync');
+    const chain = hooks.filter((record) => record.resolve).map((record) => record.resolve);
+    if (!chain.length) {
+      return undefined;
     }
+    const context = { parentURL, conditions: conditionsFor(require) };
     if (!require) {
       context.importAttributes = importAttributes;
     }
-    // Snapshot the chain so registration/removal cannot invalidate an active traversal.
-    const chain = hooks.map((record) => record.resolve);
 
     function invoke(index, request, input) {
       if (typeof request !== 'string') {
@@ -110,6 +104,56 @@ export default function createResolveHooks(host) {
     }
 
     return invoke(chain.length - 1, specifier, context);
+  }
+
+  function conditionsFor(require) {
+    const conditions = require
+      ? ['require', 'node', 'node-addons']
+      : ['node', 'import', 'node-addons'];
+    if (host.requireModuleEnabled) {
+      conditions.push('module-sync');
+    }
+    return conditions;
+  }
+
+  function dispatchFileLoad(url, importAttributes, detectedSource) {
+    const chain = hooks.filter((record) => record.load).map((record) => record.load);
+    const context = { format: 'module', importAttributes, conditions: conditionsFor(false) };
+
+    function invoke(index, input) {
+      if (index < 0) {
+        return { format: 'module', source: detectedSource ?? host.readFileModuleSource(url) };
+      }
+
+      let called = false;
+
+      const nextLoad = (nextURL, changes) => {
+        if (nextURL !== url) {
+          throw failure('ERR_MITE_UNSUPPORTED_API', 'Use a resolve hook to redirect a module URL');
+        }
+        called = true;
+        return invoke(index - 1, changes === undefined ? input : { ...input, ...changes });
+      };
+
+      const result = Reflect.apply(chain[index], undefined, [url, input, nextLoad]);
+      if (result === null || typeof result !== 'object' || typeof result.then === 'function') {
+        throw failure(
+          'ERR_INVALID_RETURN_VALUE',
+          'Load hook must synchronously return an object',
+          TypeError
+        );
+      }
+      if (!called && result.shortCircuit !== true) {
+        throw failure(
+          'ERR_INVALID_RETURN_PROPERTY_VALUE',
+          'Load hook must call nextLoad or shortCircuit',
+          TypeError
+        );
+      }
+      return result;
+    }
+
+    return invoke(chain.length - 1, context);
   }
 
   host.setResolveDispatcher(dispatch);

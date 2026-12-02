@@ -132,6 +132,7 @@ function(mite_add_runtime target root js_target)
         modules/CommonJSExports
         modules/ModuleUtilities
         modules/ResolveHooks
+        modules/LoadHooks
         modules/ModulePaths
         modules/PackageResolver
         # platform/process

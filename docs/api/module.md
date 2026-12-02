@@ -78,7 +78,7 @@ retained; no permanent synthetic-module root is added to the loader.
 
 require.resolve supports the actual options.paths lookup described below.
 CommonJS also uses the startup search roots described there.
-require.extensions and load hooks remain unsupported.
+require.extensions and CommonJS load hooks remain unsupported.
 Source-analyzed CommonJS named exports are described below.
 Native Windows current-drive rooted paths and trailing backslashes pass the
 678c85e native gate. Existing platform-specific loader limits,
@@ -328,12 +328,11 @@ pinned Code-OSS device identity package passes local macOS checks. See
 
 ## registerHooks(options)
 
-Register a synchronous **resolve** hook and return an object with an idempotent
-`deregister()` method. Later registrations execute first. Local macOS Node/Mite
-and real embedded-host GC tests pass; native Linux passes at 6c613ec and
-Windows at a56d183. See [current evidence](../status.md).
-This is a partial API: passing a load function rejects the entire registration
-with ERR_MITE_UNSUPPORTED_API before installing its resolve function.
+Register synchronous `resolve` and [local ESM `load` hooks](#loading-local-es-modules)
+and receive an object with an idempotent `deregister()` method. Later
+registrations execute first in each chain. Local macOS Node/Mite and embedded-host
+GC tests pass. Resolve hooks passed native Linux at 6c613ec and Windows at
+a56d183. See [current evidence](../status.md).
 
 ```js
 import {registerHooks} from 'node:module';
@@ -376,8 +375,7 @@ Return a synchronous object with an absolute url. Call nextResolve or return
 shortCircuit:true. The default resolver returns a null format for ambiguous
 .js and extensionless files. The loader reads that source after the resolve
 chain returns. Optional concrete format hints must agree with the native module
-type. Transforms and overrides require unsupported load hooks. Supported targets are actual
-local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
+type. The resolve hook accepts actual local file modules, [data-URL JavaScript/JSON modules](data-modules.md), builtins
 and registered native host modules; ordinary module cache identity is preserved.
 Data-parent resolution supports builtins and absolute URLs; relative/package
 imports fail without a file base. Data JSON still requires its type attribute. Unsupported protocols/private bridge URLs fail
@@ -397,12 +395,45 @@ to a renderer or preload.
 | Unsupported URL scheme or private shim target | ERR_UNSUPPORTED_ESM_URL_SCHEME |
 | Data target via CommonJS require / require.resolve | ERR_MITE_UNSUPPORTED_REQUIRE_ESM |
 | Data URL/source/cache/record bound | ERR_MITE_DATA_MODULE_LIMIT |
-| load function or mismatching format override | ERR_MITE_UNSUPPORTED_API |
-| More than 64 active resolve hooks or 1,024 conditions | ERR_MITE_RESOLVE_HOOK_LIMIT |
+| Mismatching format override | ERR_MITE_UNSUPPORTED_API |
+| More than 64 active hook registrations or 1,024 conditions | ERR_MITE_RESOLVE_HOOK_LIMIT |
 
-No asynchronous register, load/source transformation, --import/--require preload
-CLI, worker inheritance or ASAR filesystem support is supplied. See
+Asynchronous registration, worker inheritance and ASAR resolution are
+unavailable. The initial resolution design is in
 [ADR 0109](../architecture/0109-synchronous-resolve-hooks.md).
+
+### Loading local ES modules
+
+A synchronous `load(url, context, nextLoad)` hook runs before parsing a new
+local ES module reached by a static or dynamic import. It receives the
+canonical file URL, the ESM format, import attributes and default export
+conditions. Call `nextLoad(url, context)` to read the original source or return
+`shortCircuit: true` to supply a replacement directly. The default load exposes
+UTF-8 source as a string. Return `format: 'module'` and a string or fixed,
+non-shared ArrayBuffer, TypedArray or DataView as `source`.
+
+```js
+import { registerHooks } from 'node:module';
+
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    const loaded = nextLoad(url, context);
+    if (new URL(url).pathname.endsWith('/settings.mjs')) {
+      return { ...loaded, source: String(loaded.source).replace("'development'", "'test'") };
+    }
+    return loaded;
+  }
+});
+const settings = await import('./settings.mjs');
+hook.deregister();
+```
+
+Source replacements keep the original URL, import base and cache identity.
+Relative imports in the replacement therefore run through the normal resolver.
+Coverage is limited to existing files that the resolver already classifies as
+ESM. Use a resolve hook for redirects. CommonJS, JSON, data URLs, builtin and
+host modules, and direct synchronous require use their existing loaders. Format
+switching and custom protocols remain unavailable.
 
 ## syncBuiltinESMExports()
 

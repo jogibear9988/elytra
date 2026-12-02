@@ -18,6 +18,7 @@
 #include <LibJS/SourceTextModule.h>
 #include <LibURL/URL.h>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -158,6 +159,13 @@ private:
 
     void install_resolve_hook_host(JS::Object&);
 
+    void install_file_load_hook_host(JS::Object&);
+
+    static std::optional<std::string> read_module_source(std::filesystem::path const&);
+
+    JS::ThrowCompletionOr<Utf16String> run_file_load_hooks(std::string const& identity,
+        JS::Value import_attributes, std::optional<std::string> const& source);
+
     JS::ThrowCompletionOr<JS::Value> load_commonjs(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent = nullptr, bool main = false);
 
@@ -197,7 +205,8 @@ private:
     JS::ThrowCompletionOr<Optional<bool>> explicit_es_module(
         std::filesystem::path const&, bool require = false);
 
-    JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false);
+    JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&, bool require_esm = false,
+        JS::Value import_attributes = JS::js_undefined());
 
     Result<GC::Ref<JS::SourceTextModule>, Vector<JS::ParserError>> parse_module_eval(
         std::string const&);
@@ -248,6 +257,8 @@ private:
     GC::Root<JS::Object> m_http_client_hooks;
     GC::Root<JS::Object> m_tls_client_hooks;
     GC::Root<JS::Object> m_resolve_hook_dispatcher;
+    GC::Root<JS::Object> m_file_load_hook_dispatcher;
+    std::unordered_set<std::string> m_file_loads_in_progress;
     GC::Root<JS::Object> m_promisify_state;
     std::unordered_map<std::string, GC::Root<JS::Object>> m_builtins;
     std::unordered_set<void const*> m_commonjs_shims;

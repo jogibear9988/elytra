@@ -21818,5 +21818,25 @@ lookup independent.
 Node 24.15, standalone Mite and the embedded host passed identity, alias,
 input, cache and hook tests. The rebuilt shared Firefly Release host passed
 the same fixture. All 172 standalone tests and 28,544 documentation link
-checks passed on macOS ARM64. Native Linux and Windows acceptance for this
-API remains open.
+checks passed on macOS ARM64. Native Linux run 46793852477 passed all
+170 suites at da26b07e, including the builtin lookup and require-module
+policy fixtures. Native Windows acceptance remains open.
+
+## Transform local ES module sources in synchronous load hooks
+
+node:module.registerHooks now accepts load callbacks for existing local
+files imported as ES modules. Later callbacks run first and can delegate
+with nextLoad or supply replacement source directly. Source strings and
+fixed, non-shared byte views reach the same LibJS parser. The loader
+preserves the canonical URL, import base and cache identity. It reuses
+source already read for syntax detection and skips the default source
+read for short-circuited explicitly typed modules. This slice retains
+the existing loaders for CommonJS, JSON, data URLs and host modules.
+
+Node 24.15, standalone Mite and the embedded host passed the chained
+transform, invalid-on-disk short circuit, static dependencies, offset
+byte view, cache and deregistration fixture. The rebuilt shared Firefly
+Release host passed the same functional checks. All 172 standalone
+suites, the pristine Ladybird check and 28,549 documentation link
+checks passed on macOS ARM64. Native Windows and Linux remain open
+for the new load path.

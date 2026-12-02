@@ -86,8 +86,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::hook_result_url(
         }
 
         if (hook_text(format) != expected)
-            return error("ERR_MITE_UNSUPPORTED_API",
-                "Resolve format overrides require unsupported load hooks");
+            return error("ERR_MITE_UNSUPPORTED_API", "Resolve format overrides are unsupported");
     }
 
     return parsed.release_value();

@@ -3,7 +3,8 @@
 Implement the public node:module.registerHooks resolve contract against the actual
 native ESM and CommonJS resolvers. Code-OSS imports it in bootstrap-esm.ts; adding
 a throwing/no-op named export would hide an API gap. Resolve-only registration is
-a useful working slice; load hooks remain explicitly rejected at registration.
+an initial working slice. The later [local ESM load hook](../api/module.md#loading-local-es-modules)
+adds source transformations before parsing.
 
 Keep chain ordering, registration/deregistration and continuation closures in an
 owned ESM module. This is ordinary engine-independent application logic, bundled
@@ -27,9 +28,9 @@ separators/NUL, registered host existence, matching format hints and effective J
 attributes. Private CJS/builtin/host bridge imports retain their native shim checks.
 Hooks grant no renderer/preload loader capability.
 
-Limits are explicit: at most 64 active resolve hooks and 1,024 conditions;
-module-sync remains absent while synchronous require(ESM) is unsupported. No
-load hooks, source/format transforms, asynchronous register, ASAR filesystem,
+The initial limits were 64 active resolve hooks and 1,024 conditions.
+The initial implementation excluded module-sync, load hooks, source/format
+transforms, asynchronous register, ASAR filesystem,
 non-file custom protocols or worker inheritance. General import-attribute cache
 variants are not added; only the existing JSON type contract is supported. Error
 messages/codes for some malformed hook return types differ from Node.
