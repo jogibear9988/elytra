@@ -153,6 +153,12 @@ version, loader or unreviewed target retains the complete package. When applied,
 `BUILD.json` reports the selected target and the number and bytes of files
 removed under `nativePrebuildPruning`.
 
+The builder also prunes ripgrep executables for other operating systems from
+`@vscode/ripgrep-universal@1.18.0` after checking its loader hash. It keeps both
+macOS architectures in the macOS sample and preserves the package's architecture
+selection, JavaScript and license. `BUILD.json` reports the selected operating
+system and exact removed bytes under `ripgrepPruning`.
+
 ## Windows renderer files
 
 The native Windows sample builder puts a physical copy of the compiled
@@ -201,8 +207,9 @@ Strict deep code-signature and sample-seal checks precede launch. The main proce
 must be observed executing only the exact verified bundle Launcher/Firefly pair,
 with matching native birth/UID/owned-tree identity. Existing descendant cleanup,
 nonce-bound extension results, saved-document bytes and terminal checks remain
-required. A different executable, timeout, missing result, failed physical readback
-or unconfirmed cleanup fails the gate. Logs are redacted after processes stop;
+required. The workspace switch also exercises filename and text search with a
+Unicode filename and include and exclude globs. A different executable, timeout,
+missing result, failed physical readback or unconfirmed cleanup fails the gate. Logs are redacted after processes stop;
 failed ownership/cleanup retains private evidence instead of declaring success.
 
 The temporary relocated copy is removed only after successful acceptance. Failure

@@ -21983,3 +21983,18 @@ host, workspace switch, search, editor save and three timed parent-liveness
 continuations. Exit was zero, and all observed processes stopped with zero
 cleanup signals. Source style and syntax passed. Hosted Cocoa and other
 platforms still need to run the expanded acceptance.
+
+## Trim foreign ripgrep executables from the native Code-OSS sample
+
+The package builder now prunes only platform executables from the reviewed
+@vscode/ripgrep-universal 1.18.0 package. It preserves the target operating
+system's architecture variants, original module and licenses. The sealed
+macOS sample records ten removed executables totaling 48,691,336 bytes.
+The pinned dependency tree retains all original files.
+
+Sample integrity checks passed retention, loader drift, link refusal and
+Windows executable selection. Node 24.15 and Mite both ran the retained
+native ripgrep. A freshly built sealed macOS ARM64 sample passed the
+offscreen workspace switch, filename and text search, editor save and
+parent-liveness checks. Documentation links and the pristine Ladybird
+guard passed. Hosted packaging and other-platform execution remain open.

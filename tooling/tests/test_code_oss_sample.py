@@ -22,6 +22,7 @@ from build_code_oss import (
     inventory,
     prepare_source,
     prune_foundry_prebuilds,
+    prune_ripgrep_binaries,
     verify_sample,
 )
 
@@ -198,6 +199,60 @@ def check_prebuild_pruning(root):
     assert not (foreign / "runtime.node").exists()
 
 
+def check_ripgrep_pruning(root):
+    package = root / "node_modules/@vscode/ripgrep-universal"
+    loader = package / "lib/index.js"
+    loader.parent.mkdir(parents=True)
+    loader.write_text("// fixture for the exact pinned ripgrep loader")
+    (package / "package.json").write_text(
+        json.dumps({"name": "@vscode/ripgrep-universal", "version": "1.18.0"})
+    )
+    (package / "LICENSE").write_text("retained license")
+    (root / "ELYTRA-DEPENDENCIES.json").write_text(
+        json.dumps({"platform": "darwin", "architecture": "arm64"})
+    )
+    bins = package / "bin"
+    native = bins / "darwin-arm64/rg"
+    translated = bins / "darwin-x64/rg"
+    foreign = bins / "win32-x64/rg.exe"
+    unknown = bins / "other-x64/rg"
+    for file in (native, translated, foreign, unknown):
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"fixture")
+    assert prune_ripgrep_binaries(root) is None
+    with patch("build_code_oss.RIPGREP_LOADER_SHA256", digest(loader)):
+        if os.name != "nt":
+            foreign.unlink()
+            foreign.symlink_to(native)
+            assert prune_ripgrep_binaries(root) is None
+            assert foreign.is_symlink() and native.read_bytes() == b"fixture"
+            foreign.unlink()
+            foreign.write_bytes(b"fixture")
+
+        assert prune_ripgrep_binaries(root) == {
+            "package": "@vscode/ripgrep-universal@1.18.0",
+            "selectedPlatform": "darwin",
+            "removedFiles": 1,
+            "removedBytes": len(b"fixture"),
+        }
+    assert not foreign.exists()
+    assert all(file.is_file() for file in (native, translated, unknown, package / "LICENSE"))
+
+    foreign.write_bytes(b"fixture")
+    (root / "ELYTRA-DEPENDENCIES.json").write_text(
+        json.dumps({"platform": "win32", "architecture": "x64"})
+    )
+    with patch("build_code_oss.RIPGREP_LOADER_SHA256", digest(loader)):
+        assert prune_ripgrep_binaries(root) == {
+            "package": "@vscode/ripgrep-universal@1.18.0",
+            "selectedPlatform": "win32",
+            "removedFiles": 2,
+            "removedBytes": 2 * len(b"fixture"),
+        }
+    assert foreign.is_file() and unknown.is_file()
+    assert not native.exists() and not translated.exists()
+
+
 def check_checkout_line_endings():
     with tempfile.TemporaryDirectory(prefix="code-oss-source-eol-") as directory:
         root = Path(directory).resolve()
@@ -264,6 +319,7 @@ def main():
         pruning = root / "prebuilds"
         pruning.mkdir()
         check_prebuild_pruning(pruning)
+        check_ripgrep_pruning(root / "ripgrep")
         source = root / "source"
         source.mkdir()
         # A directory nested in another checkout must not lead git -C to fetch

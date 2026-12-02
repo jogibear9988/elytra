@@ -25,6 +25,9 @@ FOUNDRY_VERSION = "2.2.1"
 FOUNDRY_LOADER_SHA256 = "31acde9498a0899f8098ccc30a3e8959790d621adc601f8bd08b5a2a5bb1eb9e"
 FOUNDRY_TARGETS = {"darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"}
 FOUNDRY_BINARIES = {".node", ".dll", ".dylib", ".so"}
+RIPGREP_VERSION = "1.18.0"
+RIPGREP_LOADER_SHA256 = "30672bc932ac56dbdef15c88b205565697db2c5bbed3607d3d46d6f8478f200f"
+RIPGREP_PLATFORMS = {"darwin", "linux", "win32"}
 ENTRY = """/** Owned launcher for the explicitly partial local Code-OSS sample. */
 process.env.VSCODE_DEV = '1';
 process.env.ELYTRA_CODE_OSS_LOCAL_DESKTOP = '1';
@@ -58,18 +61,18 @@ def digest(path):
     return value.hexdigest()
 
 
+def physical(path, check):
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return False
+    return check(status.st_mode) and not (
+        getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def prune_foundry_prebuilds(application):
     """Drop foreign binary images from the reviewed platform-selecting SDK."""
-
-    def physical(path, check):
-        try:
-            status = path.lstat()
-        except FileNotFoundError:
-            return False
-        return check(status.st_mode) and not (
-            getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        )
-
     modules = application / "node_modules"
     package = modules / "foundry-local-sdk"
     metadata = package / "package.json"
@@ -113,6 +116,62 @@ def prune_foundry_prebuilds(application):
     return {
         "package": f"foundry-local-sdk@{FOUNDRY_VERSION}",
         "selectedTarget": target,
+        "removedFiles": len(foreign),
+        "removedBytes": sum(size for _, size in foreign),
+    }
+
+
+def prune_ripgrep_binaries(application):
+    """Keep ripgrep executables for the staged OS and preserve the package's arch override."""
+    modules = application / "node_modules"
+    scope = modules / "@vscode"
+    package = scope / "ripgrep-universal"
+    metadata = package / "package.json"
+    loader = package / "lib/index.js"
+    binaries = package / "bin"
+    if not all(
+        physical(path, stat.S_ISDIR) for path in (modules, scope, package, loader.parent, binaries)
+    ) or not all(physical(path, stat.S_ISREG) for path in (metadata, loader)):
+        return None
+
+    info = json.loads(metadata.read_text(encoding="utf-8"))
+    if (
+        info.get("name") != "@vscode/ripgrep-universal"
+        or info.get("version") != RIPGREP_VERSION
+        or digest(loader) != RIPGREP_LOADER_SHA256
+    ):
+        return None
+
+    dependencies = json.loads((application / "ELYTRA-DEPENDENCIES.json").read_text())
+    platform = dependencies["platform"]
+    architecture = dependencies["architecture"]
+    if platform not in RIPGREP_PLATFORMS:
+        return None
+
+    native = binaries / f"{platform}-{architecture}"
+    executable = "rg.exe" if platform == "win32" else "rg"
+    if not physical(native, stat.S_ISDIR) or not physical(native / executable, stat.S_ISREG):
+        return None
+
+    foreign_platforms = RIPGREP_PLATFORMS - {platform}
+    foreign = []
+    for directory in sorted(binaries.iterdir()):
+        os_name, separator, arch = directory.name.partition("-")
+        if not separator or not arch or os_name not in foreign_platforms:
+            continue
+        if not physical(directory, stat.S_ISDIR):
+            return None
+        binary = directory / ("rg.exe" if os_name == "win32" else "rg")
+        if os.path.lexists(binary):
+            if not physical(binary, stat.S_ISREG):
+                return None
+            foreign.append((binary, binary.stat().st_size))
+
+    for binary, _ in foreign:
+        binary.unlink()
+    return {
+        "package": f"@vscode/ripgrep-universal@{RIPGREP_VERSION}",
+        "selectedPlatform": platform,
         "removedFiles": len(foreign),
         "removedBytes": sum(size for _, size in foreign),
     }
@@ -387,6 +446,7 @@ def main():
     for name in ("LICENSE.txt", "ThirdPartyNotices.txt", "ELYTRA-LICENSE.txt"):
         shutil.copy2(output / name, licenses / name)
     pruned = prune_foundry_prebuilds(output)
+    ripgrep_pruning = prune_ripgrep_binaries(output)
     (output / INVENTORY).write_text(
         json.dumps(inventory(output, physical_only=os.name == "nt"), indent=2) + "\n"
     )
@@ -413,6 +473,8 @@ def main():
     }
     if pruned is not None:
         metadata["nativePrebuildPruning"] = pruned
+    if ripgrep_pruning is not None:
+        metadata["ripgrepPruning"] = ripgrep_pruning
     (output / "BUILD.json").write_text(json.dumps(metadata, indent=2) + "\n")
     verify_sample(output)
     print("Compiled partial native Firefly Code-OSS sample:", output)
