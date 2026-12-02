@@ -36,9 +36,11 @@ are converted to strings. Prefer explicit string arguments in application code.
 
 The shell option on spawn/execFile, IPC/additional stdio channels on spawn, stream-object
 stdio adoption, uid/gid and serialization options fail with
-ERR_MITE_UNSUPPORTED_API. The separate exec API below now runs a genuine shell;
-Synchronous process APIs remain absent; fork has the separate JSON IPC contract below. Direct construction
-with new ChildProcess is also explicitly unsupported; use spawn.
+ERR_MITE_UNSUPPORTED_API. See [exec](#execcommand-options-callback) for a
+native shell, [synchronous subprocesses](#synchronous-subprocesses) for
+blocking calls and [fork](#forkmodulepath-args-options) for JSON IPC.
+Direct construction with new ChildProcess is also explicitly unsupported.
+Use spawn to create one.
 
 ## Process and stream lifetime
 
@@ -128,8 +130,8 @@ machinery. Aborting `execFile` or `exec` uses SIGTERM and reports the AbortError
 to the callback. Their killSignal option controls timeout and output-limit
 termination. Timeout zero disables the timer; values above 0x7fffffff fail
 explicitly. The shell option on execFile and privilege switching remain
-unsupported. Use exec below for shell commands. Synchronous
-variants remain unavailable; execFile/exec custom promisify integration is supported. Extra stdio/detached/argv0 behavior from spawn is not part of the
+unsupported. Use exec for shell commands. Both execFile and exec support
+custom promisify integration. Extra stdio/detached/argv0 behavior from spawn is not part of the
 execFile contract; this API always creates the three capture/input pipes.
 
 ```js
@@ -245,9 +247,10 @@ pipes. Other JavaScript callbacks wait until the call returns.
 
 The local Node 24.15 and Mite comparison tests native stream traffic,
 exit status, executable lookup, timeout, buffer overflow and shell
-dispatch. Native Linux and Windows results for the synchronous APIs are
-pending. Synchronous AbortSignal, privilege changes and IPC are outside
-the supported options. [Node 24.15 reference](https://github.com/nodejs/node/blob/v24.15.0/doc/api/child_process.md#synchronous-process-creation)
+dispatch. The same native `mite-child-process` suite passed on [Linux x64](https://github.com/jogibear9988/elytra/actions/runs/46833751578)
+and [Windows x64](https://github.com/jogibear9988/elytra/actions/runs/46833751586)
+at `3c47834b`. Synchronous AbortSignal, privilege changes and IPC are
+outside the supported options. [Node 24.15 reference](https://github.com/nodejs/node/blob/v24.15.0/doc/api/child_process.md#synchronous-process-creation)
 
 ## fork(modulePath[, args][, options])
 

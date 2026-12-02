@@ -22121,3 +22121,12 @@ probe and all six offscreen renderer scenarios passed on macOS ARM64.
 
 The maintained native and web source checks pass for both formatted port
 fixtures.
+
+## Record native synchronous subprocess acceptance
+
+At 3c47834b, GitHub runs 46833751578 (Linux x64) and 46833751586
+(Windows x64) passed the mite-child-process fixture, which compares
+synchronous stdio, launch errors, timeout, output bounds, shell dispatch
+and loop isolation with real child processes. The API reference now
+links both runs and points readers to the synchronous API section.
+The rebuilt website passed checks for all 370 pages and 28,582 local links.
