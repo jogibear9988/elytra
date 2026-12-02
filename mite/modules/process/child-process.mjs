@@ -860,23 +860,7 @@ export default function createChildProcessModule(host) {
     return execFileImpl(file, args, opts, callback);
   }
 
-  /** Execute the original command through a real OS shell, preserving shell syntax.
-   * Buffering, cancellation and native process/pipe retirement share execFile's
-   * implementation. Direct spawn/execFile remain shell-free in this subset.
-   */
-  function exec(command, opts, callback) {
-    text(command, 'command');
-    if (!command) {
-      fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'command must not be empty');
-    }
-    if (typeof opts === 'function') {
-      callback = opts;
-      opts = undefined;
-    }
-    if (opts != null && (typeof opts !== 'object' || Array.isArray(opts))) {
-      fail(TypeError, 'ERR_INVALID_ARG_TYPE', 'options must be an object');
-    }
-    const config = { ...opts };
+  function shellCommand(command, config) {
     const windows = host.platform === 'win32';
     const shell =
       typeof config.shell === 'string'
@@ -892,7 +876,140 @@ export default function createChildProcessModule(host) {
     if (cmd) {
       config.windowsVerbatimArguments = true;
     }
-    return execFileImpl(shell || command, args, config, callback, command);
+    return { file: shell || command, args };
+  }
+
+  /** Execute the original command through a real OS shell. */
+  function exec(command, opts, callback) {
+    text(command, 'command');
+    if (!command) {
+      fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'command must not be empty');
+    }
+    if (typeof opts === 'function') {
+      callback = opts;
+      opts = undefined;
+    }
+    if (opts != null && (typeof opts !== 'object' || Array.isArray(opts))) {
+      fail(TypeError, 'ERR_INVALID_ARG_TYPE', 'options must be an object');
+    }
+    const config = { ...opts };
+    const { file, args } = shellCommand(command, config);
+    return execFileImpl(file, args, config, callback, command);
+  }
+
+  function syncOptions(args, opts) {
+    if (args != null && !Array.isArray(args)) {
+      opts = args;
+      args = [];
+    }
+    if (opts != null && (typeof opts !== 'object' || Array.isArray(opts))) {
+      fail(TypeError, 'ERR_INVALID_ARG_TYPE', 'options must be an object');
+    }
+    return [args ?? [], { ...opts }];
+  }
+
+  function spawnSync(file, args, opts) {
+    [args, opts] = syncOptions(args, opts);
+    text(file, 'file');
+    if (!file) {
+      fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'file must not be empty');
+    }
+    if (opts.signal !== undefined) {
+      unsupported('Synchronous process AbortSignal');
+    }
+    if (opts.shell) {
+      ({ file, args } = shellCommand([file, ...args.map(String)].join(' '), opts));
+    }
+    const spec = options(file, args, opts);
+    const encoding = opts.encoding || 'buffer';
+    if (encoding !== 'buffer' && !Buffer.isEncoding(encoding)) {
+      fail(TypeError, 'ERR_UNKNOWN_ENCODING', 'Unknown encoding: ' + encoding);
+    }
+    const maximum = 64 * 1024 * 1024;
+    const maxBuffer = opts.maxBuffer ?? 1024 * 1024;
+    if (typeof maxBuffer !== 'number' || !(maxBuffer >= 0)) {
+      fail(RangeError, 'ERR_OUT_OF_RANGE', 'Invalid maxBuffer');
+    }
+    if (!Object.values(host.signals).includes(spec.killSignal)) {
+      fail(TypeError, 'ERR_UNKNOWN_SIGNAL', 'Synchronous process requires a terminating signal');
+    }
+    let input = opts.input;
+    if (typeof input === 'string') {
+      input = Buffer.from(input, encoding === 'buffer' ? undefined : encoding);
+    } else if (ArrayBuffer.isView(input)) {
+      if (input.byteLength > maximum) {
+        fail(RangeError, 'ERR_OUT_OF_RANGE', 'Process input exceeds the 64 MiB limit');
+      }
+      input = new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    } else if (input != null) {
+      fail(TypeError, 'ERR_INVALID_ARG_TYPE', 'input must be a string or an ArrayBuffer view');
+    }
+    if (input && input.byteLength > maximum) {
+      fail(RangeError, 'ERR_OUT_OF_RANGE', 'Process input exceeds the 64 MiB limit');
+    }
+
+    const record = native.spawnSync(
+      spec,
+      spec.timeout,
+      Math.floor(Math.min(maxBuffer || maximum, maximum)),
+      spec.killSignal,
+      input ?? undefined
+    );
+
+    function convert(bytes) {
+      if (!bytes) {
+        return null;
+      }
+      const result = Buffer.from(bytes);
+      return encoding === 'buffer' ? result : result.toString(encoding);
+    }
+
+    const stdout = record.pid ? convert(record.stdout) : undefined;
+    const stderr = record.pid ? convert(record.stderr) : undefined;
+    const result = {
+      status: record.status,
+      signal: record.signal ? signalName(record.signal) : null,
+      output: record.pid ? [null, stdout, stderr] : null,
+      pid: record.pid,
+      stdout,
+      stderr
+    };
+    if (record.error) {
+      result.error = systemError(record.error, 'spawnSync ' + spec.file);
+      result.error.message = `${result.error.syscall} ${result.error.code}`;
+      result.error.path = spec.file;
+      result.error.spawnargs = spec.args.slice(1);
+    }
+    return result;
+  }
+
+  function checkedSync(file, args, opts, command) {
+    const result = spawnSync(file, args, opts);
+    if (opts.stdio === undefined && result.stderr?.length) {
+      host.process.stderr.write(result.stderr);
+    }
+    if (result.error || result.status !== 0) {
+      const suffix = result.stderr?.length ? '\n' + result.stderr : '';
+      const error = result.error ?? new Error('Command failed: ' + command + suffix);
+      throw Object.assign(error, result);
+    }
+    return result.stdout;
+  }
+
+  function execFileSync(file, args, opts) {
+    [args, opts] = syncOptions(args, opts);
+    const command = [file, ...args].join(' ');
+    return checkedSync(file, args, opts, command);
+  }
+
+  function execSync(command, opts) {
+    text(command, 'command');
+    if (!command) {
+      fail(TypeError, 'ERR_INVALID_ARG_VALUE', 'command must not be empty');
+    }
+    const [, config] = syncOptions([], opts);
+    const { file, args } = shellCommand(command, config);
+    return checkedSync(file, args, config, command);
   }
 
   function attachPromisify(operation) {
@@ -947,5 +1064,5 @@ export default function createChildProcessModule(host) {
       throw systemError(reading, 'IPC read');
     }
   }
-  return { spawn, fork, execFile, exec, ChildProcess };
+  return { spawn, spawnSync, fork, execFile, execFileSync, exec, execSync, ChildProcess };
 }

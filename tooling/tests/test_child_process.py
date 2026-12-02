@@ -71,6 +71,73 @@ console.log(JSON.stringify({echo,missing,badCwd,stringCwd,emptyCwd,ignored,inher
 """
 
 
+SYNC_SOURCE = r"""
+import assert from 'node:assert/strict';
+import cp, { spawn, spawnSync, execFileSync, execSync } from 'node:child_process';
+const python = process.argv[2];
+assert.equal(cp.spawnSync, spawnSync);
+assert.equal(cp.execFileSync, execFileSync);
+assert.equal(cp.execSync, execSync);
+
+let later = false;
+setImmediate(() => { later = true; });
+const payload = Buffer.alloc(512 * 1024 + 7, 0x9b);
+const wrapped = new Uint8Array(payload.length + 2);
+wrapped.set(payload, 1);
+const result = spawnSync(
+  python,
+  ['-c', "import sys;sys.stdout.buffer.write(b'Q'*200000);sys.stdout.flush();sys.stderr.buffer.write(sys.stdin.buffer.read());sys.exit(7)"],
+  { input: new DataView(wrapped.buffer, 1, payload.length) }
+);
+assert.equal(later, false);
+assert.equal(result.error, undefined);
+assert.equal(result.status, 7);
+assert.equal(result.signal, null);
+assert.ok(result.pid > 0);
+assert.strictEqual(result.stdout, result.output[1]);
+assert.strictEqual(result.stderr, result.output[2]);
+assert.deepEqual(result.stdout, Buffer.alloc(200000, 81));
+assert.deepEqual(result.stderr, payload);
+assert.equal(spawnSync(python, ['-c', 'pass'], { stdio: 'ignore' }).stdout, null);
+assert.equal(spawnSync(python, ['-c', 'pass']).stdout.length, 0);
+
+const missing = spawnSync('mite-no-such-sync-command-6a851', ['arg']);
+assert.equal(missing.output, null);
+assert.equal(missing.stdout, undefined);
+assert.equal(missing.status, null);
+assert.equal(missing.pid, 0);
+assert.equal(missing.error.code, 'ENOENT');
+assert.deepEqual(missing.error.spawnargs, ['arg']);
+
+const timed = spawnSync(python, ['-c', 'import time;time.sleep(10)'], { timeout: 50 });
+assert.equal(timed.error.code, 'ETIMEDOUT');
+assert.equal(timed.signal, 'SIGTERM');
+assert.equal(timed.status, null);
+const over = spawnSync(python, ['-c', "import sys,time;sys.stdout.write('sample');sys.stdout.flush();time.sleep(10)"],
+  { maxBuffer: 2, encoding: 'utf8' });
+assert.equal(over.error.code, 'ENOBUFS');
+assert.equal(over.stdout, 'sample');
+assert.equal(over.signal, 'SIGTERM');
+
+assert.equal(execFileSync(python,
+  ['-c', 'import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())'],
+  { input: 'Grüße', encoding: 'utf8' }), 'Grüße');
+assert.throws(() => execFileSync(python,
+  ['-c', "import sys;sys.stderr.write('detail');sys.exit(5)"],
+  { stdio: 'pipe', encoding: 'utf8' }),
+  (error) => error.status === 5 && error.stderr === 'detail');
+assert.equal(execSync('echo smoke', { encoding: 'utf8' }).trim(), 'smoke');
+assert.equal(spawnSync('echo smoke', { shell: true, encoding: 'utf8' }).stdout.trim(), 'smoke');
+const child = spawn(python, ['-c', 'pass']);
+await new Promise((resolve, reject) => {
+  child.once('error', reject);
+  child.once('close', resolve);
+});
+assert.equal(later, true);
+console.log('PASS synchronous child stdio, launch errors, timeout, bounds and loop isolation');
+"""
+
+
 @contextmanager
 def child_directory():
     """Allow Windows orphan shutdown to release file locks without skipping cleanup."""
@@ -142,6 +209,21 @@ def main():
             for key in results[0]
             if results[0][key] != results[1][key]
         }
+        sync = root / "spawn-sync.mjs"
+        sync.write_text(SYNC_SOURCE, encoding="utf-8")
+        for exe in [args.node, args.mite]:
+            result = subprocess.run(
+                [exe, str(sync), sys.executable],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=20,
+            )
+            assert result.returncode == 0 and not result.stderr, result
+            assert result.stdout == (
+                "PASS synchronous child stdio, launch errors, timeout, bounds and loop isolation\n"
+            ), result
+        print(result.stdout.strip())
         fixture = root / "validate.cjs"
         cases = [
             "()",
@@ -179,7 +261,7 @@ def main():
             observations
         )
         fixture.write_text(
-            "const cp=require('child_process');for(const options of [{shell:true},{uid:0},{gid:0},{stdio:'ipc'},{stdio:['pipe','pipe','pipe','pipe']}]){let caught=false;try{cp.spawn('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported process option accepted')}if(typeof cp.fork!=='function'||cp.spawnSync!==undefined)throw Error('Unexpected process exports');console.log('POLICY_OK');",
+            "const cp=require('child_process');for(const options of [{shell:true},{uid:0},{gid:0},{stdio:'ipc'},{stdio:['pipe','pipe','pipe','pipe']}]){let caught=false;try{cp.spawn('x',[],options)}catch(e){if(e.code!=='ERR_MITE_UNSUPPORTED_API')throw e;caught=true}if(!caught)throw Error('Unsupported process option accepted')}if(typeof cp.fork!=='function')throw Error('Missing fork');console.log('POLICY_OK');",
             encoding="utf-8",
         )
         result = subprocess.run(

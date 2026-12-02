@@ -21998,3 +21998,20 @@ native ripgrep. A freshly built sealed macOS ARM64 sample passed the
 offscreen workspace switch, filename and text search, editor save and
 parent-liveness checks. Documentation links and the pristine Ladybird
 guard passed. Hosted packaging and other-platform execution remain open.
+
+## Add native synchronous subprocess execution
+
+Mite now provides spawnSync, execFileSync and execSync through libuv.
+The synchronous child owns a private loop for its process, pipes and timer.
+The asynchronous spawn path shares command, environment and stdio validation.
+The synchronous loop returns bounded captures and real exit status, timeout,
+termination signal and native launch failures without pumping the application
+loop. It accepts view and string input, defaults to Buffer output and retains
+the existing shell selection for execSync. Input and capture have a 64 MiB cap.
+
+The Node 24.15 comparison passed duplex stdio, launch errors, Unicode input,
+shell dispatch, timed termination, buffer overflow and callback isolation.
+The rebuilt Firefly Release host passed the same fixture without a GUI.
+All 172 local macOS ARM64 standalone suites passed. Source formatting,
+pinned generated adapters and 28,569 documentation link checks passed.
+Native Linux and Windows verification remains open for the new APIs.

@@ -172,8 +172,7 @@ the exec default shell. Mite requires an object options argument and an object
 environment; Node's broader primitive/array coercions are not supplied.
 The Windows code path is implemented but native Windows shell acceptance is not
 established. Environment replacement and working-directory behavior remain actual
-native process behavior. Privilege switching, synchronous APIs,
-PTY, process-tree supervision and remote shell remain unsupported.
+native process behavior. Privilege switching, PTY, process-tree supervision and remote shell remain unsupported.
 
 Local macOS differential tests and owned policy checks pass. The actual embedded
 LibJS collector also runs during real delayed shell output and timeout; capture
@@ -226,6 +225,29 @@ spawning, bounded collection, cancellation and completion; options/platform limi
 above still apply. Local macOS Node/Mite tests execute real children and verify
 both successful and nonzero output paths; native Linux/Windows also pass the
 promisify gate at a56d183. See [current evidence](../status.md).
+
+## Synchronous subprocesses
+
+`spawnSync(file, args?, options?)` launches a native child and waits for exit
+and captured pipes. It returns `pid`, `status`, `signal`, `output`, `stdout`
+and `stderr`. Launch failures, timeouts and buffer overflows also set
+`error` with the native error code. `execFileSync` and `execSync` return
+stdout on success and throw with the result attached on failure.
+`execSync(command, options?)` runs the command through the OS shell.
+
+Supported options include working directory, environment, argument zero,
+encoding, timeout, kill signal and the first three stdio descriptors. String
+and ArrayBuffer-view input go to a piped stdin. Output defaults to Buffer.
+Both output streams share a 1 MiB default buffer limit. The embedded
+runtime caps captured bytes and input at 64 MiB. During a call, the
+private native loop only services the synchronous child's process and
+pipes. Other JavaScript callbacks wait until the call returns.
+
+The local Node 24.15 and Mite comparison tests native stream traffic,
+exit status, executable lookup, timeout, buffer overflow and shell
+dispatch. Native Linux and Windows results for the synchronous APIs are
+pending. Synchronous AbortSignal, privilege changes and IPC are outside
+the supported options. [Node 24.15 reference](https://github.com/nodejs/node/blob/v24.15.0/doc/api/child_process.md#synchronous-process-creation)
 
 ## fork(modulePath[, args][, options])
 

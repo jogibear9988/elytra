@@ -146,6 +146,7 @@ function(mite_add_runtime target root js_target)
         platform/terminal/TTY
         platform/terminal/pty/Host
         platform/process/ChildProcess
+        platform/process/ChildProcessSync
         # platform/filesystem
         platform/filesystem/FileSystem
         platform/filesystem/Clone

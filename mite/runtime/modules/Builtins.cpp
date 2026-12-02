@@ -152,8 +152,8 @@ static constexpr std::string_view crypto_exports[]
     = { "randomFillSync", "randomBytes", "randomUUID", "randomInt", "getHashes", "createHash",
           "Hash", "createHmac", "Hmac", "timingSafeEqual", "webcrypto", "getRandomValues",
           "X509Certificate", "createPublicKey", "verify" };
-static constexpr std::string_view child_process_exports[]
-    = { "spawn", "execFile", "exec", "fork", "ChildProcess" };
+static constexpr std::string_view child_process_exports[] = { "spawn", "spawnSync", "execFile",
+    "execFileSync", "exec", "execSync", "fork", "ChildProcess" };
 static constexpr std::string_view tty_exports[] = { "isatty", "ReadStream", "WriteStream" };
 static constexpr std::string_view worker_threads_exports[] = { "Worker", "MessageChannel",
     "MessagePort", "isMainThread", "isInternalThread", "parentPort", "workerData", "threadId",

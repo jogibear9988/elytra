@@ -8,6 +8,7 @@
 #include "core/EventLoop.h"
 #include "core/GCCaptures.h"
 #include "platform/UV.h"
+#include "platform/process/ChildProcessSync.h"
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Error.h>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -71,6 +73,121 @@ namespace {
             || value.as_double() > maximum)
             return vm.throw_completion<JS::TypeError>("Invalid internal process integer"_utf16);
         return static_cast<int>(value.as_double());
+    }
+
+    struct SpawnSpec {
+        std::string file;
+        std::vector<std::string> arguments;
+        std::vector<std::string> environment;
+        std::string cwd;
+        std::array<int, 4> modes {};
+        unsigned flags {};
+        bool ipc {};
+    };
+
+    JS::ThrowCompletionOr<SpawnSpec> read_spawn_spec(JS::VM& vm, JS::Value value)
+    {
+        auto object = TRY(value.to_object(vm));
+        SpawnSpec spec {
+            TRY(string(vm, TRY(object->get("file"_utf16)))),
+            TRY(strings(vm, TRY(object->get("args"_utf16)))),
+            TRY(strings(vm, TRY(object->get("env"_utf16)))),
+            TRY(string(vm, TRY(object->get("cwd"_utf16)))),
+        };
+
+        auto stdio = TRY(TRY(object->get("stdio"_utf16)).to_object(vm));
+        if (TRY(object->get("detached"_utf16)).to_boolean())
+            spec.flags |= UV_PROCESS_DETACHED;
+        if (TRY(object->get("windowsHide"_utf16)).to_boolean())
+            spec.flags |= UV_PROCESS_WINDOWS_HIDE;
+        if (TRY(object->get("windowsVerbatimArguments"_utf16)).to_boolean())
+            spec.flags |= UV_PROCESS_WINDOWS_VERBATIM_ARGUMENTS;
+        for (size_t i = 0; i < 3; ++i)
+            spec.modes[i] = TRY(integer(vm, TRY(stdio->get(i)), -2, 0x7fffffff));
+        auto extra_mode = TRY(stdio->get(3));
+        spec.ipc = !extra_mode.is_undefined();
+        if (spec.ipc && TRY(integer(vm, extra_mode, -3, -3)) != -3)
+            return vm.throw_completion<JS::TypeError>("Invalid internal IPC mode"_utf16);
+        spec.modes[3] = -3;
+        if (spec.arguments.empty() || spec.file.empty())
+            return vm.throw_completion<JS::TypeError>("Empty internal process command"_utf16);
+        return spec;
+    }
+
+    uv_process_options_t spawn_options(SpawnSpec const& spec, std::vector<char*>& arguments,
+        std::vector<char*>& environment, std::span<uv_stdio_container_t> handles,
+        uv_exit_cb on_exit)
+    {
+        uv_process_options_t options {};
+        options.file = spec.file.c_str();
+        options.args = arguments.data();
+        options.env = environment.data();
+        options.cwd = spec.cwd.empty() ? nullptr : spec.cwd.c_str();
+        options.flags = spec.flags;
+        options.stdio = handles.data();
+        options.stdio_count = static_cast<int>(handles.size());
+        options.exit_cb = on_exit;
+        return options;
+    }
+
+    JS::ThrowCompletionOr<JS::Value> spawn_sync(JS::VM& vm, JS::Realm& realm)
+    {
+        auto spec = TRY(read_spawn_spec(vm, vm.argument(0)));
+        if (spec.ipc)
+            return vm.throw_completion<JS::TypeError>("Synchronous process cannot use IPC"_utf16);
+        auto timeout = TRY(integer(vm, vm.argument(1), 0, 0x7fffffff));
+        auto limit = TRY(integer(vm, vm.argument(2), 0, maximum_sync_child_bytes));
+        auto kill_signal = TRY(integer(vm, vm.argument(3), 1, 0x7fffffff));
+        auto data = vm.argument(4);
+        std::vector<char> input;
+        if (!data.is_undefined()) {
+            if (!data.is_object() || !is<JS::Uint8Array>(data.as_object()))
+                return vm.throw_completion<JS::TypeError>("Invalid internal process input"_utf16);
+            auto& view = static_cast<JS::Uint8Array&>(data.as_object());
+            auto witness = JS::make_typed_array_with_buffer_witness_record(
+                view, JS::ArrayBuffer::Order::SeqCst);
+            if (JS::is_typed_array_out_of_bounds(witness))
+                return vm.throw_completion<JS::TypeError>("Detached process input"_utf16);
+            auto length = JS::typed_array_byte_length(witness);
+            if (length > maximum_sync_child_bytes)
+                return vm.throw_completion<JS::RangeError>(
+                    "Process input exceeds byte limit"_utf16);
+            if (length) {
+                auto* bytes = reinterpret_cast<char const*>(
+                    view.viewed_array_buffer()->data_at(view.byte_offset()));
+                input.assign(bytes, bytes + length);
+            }
+        }
+
+        auto arguments = pointers(spec.arguments);
+        auto environment = pointers(spec.environment);
+        auto options = spawn_options(spec, arguments, environment, {}, nullptr);
+        auto child = run_sync_child(options, std::span(spec.modes).first<3>(), std::move(input),
+            timeout, static_cast<size_t>(limit), kill_signal);
+        GC::Root result { JS::Object::create(realm, nullptr) };
+        result->define_direct_property("pid"_utf16, JS::Value(child.pid), JS::default_attributes);
+        result->define_direct_property(
+            "error"_utf16, JS::Value(child.error), JS::default_attributes);
+        result->define_direct_property(
+            "signal"_utf16, JS::Value(child.term_signal), JS::default_attributes);
+        result->define_direct_property("status"_utf16,
+            child.exited && !child.term_signal ? JS::Value(static_cast<double>(child.exit_code))
+                                               : JS::js_null(),
+            JS::default_attributes);
+        if (child.pid) {
+            for (size_t index = 1; index < child.output.size(); ++index) {
+                if (!child.captured[index])
+                    continue;
+                auto const& bytes = child.output[index];
+                GC::Root value { TRY(JS::Uint8Array::create(realm, bytes.size())) };
+                if (!bytes.empty())
+                    value->viewed_array_buffer()->overwrite(0, bytes.data(), bytes.size());
+                result->define_direct_property(index == 1 ? "stdout"_utf16 : "stderr"_utf16,
+                    value.ptr(), JS::default_attributes);
+            }
+        }
+
+        return result.ptr();
     }
 
     struct Service;
@@ -383,36 +500,13 @@ GC::Ref<JS::Object> create_child_process_host(JS::VM& vm, JS::Realm& realm, Even
     host->define_native_function(realm, "spawn"_utf16,
         GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service), realm),
             [](auto& service, auto& realm, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-                auto spec = TRY(vm.argument(0).to_object(vm));
+                auto spec = TRY(read_spawn_spec(vm, vm.argument(0)));
                 if (!vm.argument(1).is_function())
                     return vm.throw_completion<JS::TypeError>(
                         "Invalid internal process callback"_utf16);
-                auto file = TRY(string(vm, TRY(spec->get("file"_utf16))));
-                auto args = TRY(strings(vm, TRY(spec->get("args"_utf16))));
-                auto environment = TRY(strings(vm, TRY(spec->get("env"_utf16))));
-                auto cwd = TRY(string(vm, TRY(spec->get("cwd"_utf16))));
-                auto stdio = TRY(TRY(spec->get("stdio"_utf16)).to_object(vm));
-                unsigned int flags = 0;
-                if (TRY(spec->get("detached"_utf16)).to_boolean())
-                    flags |= UV_PROCESS_DETACHED;
-                if (TRY(spec->get("windowsHide"_utf16)).to_boolean())
-                    flags |= UV_PROCESS_WINDOWS_HIDE;
-                if (TRY(spec->get("windowsVerbatimArguments"_utf16)).to_boolean())
-                    flags |= UV_PROCESS_WINDOWS_VERBATIM_ARGUMENTS;
-                std::array<int, 4> modes {};
-                for (int i = 0; i < 3; ++i)
-                    modes[static_cast<size_t>(i)]
-                        = TRY(integer(vm, TRY(stdio->get(i)), -2, 0x7fffffff));
-                auto extra_mode = TRY(stdio->get(3));
-                bool ipc = !extra_mode.is_undefined();
-                if (ipc && TRY(integer(vm, extra_mode, -3, -3)) != -3)
-                    return vm.throw_completion<JS::TypeError>("Invalid internal IPC mode"_utf16);
-                modes[3] = -3;
-                auto pipe_count = ipc ? 4 : 3;
-                if (args.empty() || file.empty())
-                    return vm.throw_completion<JS::TypeError>(
-                        "Empty internal process command"_utf16);
-                auto arguments = pointers(args), env = pointers(environment);
+                auto pipe_count = spec.ipc ? 4 : 3;
+                auto arguments = pointers(spec.arguments);
+                auto environment = pointers(spec.environment);
                 VERIFY(service->next_id < 9007199254740992ULL);
                 auto* child = new Child { *service, service->next_id++,
                     GC::Root { vm.argument(1).as_function() },
@@ -421,7 +515,7 @@ GC::Ref<JS::Object> create_child_process_host(JS::VM& vm, JS::Realm& realm, Even
                 std::array<uv_stdio_container_t, 4> handles {};
                 int status = 0;
                 for (int i = 0; i < pipe_count; ++i) {
-                    auto mode = modes[static_cast<size_t>(i)];
+                    auto mode = spec.modes[static_cast<size_t>(i)];
                     auto& entry = handles[static_cast<size_t>(i)];
                     auto& pipe = child->pipes[static_cast<size_t>(i)];
                     pipe.child = child;
@@ -454,23 +548,16 @@ GC::Ref<JS::Object> create_child_process_host(JS::VM& vm, JS::Realm& realm, Even
                 }
 
                 if (!status) {
-                    uv_process_options_t options {};
-                    options.file = file.c_str();
-                    options.args = arguments.data();
-                    options.env = env.data();
-                    options.cwd = cwd.empty() ? nullptr : cwd.c_str();
-                    options.stdio = handles.data();
-                    options.stdio_count = pipe_count;
-                    options.flags = flags;
-                    options.exit_cb = [](uv_process_t* process, int64_t code, int signal) {
-                        auto& child = *static_cast<Child*>(process->data);
-                        child.exited = true;
-                        child.owner.close(child.pipes[0]);
-                        child.owner.emit(
-                            child, "exit", -1, JS::Value(static_cast<double>(code)), signal);
-                        child.owner.close(child);
-                    };
-
+                    auto options = spawn_options(spec, arguments, environment,
+                        std::span(handles).first(static_cast<size_t>(pipe_count)),
+                        [](uv_process_t* process, int64_t code, int signal) {
+                            auto& child = *static_cast<Child*>(process->data);
+                            child.exited = true;
+                            child.owner.close(child.pipes[0]);
+                            child.owner.emit(
+                                child, "exit", -1, JS::Value(static_cast<double>(code)), signal);
+                            child.owner.close(child);
+                        });
                     status = uv_spawn(&service->loop.native_loop(), &child->process, &options);
                     child->process.data = child;
                     child->process_initialized = true;
@@ -506,6 +593,10 @@ GC::Ref<JS::Object> create_child_process_host(JS::VM& vm, JS::Realm& realm, Even
                 return result.ptr();
             }),
         2, JS::default_attributes);
+    host->define_native_function(realm, "spawnSync"_utf16,
+        GC::create_function(vm.heap(), GC::captures(realm),
+            [](auto& realm, JS::VM& vm) { return spawn_sync(vm, realm); }),
+        5, JS::default_attributes);
     host->define_native_function(realm, "read"_utf16,
         GC::create_function(realm.vm().heap(), GC::captures(shared_capture(service)),
             [](auto& service, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
