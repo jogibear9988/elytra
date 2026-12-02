@@ -22528,7 +22528,16 @@ The macOS ARM64 offscreen build and real WebContentsView acceptance passed.
 The test exercised both constructors, rejected invalid values, observed
 actual Page Visibility and animation frames while the native window stayed
 hidden, and restored ordinary throttling. It also passed the existing
-native reparenting, geometry, binary IPC and lifetime checks. Code-OSS and
-other platform acceptance for this API remain pending. The independent
-optimized macOS release candidate with the title-bar fixture fix is run
-46854306410.
+native reparenting, geometry, binary IPC and lifetime checks.
+
+The freshly sealed Code-OSS sample also passed the full offscreen CommonJS
+extension workflow, workspace switching, both search modes, settings, save,
+external reload, terminal and parent liveness. It exited zero without
+forced cleanup or an owned extension-host exit. The sanitized run no longer
+contains the earlier missing-method error. The generated stage and profile
+were removed, and the documentation site passed link validation. Native
+Linux and Windows scheduling acceptance remains pending.
+
+The independent optimized macOS release candidate with the title-bar
+fixture fix is run 46854306410. Its matching Linux and Windows runtime
+runs are 46855649672 and 46855649869.

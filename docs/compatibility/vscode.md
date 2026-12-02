@@ -243,8 +243,8 @@ This is no longer an import-only constructor or assigned-field claim. See
 [ADR 0203](../architecture/0203-commonjs-module-interception.md).
 
 The [background scheduling API](../api/web-contents.md#background-throttling)
-passes offscreen page-visibility and animation-frame tests. A fresh Code-OSS
-workbench run with this API is pending. The
+passes offscreen page-visibility and animation-frame tests. The sealed macOS
+Code-OSS workbench also passes the CommonJS extension workflow with this API. The
 [always-on-top method](../api/browser-window.md#always-on-top-windows) passes
 the native offscreen window test. The macOS Services menu remains unavailable
 in the offscreen frontend.
