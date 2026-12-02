@@ -187,10 +187,13 @@ jobs:
         run: |
           set -o pipefail
           python tooling/build_renderer.py --build-dir build/linux-renderer --target firefly --configure-only --ccache --baseline-cpu --jobs 3 2>&1 | tee build/linux-renderer-runtime-configure.log
-          cmake --build build/linux-renderer --target firefly firefly-linux-environment-probe check-firefly-protocol-registration --parallel 3 2>&1 | tee build/linux-renderer-runtime-build.log
+          cmake --build build/linux-renderer --target firefly firefly-linux-environment-probe check-firefly-protocol-registration check-firefly-openssl --parallel 3 2>&1 | tee build/linux-renderer-runtime-build.log
           python tooling/firefly_dependencies.py --check build/linux-renderer/firefly-manifest --linux
           ldd build/linux-renderer/bin/firefly
           ldd build/linux-renderer/firefly-runtime/bin/ladybird-render
+          for consumer in build/linux-renderer/firefly-runtime/bin/ladybird-net build/linux-renderer/lib/liblagom-crypto.so.0; do
+            readelf --dynamic "$consumer" | grep -F 'Shared library: [libfirefly-openssl.so]'
+          done
       - name: Trusted scheme configuration in actual diagnostic and production helpers
         run: |
           set -o pipefail

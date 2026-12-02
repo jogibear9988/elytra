@@ -124,9 +124,16 @@ int main(void)
     unsigned char const expected[] = { 0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41,
         0x40, 0xde, 0x5d, 0xae, 0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4,
         0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad };
-    check(EVP_Digest("abc", 3, digest, &size, EVP_sha256(), NULL) == 1 && size == sizeof(expected)
+    EVP_MD_CTX* digest_context = EVP_MD_CTX_new();
+    EVP_MD* digest_type = EVP_MD_fetch(NULL, "SHA256", NULL);
+    check(digest_context != NULL && digest_type != NULL, "SHA-256 provider fetch");
+    check(EVP_DigestInit_ex(digest_context, digest_type, NULL) == 1
+            && EVP_DigestUpdate(digest_context, "abc", 3) == 1
+            && EVP_DigestFinal_ex(digest_context, digest, &size) == 1 && size == sizeof(expected)
             && memcmp(digest, expected, sizeof(expected)) == 0,
         "SHA-256 known answer");
+    EVP_MD_free(digest_type);
+    EVP_MD_CTX_free(digest_context);
     EVP_PKEY* key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
     check(key != NULL, "EC key generation");
     X509* cert = certificate(key);

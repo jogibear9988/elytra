@@ -21138,3 +21138,22 @@ listeners and two canceled subscriptions at the root-world detach.
 The native macOS headless helper fixture, including its cross-process
 wire prerequisites, and source style passed. Fresh Linux execution on
 the repaired candidate remains pending.
+
+## Share OpenSSL state across the native Linux Firefly graph
+
+The native Linux renderer run 46765316888 built the X11 frontend and
+reached the real desktop workload. Its RequestServer aborted at the first
+streaming SHA-256 initialization for a transferred HTTP cache entry.
+Upstream initializes OpenSSL in RequestServer before installing its
+sandbox. The Linux desktop build now uses one pinned OpenSSL provider for
+RequestServer, LibCrypto and the other linked consumers, avoiding a
+separate OpenSSL instance in the cache hash path. The sandbox, disk cache,
+Ladybird pin and independent Mite graph are unchanged.
+
+The hosted runtime build requires both ELF consumers to name that provider
+and runs an explicit EVP fetch/init/update/final known-answer test before
+the actual desktop and relocation gates. The provider target compiled
+locally against pinned OpenSSL 3.6.5 on macOS ARM64. Its digest and verified
+TLS 1.2/1.3 round trips and hostname rejection passed on that host.
+The ELF linkage, original HTTP cache failure and relocated Linux apps
+require native CI verification before promoting the candidate.
