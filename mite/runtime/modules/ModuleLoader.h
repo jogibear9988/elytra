@@ -36,8 +36,8 @@ public:
     ~ModuleLoader();
 
     JS::ThrowCompletionOr<void> install_globals(bool allow_process_signals = false,
-        bool fork_child = false, bool use_env_proxy = false,
-        std::string_view dns_result_order = {});
+        bool fork_child = false, bool use_env_proxy = false, std::string_view dns_result_order = {},
+        bool global_module_search = true);
 
     JS::ThrowCompletionOr<GC::Ref<JS::Object>> builtin_exports(std::string const& name)
     {
@@ -174,6 +174,8 @@ private:
     JS::ThrowCompletionOr<GC::Ref<JS::Object>> make_commonjs_module(
         std::filesystem::path const&, GC::Ptr<JS::Object>, bool main);
 
+    JS::ThrowCompletionOr<void> initialize_global_module_paths();
+
     void install_module_utilities(JS::Object&);
 
     JS::ThrowCompletionOr<void> add_child(JS::Object&, JS::Object&);
@@ -207,6 +209,8 @@ private:
     static URL::URL path_to_url(std::filesystem::path const&);
 
     bool m_fork_child { false };
+    bool m_global_module_search { true };
+    std::vector<std::string> m_initial_global_paths;
     JS::VM& m_vm;
     JS::Realm& m_realm;
     EventLoop& m_event_loop;

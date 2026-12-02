@@ -361,31 +361,29 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve_package(std::string const&
                         root, subpath, *exports, require, depth + 1, active_conditions);
             }
 
-            if (subpath == ".") {
-                auto found = TRY(legacy_path(root));
-                if (found.has_value())
-                    return path_to_url(*found);
-                return error(require ? "MODULE_NOT_FOUND" : "ERR_MODULE_NOT_FOUND",
-                    "Cannot find package entry: " + name);
-            }
+            if (!require) {
+                if (subpath == ".") {
+                    auto found = TRY(legacy_path(root));
+                    if (found.has_value())
+                        return path_to_url(*found);
+                    return error("ERR_MODULE_NOT_FOUND", "Cannot find package entry: " + name);
+                }
 
-            auto relative = subpath.substr(2);
-            if (require) {
-                auto path = root
-                    / fs::path(std::u8string(
-                        reinterpret_cast<char8_t const*>(relative.data()), relative.size()));
-                auto found = TRY(legacy_path(path));
-                if (found.has_value())
-                    return path_to_url(*found);
-                return error("MODULE_NOT_FOUND", "Cannot find package subpath: " + request);
+                auto resolved
+                    = URL::Parser::basic_parse(view(subpath), path_to_url(root / "package.json"));
+                if (!resolved.has_value())
+                    return error("ERR_INVALID_MODULE_SPECIFIER",
+                        "Invalid package subpath: " + request, true);
+                return resolved.release_value();
             }
+        }
 
-            auto resolved
-                = URL::Parser::basic_parse(view(subpath), path_to_url(root / "package.json"));
-            if (!resolved.has_value())
-                return error(
-                    "ERR_INVALID_MODULE_SPECIFIER", "Invalid package subpath: " + request, true);
-            return resolved.release_value();
+        if (require) {
+            // CommonJS tries a file as well as a directory and continues to
+            // the next root if neither exists, unless exports took ownership.
+            auto target = subpath == "." ? root : root / path_from_utf8(subpath.substr(2));
+            if (auto found = TRY(legacy_path(target)); found.has_value())
+                return path_to_url(*found);
         }
     }
 

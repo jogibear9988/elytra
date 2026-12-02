@@ -8,6 +8,12 @@
 #include <LibJS/Runtime/Intrinsics.h>
 #include <LibJS/Runtime/NativeFunction.h>
 
+#if defined(__linux__)
+#include <sys/auxv.h>
+#elif defined(__APPLE__)
+#include <unistd.h>
+#endif
+
 namespace Mite {
 using namespace ModulePaths;
 
@@ -99,9 +105,75 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::make_commonjs_module(
     return *module;
 }
 
+// System loader privilege transitions must not implicitly trust search roots
+// supplied by the launching user's environment.
+static bool can_read_path_environment()
+{
+#if defined(__linux__)
+    return getauxval(AT_SECURE) == 0;
+#elif defined(__APPLE__)
+    return !issetugid();
+#else
+    return true;
+#endif
+}
+
+JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
+{
+#ifdef _WIN32
+    constexpr char separator = ';';
+    constexpr auto home_name = "USERPROFILE"_utf16;
+#else
+    constexpr char separator = ':';
+    constexpr auto home_name = "HOME"_utf16;
+#endif
+
+    auto as_path_bytes = [](JS::Value value) -> std::string {
+        if (!value.is_string())
+            return {};
+        return string(value.as_string().utf16_string().to_well_formed_utf8());
+    };
+
+    // Capture the process or worker environment before application code can
+    // change it. Relative NODE_PATH entries retain their original spelling.
+    if (can_read_path_environment()) {
+        auto environment = TRY(m_process->get("env"_utf16));
+        GC::Root env { environment.as_object() };
+        auto configured = as_path_bytes(TRY(env->get("NODE_PATH"_utf16)));
+        for (auto part : view(configured).split_view(separator))
+            m_initial_global_paths.emplace_back(string(part));
+
+        auto home = as_path_bytes(TRY(env->get(home_name)));
+        if (!home.empty()) {
+            std::error_code error;
+            auto directory = fs::absolute(path_from_utf8(home), error).lexically_normal();
+            if (!error) {
+                m_initial_global_paths.emplace_back(path_string(directory / ".node_modules"));
+                m_initial_global_paths.emplace_back(path_string(directory / ".node_libraries"));
+            }
+        }
+    }
+
+    auto executable = path_from_utf8(as_path_bytes(TRY(m_process->get("execPath"_utf16))));
+    if (!executable.empty()) {
+        auto prefix = executable.parent_path();
+#ifndef _WIN32
+        prefix = prefix.parent_path();
+#endif
+        m_initial_global_paths.emplace_back(path_string(prefix / "lib" / "node"));
+    }
+
+    return {};
+}
+
 void ModuleLoader::install_module_utilities(JS::Object& host)
 {
     install_resolve_hook_host(host);
+    GC::RootVector<JS::Value> paths;
+    for (auto const& path : m_initial_global_paths)
+        paths.append(module_string(m_vm, path));
+    host.define_direct_property(
+        "globalPaths"_utf16, JS::Array::create_from(m_realm, paths), JS::default_attributes);
     host.define_direct_property("cache"_utf16, m_commonjs_cache.ptr(), JS::default_attributes);
     host.define_native_function(m_realm, "setModuleConstructor"_utf16,
         GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),

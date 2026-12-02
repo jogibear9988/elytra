@@ -46,6 +46,7 @@ static constexpr char runtime_usage[]
       "       mite [--expose-gc] [--input-type=module] -e <source>\n"
       "       mite [--input-type=module|commonjs] - [arguments...]\n"
       "       mite [--expose-gc] -p <source>\n"
+      "       mite --no-global-search-paths <script.js> [arguments...]\n"
       "       mite --version";
 
 static void write_text(FILE* stream, Utf16View text)
@@ -177,6 +178,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
         && std::string_view(proxy_environment) == "1";
 
     bool expose_gc = false;
+    bool global_module_search = true;
     bool eval_mode = false;
     bool eval_source_provided = false;
     std::optional<OwnerSession::Input> input_type;
@@ -226,6 +228,12 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
             }
 
             dns_result_order = value;
+            continue;
+        }
+
+        if (option == "--no-global-search-paths") {
+            global_module_search = false;
+            exec_options.emplace_back(argv[argument++]);
             continue;
         }
 
@@ -403,6 +411,7 @@ int Mite::run(int argc, char** argv, HostHooks const& hooks)
     session.dns_result_order = std::move(dns_result_order);
     session.fork_child = fork_child;
     session.use_env_proxy = use_env_proxy;
+    session.global_module_search = global_module_search;
     session.argv.emplace_back(argv[0]);
     if (session.input == OwnerSession::Input::File)
         session.argv.push_back(filename);
@@ -542,8 +551,8 @@ int Mite::run_owner_session(OwnerSession const& session, HostHooks const& hooks)
     };
 
     ScopeGuard stop_guard(stop_host);
-    auto globals = modules.install_globals(
-        hooks.allow_process_signals, fork_child, session.use_env_proxy, session.dns_result_order);
+    auto globals = modules.install_globals(hooks.allow_process_signals, fork_child,
+        session.use_env_proxy, session.dns_result_order, session.global_module_search);
     if (globals.is_error()) {
         report(globals.error_value());
         vm->pop_execution_context();

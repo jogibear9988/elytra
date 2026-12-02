@@ -21727,3 +21727,21 @@ request from an unrelated caller. Windows package run 46786022491 passed
 the macro-aware registry probe and both relocated PE sample payload fixtures.
 The native Workbench and distributable desktop application require separate
 acceptance.
+
+## Use CommonJS startup search roots
+
+Mite snapshots NODE_PATH and the home directory before application code.
+CommonJS checks local ancestor node_modules first, then the configured
+roots and Mite's installation-relative lib/node. The default lookup
+accepts legacy files and continues to later roots when a directory has
+no entry. Declared package exports still control package admission.
+The CLI flag --no-global-search-paths skips automatic roots and workers
+inherit that policy. ESM package lookup remains local to its resolver.
+
+The Node 24.15, standalone and embedded tests passed real package and
+file lookup, local precedence, missing-entry fallback, startup capture,
+ESM refusal and worker behavior on macOS ARM64. The shared Firefly
+Release host passed real NODE_PATH lookup and the opt-out. All 172
+standalone suites, generated bundle reproduction, the pristine Ladybird
+check and 28,527 documentation checks passed. Fresh Linux and Windows
+validation of these search paths remains open.

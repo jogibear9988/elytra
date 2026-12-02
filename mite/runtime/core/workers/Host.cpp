@@ -352,6 +352,7 @@ namespace {
         JS::Realm& realm;
         EventLoop& loop;
         std::shared_ptr<ChildEndpoint> child;
+        bool global_module_search;
         std::unordered_map<uint32_t, Worker*> workers;
         bool stopping {};
         uv_async_t local_port_ref {};
@@ -495,9 +496,10 @@ namespace {
     };
 }
 
-GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& loop)
+GC::Ref<JS::Object> create_worker_host(
+    JS::VM& vm, JS::Realm& realm, EventLoop& loop, bool global_module_search)
 {
-    auto service = std::make_shared<Service>(vm, realm, loop, current_child);
+    auto service = std::make_shared<Service>(vm, realm, loop, current_child, global_module_search);
     if (service->child && !service->child->initialized)
         service->child->attach(vm, realm, loop);
     loop.on_shutdown([service] { service->stop(); });
@@ -543,6 +545,7 @@ GC::Ref<JS::Object> create_worker_host(JS::VM& vm, JS::Realm& realm, EventLoop& 
                 channel->startup_data = std::move(startup_data);
                 OwnerSession session;
                 session.worker = true;
+                session.global_module_search = service.global_module_search;
                 session.entry_path = std::filesystem::path(
                     std::u8string(reinterpret_cast<char8_t const*>(file.data()), file.size()));
                 char executable[32768];

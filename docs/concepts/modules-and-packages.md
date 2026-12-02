@@ -65,9 +65,10 @@ Fixed ESM named exports exist only for the implemented registry surface.
 
 Install dependencies with your existing npm workflow. Mite does not contain a package
 manager. It resolves local node_modules, scoped packages, legacy main/index, package
-exports/imports, conditions and self-references in tested cases. NODE_PATH/global
-folders, custom loader conditions, resolve options and module-sync compatibility
-remain absent. Recursive package resolution is bounded.
+exports/imports, conditions and self-references in tested cases. CommonJS
+supports NODE_PATH, startup global folders and explicit resolve lookup paths.
+The module-sync condition matches synchronous module loading. Recursive
+package resolution is bounded. See the [module API](../api/module.md#commonjs-lookup-paths).
 
 A pure JavaScript package can still depend on an unsupported built-in, platform
 service, process event or native addon. Check [measured packages](../compatibility/npm-packages-0.1.md)

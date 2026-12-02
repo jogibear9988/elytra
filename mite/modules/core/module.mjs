@@ -78,9 +78,8 @@ export default function createModuleUtilities(host) {
   };
 
   Module._cache = host.cache;
-  // Mite has no Node installation's global module directories. Applications may
-  // supply genuine lookup roots here or on their Module instance's paths array.
-  Module.globalPaths = [];
+  // Use the startup roots associated with this runtime and its environment.
+  Module.globalPaths = host.globalPaths;
 
   Module._nodeModulePaths = function nodeModulePaths(from) {
     return host.nodeModulePaths(from);

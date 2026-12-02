@@ -391,7 +391,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ModuleLoader::construct_builtin(std::
         host->define_direct_property("immediate"_utf16,
             TRY(m_realm.global_object().get("setImmediate"_utf16)), JS::default_attributes);
         host->define_direct_property("native"_utf16,
-            create_worker_host(m_vm, m_realm, m_event_loop), JS::default_attributes);
+            create_worker_host(m_vm, m_realm, m_event_loop, m_global_module_search),
+            JS::default_attributes);
         host->define_direct_property(
             "events"_utf16, TRY(builtin("events")), JS::default_attributes);
         host->define_direct_property(
@@ -708,9 +709,13 @@ JS::ThrowCompletionOr<void> ModuleLoader::register_host_filesystem(std::string c
 }
 
 JS::ThrowCompletionOr<void> ModuleLoader::install_globals(bool allow_process_signals,
-    bool fork_child, bool use_env_proxy, std::string_view dns_result_order)
+    bool fork_child, bool use_env_proxy, std::string_view dns_result_order,
+    bool global_module_search)
 {
     m_fork_child = fork_child;
+    m_global_module_search = global_module_search;
+    if (m_global_module_search)
+        TRY(initialize_global_module_paths());
     // Portable EventTarget plus authored cancellation state; no LibWeb/Node host.
     auto parsed_globals = JS::Script::parse(
         Utf16String::from_utf8(

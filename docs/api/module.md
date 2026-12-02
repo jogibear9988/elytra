@@ -77,9 +77,9 @@ retained; no permanent synthetic-module root is added to the loader.
 | Synchronous CommonJS/ESM evaluation cycle | ERR_REQUIRE_CYCLE_MODULE |
 
 require.resolve supports the actual options.paths lookup described below.
-require.extensions, automatic Node global-folder/NODE_PATH discovery and load hooks
-remain unsupported. Source-analyzed CommonJS named exports
-are described below.
+CommonJS also uses the startup search roots described there.
+require.extensions and load hooks remain unsupported.
+Source-analyzed CommonJS named exports are described below.
 Native Windows current-drive rooted paths and trailing backslashes pass the
 678c85e native gate. Existing platform-specific loader limits,
 including UNC module URLs, still apply.
@@ -165,8 +165,17 @@ synchronous-ESM restrictions.
 `Module._resolveLookupPaths(request, parent)` and `Module._nodeModulePaths(from)`
 are live methods used by the default loader. Returned paths govern actual package
 lookup. Module._nodeModulePaths computes native ancestor node_modules directories;
-parent.paths and explicitly supplied Module.globalPaths contribute real roots.
-Mite does not discover a Node installation's global directories automatically.
+parent.paths and Module.globalPaths contribute real roots. At startup,
+Module.globalPaths takes entries from NODE_PATH, the user's .node_modules
+and .node_libraries, and lib/node relative to Mite's installation prefix.
+On Windows, that prefix is the executable's directory. On macOS and Linux,
+it is the parent of the executable's directory. NODE_PATH uses the platform
+path delimiter and ignores empty entries. Changing the environment after
+startup does not recalculate the current loader's roots.
+
+Use `--no-global-search-paths` to skip automatic roots, including NODE_PATH.
+Workers inherit that search policy. ESM package resolution uses its own
+package rules and does not consult the CommonJS global roots.
 
 `require.resolve.paths(request)` calls the current Module._resolveLookupPaths
 with the same parent as require. The default method returns null for builtins,

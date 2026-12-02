@@ -27,12 +27,13 @@ live bindings and JSON imports with `with {type: 'json'}`. Native
 [data-URL modules](data-modules.md) support bounded JavaScript/JSON sources,
 resolver hooks and independent URL-based cache identity. CommonJS supports require,
 module.exports, require.resolve/cache/main and cycles. ESM imports of CommonJS expose
-the default/module.exports value and a tested static named-export subset; synchronous
-require(ESM) remains unsupported. See [module details](module.md#commonjs-named-exports-in-es-modules). Unsettled top-level await exits with status 13.
+the default/module.exports value and a tested static named-export subset.
+CommonJS can require synchronous local ESM graphs. Unsettled top-level await
+exits with status 13. See [module details](module.md#synchronous-require-of-es-modules).
 
 Bare packages resolve through node_modules, package exports/imports, self references
-and legacy main/index. Global package folders, NODE_PATH and custom conditions are
-unsupported. For implemented built-ins, `require('fs')` and `require('node:fs')` share
+and legacy main/index. CommonJS supports NODE_PATH and the startup global
+roots. Resolve hooks can supply custom conditions. For implemented built-ins, `require('fs')` and `require('node:fs')` share
 exports; ESM has fixed named exports. `syncBuiltinESMExports` is absent.
 The partial [node:module utility API](module.md) includes synchronous resolve hooks
 and createRequire for ESM-owned

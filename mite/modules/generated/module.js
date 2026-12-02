@@ -163,7 +163,7 @@ function createModuleUtilities(host) {
     return Module._load(id, this, false);
   };
   Module._cache = host.cache;
-  Module.globalPaths = [];
+  Module.globalPaths = host.globalPaths;
   Module._nodeModulePaths = function nodeModulePaths(from) {
     return host.nodeModulePaths(from);
   };

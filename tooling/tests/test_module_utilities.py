@@ -4,6 +4,7 @@
 import _support  # Shared build-helper import path for standalone test CLIs.
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,6 +23,102 @@ def run(binary, source, *options, host=False):
         result
     )
     return result.stdout
+
+
+def global_module_path_fixture(node, mite, host):
+    """Populate real startup roots and exercise lookup precedence and opt-out."""
+    with tempfile.TemporaryDirectory(prefix="mite global roots Grüße # ") as directory:
+        root = Path(directory).resolve()
+
+        def package(search_root, id, exported):
+            folder = search_root / id
+            folder.mkdir(parents=True)
+            (folder / "package.json").write_text('{"main":"index.cjs"}')
+            (folder / "index.cjs").write_text(f"module.exports = '{exported}';")
+
+        first = root / "first"
+        second = root / "second"
+        home = root / "home"
+        for search in [first, second]:
+            package(search, "mite-test-global", search.name)
+        package(second, "mite-test-global-relative", "relative")
+        (first / "mite-test-empty-predecessor").mkdir()
+        package(second, "mite-test-empty-predecessor", "second")
+        (first / "mite-test-global-file.js").write_text("module.exports = 'file';")
+        package(home / ".node_modules", "mite-test-global-home", "home")
+        package(home / ".node_libraries", "mite-test-global-library", "legacy")
+        package(root / "node_modules", "mite-test-global-precedence", "local")
+        package(first, "mite-test-global-precedence", "global")
+        (root / "worker.cjs").write_text(
+            "const { parentPort } = require('node:worker_threads');"
+            "try { parentPort.postMessage(require('mite-test-global')); }"
+            "catch (error) { parentPort.postMessage(error.code); }"
+        )
+        source = root / "entry.mjs"
+        source.write_text(r"""
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+
+const initialPath = process.env.NODE_PATH;
+process.env.NODE_PATH = 'must-not-change-the-entry-snapshot';
+const Module = (await import('node:module')).default;
+process.env.NODE_PATH = initialPath;
+const require = Module.createRequire(import.meta.url);
+const disabled = process.execArgv.includes('--no-global-search-paths');
+const configured = initialPath.split(path.delimiter).filter(Boolean);
+const prefix = process.platform === 'win32'
+  ? path.dirname(process.execPath) : path.dirname(path.dirname(process.execPath));
+const home = process.platform === 'win32' ? process.env.USERPROFILE : process.env.HOME;
+assert.deepEqual(Module.globalPaths, disabled ? [] : [
+  ...configured, path.join(home, '.node_modules'), path.join(home, '.node_libraries'),
+  path.join(prefix, 'lib', 'node')
+]);
+const local = Module._nodeModulePaths(import.meta.dirname);
+assert.deepEqual(require.resolve.paths('mite-test-global'), [...local, ...Module.globalPaths]);
+assert.equal(require('mite-test-global-precedence'), 'local');
+const results = {
+  'mite-test-global': 'first',
+  'mite-test-global-relative': 'relative',
+  'mite-test-empty-predecessor': 'second',
+  'mite-test-global-file': 'file',
+  'mite-test-global-home': 'home',
+  'mite-test-global-library': 'legacy',
+};
+for (const [name, value] of Object.entries(results)) {
+  if (disabled) assert.throws(() => require(name), {code: 'MODULE_NOT_FOUND'});
+  else assert.equal(require(name), value);
+  await assert.rejects(import(name), {code: 'ERR_MODULE_NOT_FOUND'});
+}
+const worker = new Worker(new URL('./worker.cjs', import.meta.url));
+const seen = await new Promise((resolve, reject) => {
+  worker.once('message', resolve);
+  worker.once('error', reject);
+});
+assert.equal(seen, disabled ? 'MODULE_NOT_FOUND' : 'first');
+console.log(disabled ? 'PASS disabled global roots' : 'PASS real global root resolution');
+""")
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+        env["NODE_PATH"] = os.pathsep.join([str(first), "", "./second"])
+        for binary, embedded in [(node, False), (mite, False), (host, True)]:
+            for options, label in [
+                ([], "real global root resolution"),
+                (["--no-global-search-paths"], "disabled global roots"),
+            ]:
+                result = subprocess.run(
+                    [str(Path(binary).resolve()), *options, str(source)],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=25,
+                )
+                assert result.returncode == 0, result
+                assert result.stdout == f"PASS {label}\n", result
+                # A nested Mite worker does not use this embedding fixture's hooks.
+                assert result.stderr == ("HOST_SHUTDOWN\n" if embedded else ""), result
+    print("PASS NODE_PATH, home/install roots, ESM refusal, workers and startup opt-out")
 
 
 def main():
@@ -58,6 +155,7 @@ def main():
             "PASS actual GC with retained generated require/resolve and uncached synthetic parent"
         )
         print(run(args.mite.resolve(), fixtures / "mite-only.mjs"), end="", flush=True)
+    global_module_path_fixture(args.node, args.mite, args.host)
 
 
 if __name__ == "__main__":
