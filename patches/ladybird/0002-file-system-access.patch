@@ -5054,10 +5054,10 @@ index 0000000000000000000000000000000000000000..7209186e8b3351a91340c0ca9c0ff1b2
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/Provider.cpp b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..428836f7ec31dd3dc3f275648700a196f5bf109e
+index 0000000000000000000000000000000000000000..076bcf414f9dd83f749f5f792a6bf876dd0dd9bd
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/Provider.cpp
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,123 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -5071,6 +5071,7 @@ index 0000000000000000000000000000000000000000..428836f7ec31dd3dc3f275648700a196
 +#include <LibWeb/HTML/Window.h>
 +#include <LibWeb/HTML/WorkerGlobalScope.h>
 +#include <LibWeb/WebIDL/DOMException.h>
++#include <LibWeb/WebIDL/QuotaExceededError.h>
 +
 +namespace Web::FileSystemAccess {
 +static Provider s_provider;
@@ -5160,6 +5161,11 @@ index 0000000000000000000000000000000000000000..428836f7ec31dd3dc3f275648700a196
 +        return;
 +    }
 +
++    if (name == "QuotaExceededError"sv) {
++        WebIDL::reject_promise(promise, WebIDL::QuotaExceededError::create(message));
++        return;
++    }
++
 +    WebIDL::reject_promise(
 +        promise, WebIDL::DOMException::create(MUST(FlyString::from_utf8(name)), message));
 +}
@@ -5221,10 +5227,10 @@ index 0000000000000000000000000000000000000000..436b7af64bf283204c394275f2f87fe9
 +}
 diff --git a/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..ebaefeed6226cc293b32b12e951573b011916263
+index 0000000000000000000000000000000000000000..e0384c3eb7a74dbfd66d660cc68c9f18b9a5c45b
 --- /dev/null
 +++ b/Libraries/LibWeb/FileSystemAccess/SyncAccess.cpp
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,273 @@
 +/*
 + * SPDX-License-Identifier: BSD-2-Clause
 + */
@@ -5240,6 +5246,7 @@ index 0000000000000000000000000000000000000000..ebaefeed6226cc293b32b12e951573b0
 +#include <LibWeb/FileSystemAccess/Provider.h>
 +#include <LibWeb/HTML/Scripting/Environments.h>
 +#include <LibWeb/WebIDL/DOMException.h>
++#include <LibWeb/WebIDL/QuotaExceededError.h>
 +
 +namespace Web::FileSystemAccess {
 +
@@ -5340,6 +5347,10 @@ index 0000000000000000000000000000000000000000..ebaefeed6226cc293b32b12e951573b0
 +{
 +    if (name == "TypeError"sv)
 +        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Invalid synchronous filesystem request"_utf16 };
++    if (name == "QuotaExceededError"sv)
++        return GC::Ref<WebIDL::DOMException> {
++            *WebIDL::QuotaExceededError::create("The synchronous filesystem quota was exceeded"_utf16)
++        };
 +    return WebIDL::DOMException::create(MUST(FlyString::from_utf8(name)), "The synchronous filesystem operation failed"_utf16);
 +}
 +

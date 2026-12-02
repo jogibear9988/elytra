@@ -36,8 +36,8 @@ try {
   check(access.read(padding, { at: 6 }) === 3 && padding.every(value => value === 0), 'sync gap contains zeros');
   let quotaError;
   try { access.write(new Uint8Array(0), { at: 65 * 1024 * 1024 }); }
-  catch (error) { quotaError = error.name; }
-  check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'empty sync writes count against quota');
+  catch (error) { quotaError = error; }
+  check(quotaError instanceof QuotaExceededError && access.getSize() === 9, 'empty sync writes count against quota');
   const chunkSize = 256 * 1024;
   const multiChunk = new Uint8Array(2 * chunkSize);
   multiChunk[0] = 42;
@@ -46,8 +46,8 @@ try {
   multiChunk[multiChunk.length - 1] = 31;
   quotaError = undefined;
   try { access.write(multiChunk, { at: 64 * 1024 * 1024 - 384 * 1024 }); }
-  catch (error) { quotaError = error.name; }
-  check(quotaError === 'QuotaExceededError' && access.getSize() === 9, 'full write is checked before the first chunk');
+  catch (error) { quotaError = error; }
+  check(quotaError instanceof QuotaExceededError && access.getSize() === 9, 'full write is checked before the first chunk');
   check(access.write(multiChunk, { at: 9 }) === multiChunk.length, 'successful multi-chunk write reports all bytes');
   const multiRead = new Uint8Array(multiChunk.length + 2);
   multiRead.fill(255);

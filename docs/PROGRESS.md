@@ -22760,3 +22760,20 @@ directory at maximum depth. The seven imported differences remain.
 The provider currently reports quota failures as a DOMException named
 QuotaExceededError. The Ladybird pin and patch stack passed integrity
 checks. Native Linux and Windows results remain pending.
+
+## Return the Web IDL quota exception from File System Access
+
+The second Ladybird patch now constructs the Web IDL QuotaExceededError
+subclass for asynchronous provider rejections and synchronous worker
+errors. Quota and requested default to null. The existing IPC failure
+strings and other error types keep their behavior. The browser depth
+test now verifies the exception constructor and both attributes, and
+the dedicated-worker fixture checks the subtype and unchanged file size
+after a failed write.
+
+The full patch stack applies cleanly to the pristine 677f1ade2 pin.
+Both changed LibWeb translation units compiled into macOS ARM64
+Release objects using the existing SDK's generated compiler arguments.
+Each object references the QuotaExceededError constructor. The updated
+browser assertions require a fresh linked renderer build and remain
+pending in hosted CI.

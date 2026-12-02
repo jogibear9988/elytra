@@ -60,12 +60,11 @@
     }
 
     const deepest = await parent.getDirectoryHandle('d', { create: true });
-    await deepest.getFileHandle('overflow', { create: true }).then(
-      test.unreached_func('A child past the OPFS depth limit must be refused'),
-      (error) => {
-        assert_true(error instanceof DOMException);
-        assert_equals(error.name, 'QuotaExceededError');
-      },
+    await promise_rejects_quotaexceedederror(
+      test,
+      deepest.getFileHandle('overflow', { create: true }),
+      null,
+      null,
     );
     const before = (await navigator.storage.estimate()).usage;
     const file = await createFile(parent, 'data.txt', 'depth');

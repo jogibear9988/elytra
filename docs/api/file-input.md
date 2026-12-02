@@ -249,6 +249,11 @@ opening a writable stream fails with `QuotaExceededError` until space
 is available. Closing or aborting a writable stream releases its staging
 entry. `navigator.storage.estimate()` includes file bytes in the origin's
 reported storage usage from a Window, dedicated worker, or shared worker.
+The updated patch uses the Web IDL `QuotaExceededError` class for both
+Promise rejections and synchronous worker errors. When the error response
+carries only the failure reason, the exception's `quota` and `requested`
+properties are `null`.
+[Web IDL quota error](https://webidl.spec.whatwg.org/#quotaexceedederror)
 
 Existing origin-private handles read the new contents after another
 handle commits a writable stream. A staged writer whose original file
