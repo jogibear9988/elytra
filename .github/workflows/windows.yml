@@ -21,6 +21,7 @@ on:
         'tooling/native_package/**',
         'tooling/tests/**',
         'tooling/code_oss/**',
+        'tooling/build_code_oss.py',
         'firefly/compat/code-oss/**',
         'firefly/native/platform/Startup*',
         'vendor/code-oss-tests/**',
@@ -46,12 +47,18 @@ on:
         'tooling/native_package/**',
         'tooling/tests/**',
         'tooling/code_oss/**',
+        'tooling/build_code_oss.py',
         'firefly/compat/code-oss/**',
         'vendor/code-oss-tests/**',
         'firefly/native/platform/Startup*',
         'tooling/runtime-js/package*.json'
       ]
   workflow_dispatch:
+    inputs:
+      code_oss_json:
+        description: Run the pinned Code-OSS JSON language server with the native Windows Mite build
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -132,6 +139,14 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
       - name: Run all enabled runtime suites
         run: ctest --test-dir build/windows --output-on-failure --output-junit windows-ctest.xml
+      - name: Physical Code-OSS sample and original JSON language server on native Windows
+        if: inputs.code_oss_json
+        shell: pwsh
+        run: |
+          python tooling/build_code_oss.py --with-json-extension 2>&1 | Tee-Object build/windows/code-oss-json-build.log
+          if ($LASTEXITCODE) { throw 'Physical Code-OSS sample or JSON extension build failed' }
+          python tooling/tests/test_code_oss_json_language_server.py --mite build/windows/bin/mite.exe --server build/code-oss-app/extensions/json-language-features/server/out/node/jsonServerMain.js 2>&1 | Tee-Object build/windows/code-oss-json-language.log
+          if ($LASTEXITCODE) { throw 'Original Code-OSS JSON language server failed on native Windows' }
       - name: Record independent Mite TLS and HTTPS acceptance if the Node reference fails
         if: always() && steps.compile.outcome == 'success'
         run: |
@@ -178,6 +193,7 @@ jobs:
             build/windows/Testing/Temporary/LastTest.log
             build/windows/windows-ctest.xml
             build/windows/native-startup.log
+            build/windows/code-oss-json-*.log
             build/windows/tls-native.log
             build/windows/https-native.log
             build/windows/bin/mite-startup-probe.pdb

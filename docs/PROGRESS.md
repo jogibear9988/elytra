@@ -22691,3 +22691,19 @@ Local source-seal, release artifact and renderer-platform CTest checks
 passed, along with Python formatting, YAML parsing and Ladybird pin
 verification. The actual x64 package build and X11 editor acceptance
 remain pending in hosted CI.
+
+## Exercise the original Code-OSS JSON server on native Windows
+
+The stdio language-server test now uses a bounded pipe reader on all
+hosts. It retains response deadlines, framed messages and deterministic
+child cleanup, including on Windows where selectors cannot wait on
+process pipes. The manual Windows runtime workflow can build the sealed
+physical Code-OSS sample with its desktop JSON extension and run the
+original built-in server under Node and the newly compiled native Mite.
+
+The actual pinned JSON server passed initialize, malformed and repaired
+document diagnostics, ordered symbols and protocol shutdown with Node,
+standalone Mite and Firefly's runtime-only entry on macOS ARM64. The
+test stage was cleaned after validation. Windows YAML, Python formatting
+and upstream integrity checks passed locally. The native Windows server
+run and full desktop/provider acceptance remain separate pending gates.

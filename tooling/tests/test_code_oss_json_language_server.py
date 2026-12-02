@@ -5,21 +5,50 @@ import argparse
 import json
 import os
 from pathlib import Path
-import selectors
+from queue import Empty, Full, Queue
 import shutil
 import subprocess
 import tempfile
+from threading import Event, Thread
 import time
 
 
 class Connection:
     """Bounded, deadline-driven client for the external language server fixture."""
 
-    def __init__(self, process, selector):
+    def __init__(self, process):
         self.process = process
-        self.selector = selector
         self.unread = bytearray()
-        selector.register(process.stdout, selectors.EVENT_READ)
+        self.output = Queue(maxsize=32)
+        self.stopping = Event()
+        self.reader = Thread(target=self.read_output, daemon=True)
+        self.reader.start()
+
+    def read_output(self):
+        # Windows selectors cannot wait on subprocess pipes. A single blocking
+        # reader feeds the same bounded queue and deadline logic on all hosts.
+        while not self.stopping.is_set():
+            try:
+                chunk = os.read(self.process.stdout.fileno(), 4096)
+            except OSError as error:
+                chunk = error
+            while not self.stopping.is_set():
+                try:
+                    self.output.put(chunk, timeout=0.1)
+                    break
+                except Full:
+                    continue
+            if not chunk or isinstance(chunk, OSError):
+                return
+
+    def close(self):
+        self.stopping.set()
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(timeout=10)
+        self.reader.join(timeout=10)
+        if self.reader.is_alive():
+            raise RuntimeError("JSON server pipe reader did not stop after the child exited")
 
     def send(self, method, params=None, request_id=None):
         message = {"jsonrpc": "2.0", "method": method}
@@ -51,10 +80,14 @@ class Connection:
                     continue
             else:
                 assert len(self.unread) <= 1024, "Oversized LSP response headers"
-            if self.selector.select(max(0, deadline - time.monotonic())):
-                chunk = os.read(self.process.stdout.fileno(), 4096)
-                assert chunk, "Unexpected EOF from the JSON server"
-                self.unread.extend(chunk)
+            try:
+                chunk = self.output.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty:
+                break
+            if isinstance(chunk, OSError):
+                raise chunk
+            assert chunk, "Unexpected EOF from the JSON server"
+            self.unread.extend(chunk)
         raise AssertionError("Timed out waiting for the JSON server")
 
     def response(self, request_id):
@@ -82,9 +115,8 @@ def exercise(binary, server, *, runtime_only=False):
             stdout=subprocess.PIPE,
             env=environment,
         ) as process,
-        selectors.DefaultSelector() as selector,
     ):
-        connection = Connection(process, selector)
+        connection = Connection(process)
         try:
             connection.send(
                 "initialize", {"processId": None, "rootUri": None, "capabilities": {}}, 1
@@ -111,8 +143,7 @@ def exercise(binary, server, *, runtime_only=False):
             connection.send("exit")
             assert process.wait(timeout=10) == 0
         finally:
-            if process.poll() is None:
-                process.kill()
+            connection.close()
     print(f"PASS {Path(binary).name}: pinned JSON server diagnostics, symbols and clean shutdown")
 
 
@@ -123,8 +154,8 @@ def main():
     parser.add_argument("--firefly", type=Path, help="Also test the Firefly runtime-only entry")
     parser.add_argument("--node", default=shutil.which("node"))
     args = parser.parse_args()
-    if os.name != "posix" or not args.node:
-        parser.error("Use a POSIX host with the Node reference installed")
+    if not args.node:
+        parser.error("The Node reference executable is required")
     server = args.server.resolve(strict=True)
     exercise(args.node, server)
     exercise(args.mite.resolve(strict=True), server)
