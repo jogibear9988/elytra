@@ -22792,3 +22792,14 @@ the reference URL. Both runtimes must emit that exact URL in the
 extensionless fork, preserve the original argv and prefer an exact
 entry when present. The macOS ARM64 fork and module-path CTest checks
 passed. The updated native Windows runtime and Code-OSS gate are pending.
+
+## Keep the picker declaration patch compatible with upstream CloseWatcher
+
+Ladybird 967ca33e moved CloseWatcher state to Rust. The picker declaration
+hunk no longer uses the unrelated CloseWatcher and CookieStore members as
+context. Both source pins accept the complete ordered patch stack.
+The current 677f1ade2 patch tree remains exactly
+246928d8060fbe98285a704c006f72e3bd97d219. The reviewed 967ca33e tree is
+b2c3a91f53be0f8297af54cc5ebea58ec69cee72. This is patch-application
+evidence. The new upstream renderer and sandbox still need build and
+native acceptance.

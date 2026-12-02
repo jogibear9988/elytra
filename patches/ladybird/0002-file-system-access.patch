@@ -6025,7 +6025,7 @@ diff --git a/Libraries/LibWeb/HTML/Window.h b/Libraries/LibWeb/HTML/Window.h
 index e0c1071b703370765fcc1623a1e2e49065d912b5..fa3b9cc949ee1f715d7f474787eade781bb65107 100644
 --- a/Libraries/LibWeb/HTML/Window.h
 +++ b/Libraries/LibWeb/HTML/Window.h
-@@ -208,6 +208,10 @@ public:
+@@ -208,4 +208,8 @@ public:
      WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features);
  
      [[nodiscard]] GC::Ref<Navigator> navigator();
@@ -6034,8 +6034,6 @@ index e0c1071b703370765fcc1623a1e2e49065d912b5..fa3b9cc949ee1f715d7f474787eade78
 +    WebIDL::ExceptionOr<void> show_directory_picker(Bindings::DirectoryPickerOptions const&, GC::Ref<WebIDL::Promise>);
 +    WebIDL::ExceptionOr<void> show_save_file_picker(Bindings::SaveFilePickerOptions const&, GC::Ref<WebIDL::Promise>);
      GC::Ptr<Navigator> navigator_if_created() const { return m_navigator; }
-     [[nodiscard]] GC::Ref<CloseWatcherManager> close_watcher_manager();
-     [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
 diff --git a/Libraries/LibWeb/HTML/Window.idl b/Libraries/LibWeb/HTML/Window.idl
 index d19afde07077499ec301e658d2c28c14ba1ae7ed..f7a672f3b460ef5deb316b5d083a0a10d1e98fb4 100644
 --- a/Libraries/LibWeb/HTML/Window.idl
