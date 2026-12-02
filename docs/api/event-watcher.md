@@ -3,7 +3,7 @@
 Mite implements individually owned FSWatcher handles backed by libuv filesystem
 events. Local macOS tests cover native file/directory changes, filename encodings,
 recursive relative names, abort/close, references, admission limits and actual GC.
-Fresh native Linux/Windows execution remains unverified. The unchanged compiled
+Native Linux x64 and Windows x64 watcher suites also pass. The unchanged compiled
 Code-OSS nodejsWatcherLib component passes with real canonical paths and native
 create/update/delete events; this is not acceptance of the complete watcher service
 or workbench.
@@ -32,7 +32,7 @@ attached later with watcher.on('change', listener).
 | --- | --- |
 | encoding | Default utf8. A string options argument selects encoding. Supported Buffer encodings decode the actual filename bytes; buffer returns a fresh Buffer. Falsy values select utf8. |
 | persistent | Default true; falsy values unref the handle. |
-| recursive | Default false. True uses native libuv recursive events on macOS and Windows. Linux uses native inotify over one libuv poll handle, with a bound of 8,192 directories and 128 levels per watch. Linux acceptance for the new backend is pending. |
+| recursive | Default false. True uses native libuv recursive events on macOS and Windows. Linux uses native inotify over one libuv poll handle, with a bound of 8,192 directories and 128 levels per watch. The Linux suite checks subtree moves and preserves byte filenames. |
 | signal | A genuine AbortSignal closes the watcher when aborted. Cancellation uses private subscriptions; overriding public signal listeners cannot revoke native cleanup. |
 
 Non-null ignore filters fail explicitly because Node's filter facility is not yet
@@ -65,6 +65,11 @@ per filesystem host; stat-poll watchers have their own limit. Native memory rema
 owned through actual uv_close completion, and shutdown stops every active watcher
 before the JS realm is retired. Unreferenced watchers continue receiving events
 while other work keeps the runtime alive, but do not prevent natural process exit.
+
+The [Linux x64 run](https://github.com/jogibear9988/elytra/actions/runs/46841081030)
+passed the inotify backend, subtree moves and the Parcel binding test.
+The [Windows x64 run](https://github.com/jogibear9988/elytra/actions/runs/46839045995)
+passed the corresponding libuv watcher and Parcel binding checks.
 
 Filesystem events are OS/filesystem dependent. Network shares, inode replacement,
 and platform-specific event loss remain limitations of this API.

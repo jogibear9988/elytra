@@ -35,9 +35,10 @@ recursive file events through the original Parcel watcher wrapper. An
 independent parent verified the settings file and the original editor save,
 then atomically replaced the open file. The editor reported the new clean
 contents through the original document API. The native Windows watcher
-component also passed file changes and snapshot checks. Full hosted
-Cocoa and Windows workbench acceptance, Linux recursive watcher acceptance
-and long-running watcher coverage remain open. [Windows component run](https://github.com/jogibear9988/elytra/actions/runs/46839045995)
+component passed file changes and snapshot checks. The native Linux
+component passed the same checks and verified that recursive watches track
+subtrees moved into and out of the workspace. Full hosted workbench checks and
+long-running watcher coverage remain open. [Windows component run](https://github.com/jogibear9988/elytra/actions/runs/46839045995) · [Linux component run](https://github.com/jogibear9988/elytra/actions/runs/46841081030)
 
 ## Visible macOS launch checkpoint (2026-11-17)
 

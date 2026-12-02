@@ -22139,3 +22139,12 @@ checks for filesystem changes, snapshots, ignores and unsubscribe.
 This verifies the watcher component only. The Windows Code-OSS desktop
 workflow and the new Linux inotify backend still need acceptance. The
 updated compatibility matrices pass the website build and link checks.
+
+## Verify inotify workspace watches on native Linux
+
+Linux x64 run 46841081030 passed all 170 enabled Mite tests at
+5c01f0d2. The event-watcher fixture ran the new recursive Linux
+backend, checked raw filename bytes and subtree moves, and exercised
+the Parcel binding against real filesystem changes. The API and
+Code-OSS compatibility docs record the Linux runtime result. The
+full Linux Code-OSS desktop workflow remains unverified.
