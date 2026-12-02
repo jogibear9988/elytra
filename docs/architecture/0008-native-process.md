@@ -29,9 +29,9 @@ Node v24 would misrepresent unsupported host features. This is an intentional
 compatibility difference, tested separately from shared Node fixtures.
 
 Expose supported methods/data through the same node:process object for global,
-CommonJS and ESM access. Named builtin exports still have the snapshot semantics
-and syncBuiltinESMExports limitation recorded in ADR 0007. Native Windows/Linux
-execution is still required; successful macOS tests do not establish those ports.
+CommonJS and ESM access. [Builtin synchronization](0007-builtins-and-events.md)
+also applies to named process imports. This ADR records the initial macOS
+checkpoint. See the [CI evidence](../PROGRESS.md) for native Windows and Linux.
 
 References: [Node process](https://nodejs.org/api/process.html),
 [libuv OS utilities](https://docs.libuv.org/en/v1.x/misc.html).

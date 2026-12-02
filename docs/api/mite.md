@@ -33,8 +33,10 @@ exits with status 13. See [module details](module.md#synchronous-require-of-es-m
 
 Bare packages resolve through node_modules, package exports/imports, self references
 and legacy main/index. CommonJS supports NODE_PATH and the startup global
-roots. Resolve hooks can supply custom conditions. For implemented built-ins, `require('fs')` and `require('node:fs')` share
-exports; ESM has fixed named exports. `syncBuiltinESMExports` is absent.
+roots. Resolve hooks can supply custom conditions. For implemented built-ins,
+`require('fs')` and `require('node:fs')` share exports.
+[`syncBuiltinESMExports()`](module.md#syncbuiltinesmexports) refreshes existing
+ESM named bindings from that shared object.
 The partial [node:module utility API](module.md) includes synchronous resolve hooks
 and createRequire for ESM-owned
 CommonJS loading, isBuiltin and a frozen inventory of available builtins.

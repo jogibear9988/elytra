@@ -30,8 +30,12 @@ capability mechanism; Firefly must use a separate constrained bridge.
 
 At the initial checkpoint, incomplete behavior was explicit: captureRejections=true and once AbortSignal
 options reject with ERR_MITE_UNSUPPORTED_API. EventTarget, async event iterators,
-async hooks/EventEmitterAsyncResource and addAbortListener are absent. Named
-builtin exports are initial values; syncBuiltinESMExports is not implemented.
+async hooks/EventEmitterAsyncResource and addAbortListener are absent.
+
+The later [builtin synchronization API](../api/module.md#syncbuiltinesmexports)
+uses the private bridge to register each evaluated ESM shim’s refresh function.
+It copies own properties into the existing live bindings and preserves the
+fixed export list and shared default object.
 MaxListeners warnings are emitted, but currently use a microtask and a simplified
 stderr header, without process warning events/PID/stack formatting. Warning tests
 check the diagnostic marker and listener behavior, not exact Node formatting or

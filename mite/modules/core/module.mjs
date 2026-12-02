@@ -161,6 +161,7 @@ export default function createModuleUtilities(host) {
   Module.isBuiltin = isBuiltin;
   Module.builtinModules = Object.freeze(host.builtinModules);
   Module.registerHooks = createResolveHooks(host);
+  Module.syncBuiltinESMExports = host.syncBuiltinESMExports;
   host.setModuleConstructor(Module);
   return Module;
 }

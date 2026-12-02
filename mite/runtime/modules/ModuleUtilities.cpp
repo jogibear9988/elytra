@@ -7,6 +7,7 @@
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Intrinsics.h>
 #include <LibJS/Runtime/NativeFunction.h>
+#include <LibJS/Runtime/ValueInlines.h>
 
 #if defined(__linux__)
 #include <sys/auxv.h>
@@ -169,6 +170,21 @@ JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
 void ModuleLoader::install_module_utilities(JS::Object& host)
 {
     install_resolve_hook_host(host);
+    host.define_native_function(m_realm, "syncBuiltinESMExports"_utf16,
+        GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+            [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& refreshers = owner.get().m_builtin_export_refreshers;
+                // A patched getter can run user code. New shims already initialize
+                // from the current exports and vector storage may move during a call.
+                auto count = refreshers.size();
+                for (size_t i = 0; i < count; ++i) {
+                    GC::Root refresher { refreshers[i].ptr() };
+                    TRY(JS::call(vm, refresher.ptr(), JS::js_undefined()));
+                }
+
+                return JS::js_undefined();
+            }),
+        0, JS::default_attributes);
     GC::RootVector<JS::Value> paths;
     for (auto const& path : m_initial_global_paths)
         paths.append(module_string(m_vm, path));

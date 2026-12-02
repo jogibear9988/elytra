@@ -48,6 +48,8 @@ void ModuleLoader::visit_capture_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_commonjs_lexer.ptr());
     visitor.visit(m_commonjs_esm_exports.ptr());
     visitor.visit(m_builtin_bridge.ptr());
+    for (auto const& refresher : m_builtin_export_refreshers)
+        visitor.visit(refresher.ptr());
     visitor.visit(m_host_bridge.ptr());
     visitor.visit(m_abort_hooks.ptr());
     visitor.visit(m_web_streams.ptr());

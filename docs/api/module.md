@@ -371,10 +371,22 @@ No asynchronous register, load/source transformation, --import/--require preload
 CLI, worker inheritance or ASAR filesystem support is supplied. See
 [ADR 0109](../architecture/0109-synchronous-resolve-hooks.md).
 
+## syncBuiltinESMExports()
+
+Copy the current own properties of CommonJS builtins into their existing ESM
+named bindings. This updates prior named imports and namespace objects in the
+current realm. Deleted properties become undefined. The fixed export names and
+the default export object retain their identities. An own getter runs with the
+builtin as its receiver and its exception propagates to the caller. The method
+returns undefined.
+
+This applies to Mite's builtins. User CommonJS modules and separately registered
+Firefly host modules keep their existing export behavior.
+
 ## Remaining module APIs
 
-Asynchronous register, findPackageJSON, compile-cache APIs and
-syncBuiltinESMExports are not exported. Constructible Module and its partial
+Asynchronous register, findPackageJSON and compile-cache APIs are unavailable.
+Constructible Module and its partial
 CommonJS dispatch surface are described above. This does not supply a V8 compile
 cache or certify every Code-OSS bootstrap/feature path. Its cache/diagnostic
 imports use an explicit application-only [LibJS cache policy](../architecture/0106-code-oss-libjs-cache-policy.md),

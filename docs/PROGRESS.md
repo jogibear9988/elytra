@@ -21745,3 +21745,19 @@ Release host passed real NODE_PATH lookup and the opt-out. All 172
 standalone suites, generated bundle reproduction, the pristine Ladybird
 check and 28,527 documentation checks passed. Fresh Linux and Windows
 validation of these search paths remains open.
+
+## Refresh existing ESM builtin bindings
+
+Mite now implements node:module.syncBuiltinESMExports() in ESM and CommonJS.
+The private builtin bridge registers refresh functions only for evaluated
+shims. Each refresh updates the existing named bindings from own properties
+of the shared builtin object. Deletion yields undefined, and the namespace
+shape and default object retain their identities. Getter exceptions propagate.
+User CommonJS modules and Firefly host modules keep their separate export paths.
+
+Node 24.15, standalone Mite and the embedded host passed replacement,
+deletion, inherited-property exclusion, fixed export shape, getter receiver,
+exception, late import and GC checks on macOS ARM64. The rebuilt shared
+Firefly Release probe passed the same functional fixture. All 172 standalone
+suites and 28,533 generated documentation link checks passed. Fresh Linux
+and Windows acceptance remains open.

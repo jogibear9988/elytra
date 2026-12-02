@@ -228,6 +228,7 @@ private:
     GC::Root<JS::Object> m_commonjs_esm_exports;
     std::unordered_map<std::string, std::vector<Utf16String>> m_commonjs_export_names;
     GC::Root<JS::Module> m_builtin_bridge;
+    std::vector<GC::Root<JS::Object>> m_builtin_export_refreshers;
     GC::Root<JS::Module> m_host_bridge;
     std::unordered_map<std::string, HostModule> m_host_modules;
     std::unordered_set<void const*> m_host_shims;

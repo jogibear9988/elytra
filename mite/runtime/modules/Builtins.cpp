@@ -108,9 +108,9 @@ static constexpr std::string_view console_exports[]
     = { "Console", "log", "info", "debug", "warn", "error", "dir", "assert", "table", "time",
           "timeEnd", "timeLog", "count", "countReset", "group", "groupCollapsed", "groupEnd",
           "clear", "trace", "dirxml", "profile", "profileEnd", "timeStamp" };
-static constexpr std::string_view module_exports[]
-    = { "Module", "_load", "_resolveFilename", "_resolveLookupPaths", "_nodeModulePaths", "_cache",
-          "globalPaths", "createRequire", "isBuiltin", "builtinModules", "registerHooks" };
+static constexpr std::string_view module_exports[] = { "Module", "_load", "_resolveFilename",
+    "_resolveLookupPaths", "_nodeModulePaths", "_cache", "globalPaths", "createRequire",
+    "isBuiltin", "builtinModules", "registerHooks", "syncBuiltinESMExports" };
 static constexpr std::string_view perf_hooks_exports[] = { "performance" };
 static constexpr std::string_view stream_exports[] = { "Stream", "Readable", "Writable", "Duplex",
     "Transform", "PassThrough", "pipeline", "finished", "compose", "destroy", "addAbortSignal",
@@ -1142,35 +1142,50 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::builtin_module(std::str
     // share this registry and the same object returned by CommonJS require.
     auto exports = TRY(builtin(name));
     if (!m_builtin_bridge) {
-        auto bridge = JS::NativeFunction::create(m_realm,
-            GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
-                [](auto& captured_self, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-                    auto* self = &captured_self.get();
-
-                    if (!vm.argument(0).is_string())
-                        return self->error(
-                            "ERR_INVALID_ARG_TYPE", "Builtin name must be a string", true);
-                    auto bytes
+        GC::Root bridge { JS::Object::create(m_realm, nullptr) };
+        bridge->define_native_function(m_realm, "get"_utf16,
+            GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+                [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                    auto name
                         = MUST(vm.argument(0).as_string().utf16_string_view().to_byte_string());
-                    return TRY(self->builtin(string(bytes)));
+                    return TRY(owner.get().builtin(string(name)));
                 }),
-            1, "getBuiltin"_utf16);
+            1, JS::default_attributes);
+        bridge->define_native_function(
+            m_realm, "readOwn"_utf16,
+            +[](JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& exports = vm.argument(0).as_object();
+                auto key = vm.argument(1).as_string().utf16_string();
+                if (!TRY(exports.has_own_property(key)))
+                    return JS::js_undefined();
+                return exports.get(key);
+            },
+            2, JS::default_attributes);
+        bridge->define_native_function(m_realm, "track"_utf16,
+            GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+                [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                    owner.get().m_builtin_export_refreshers.emplace_back(
+                        vm.argument(0).as_object());
+                    return JS::js_undefined();
+                }),
+            1, JS::default_attributes);
         m_builtin_bridge = JS::SyntheticModule::create_default_export_synthetic_module(
-            m_realm, bridge, "mite:internal/builtin")
+            m_realm, bridge.ptr(), "mite:internal/builtin")
                                .ptr();
     }
 
     auto quoted = AK::JsonValue(view(name)).serialized();
     StringBuilder source;
-    source.appendff("import get from 'mite:internal/builtin'; const value = get({}); export {{ "
-                    "value as default }};",
+    StringBuilder refresh;
+    source.appendff("import bridge from 'mite:internal/builtin'; const value = bridge.get({}); "
+                    "export {{ value as default }};",
         quoted);
     auto const* definition = definition_for(name);
     VERIFY(definition);
     size_t index = 0;
     auto emit_export = [&](StringView exported) {
-        source.appendff(
-            "const e{} = value.{}; export {{ e{} as {} }};", index, exported, index, exported);
+        source.appendff("let e{}; export {{ e{} as {} }};", index, index, exported);
+        refresh.appendff("e{} = bridge.readOwn(value, '{}');", index, exported);
         ++index;
     };
 
@@ -1185,6 +1200,10 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::builtin_module(std::str
             emit_export({ export_name.data(), export_name.size() });
     }
 
+    // Each private shim refreshes its own live bindings. Register it only after
+    // initial evaluation has read the complete fixed export list.
+    source.appendff(
+        "function refresh() {{ {} }} refresh(); bridge.track(refresh);", refresh.string_view());
     GC::Root metadata { m_vm.heap().allocate<ModuleSource>(identity) };
     auto parsed = JS::SourceTextModule::parse(
         Utf16String::from_utf8(source.string_view()), m_realm, view(identity), {}, metadata.ptr());
