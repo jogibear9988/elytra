@@ -428,6 +428,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
     ResolutionPurpose purpose)
 {
     auto metadata = purpose == ResolutionPurpose::Metadata;
+    auto manifest = purpose == ResolutionPurpose::PackageManifest;
     // Explicit Mite extension; it neither impersonates a Node builtin nor loads
     // arbitrary names from the private host URL namespace.
     if (specifier == "mite:policy-watcher")
@@ -448,9 +449,9 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
     VERIFY(base.has_value());
     bool relative
         = specifier.starts_with("./") || specifier.starts_with("../") || specifier.starts_with("/");
-    if (metadata && (specifier == "." || specifier == ".."))
+    if ((metadata || manifest) && (specifier == "." || specifier == ".."))
         relative = true;
-    if (metadata && specifier.empty())
+    if ((metadata || manifest) && specifier.empty())
         return error("ERR_MODULE_NOT_FOUND", "Cannot find an empty module specifier");
     auto url = relative ? URL::Parser::basic_parse(view(specifier), *base)
                         : URL::Parser::basic_parse(view(specifier));
@@ -462,7 +463,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
     }
 
     // Metadata may describe resources whose protocols or formats this loader does not execute.
-    if (metadata && url->scheme() != "file"sv)
+    if ((metadata || manifest) && url->scheme() != "file"sv)
         return url.release_value();
 
     if (url->scheme() == "node"sv || url->scheme() == "mite-host"sv)
@@ -488,7 +489,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
         return error("ERR_INVALID_MODULE_SPECIFIER",
             "Encoded path separators are not allowed in module URLs", true);
     auto bytes = url->file_path();
-    if (metadata) {
+    if (metadata || manifest) {
         for (size_t index = 0; index < encoded_path.length(); ++index) {
             if (encoded_path[index] == '%'
                 && (index + 2 >= encoded_path.length()
@@ -499,7 +500,7 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
 
         if (!Utf8View { bytes }.validate())
             return m_vm.throw_completion<JS::URIError>("Malformed module URL"_utf16);
-        if (bytes.contains('\0'))
+        if (metadata && bytes.contains('\0'))
             return url.release_value();
     }
 
@@ -516,6 +517,8 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifi
     std::error_code filesystem_error;
     auto status = fs::status(path, filesystem_error);
     if (metadata && (filesystem_error || !fs::is_regular_file(status)))
+        return url.release_value();
+    if (manifest && fs::is_directory(status))
         return url.release_value();
     if (fs::is_directory(status))
         return error("ERR_UNSUPPORTED_DIR_IMPORT",

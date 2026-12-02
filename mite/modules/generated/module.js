@@ -108,7 +108,8 @@ function createResolveHooks(host) {
 // mite/modules/core/module.mjs
 function createModuleUtilities(host) {
   const { isAbsolute, dirname, resolve } = host.path;
-  const { fileURLToPath } = host.url;
+  const { URL, fileURLToPath, pathToFileURL } = host.url;
+  const { get: urlHref } = Object.getOwnPropertyDescriptor(URL.prototype, "href");
   function createRequire(filename) {
     let path = filename;
     if (typeof filename !== "string" || !isAbsolute(filename)) {
@@ -123,6 +124,27 @@ function createModuleUtilities(host) {
       }
     }
     return host.createRequire(path);
+  }
+  function findPackageJSON(specifier, base = "data:") {
+    if (arguments.length === 0) {
+      throw failure("ERR_MISSING_ARGS", "The specifier argument is required");
+    }
+    let request;
+    try {
+      request = `${specifier}`;
+    } catch {
+      throw failure("ERR_INVALID_ARG_TYPE", "The specifier must be a string or URL");
+    }
+    if (typeof base === "string") {
+      base = isAbsolute(base) ? pathToFileURL(base) : new URL(base);
+    }
+    let baseHref;
+    try {
+      baseHref = Reflect.apply(urlHref, base, []);
+    } catch {
+      throw failure("ERR_INVALID_ARG_TYPE", "The base must be an absolute path or URL");
+    }
+    return host.findPackageJSON(request, baseHref);
   }
   function isBuiltin(name) {
     return typeof name === "string" && host.isBuiltin(name);
@@ -228,6 +250,7 @@ function createModuleUtilities(host) {
   };
   Module.Module = Module;
   Module.createRequire = createRequire;
+  Module.findPackageJSON = findPackageJSON;
   Module.isBuiltin = isBuiltin;
   Module.builtinModules = Object.freeze(host.builtinModules);
   Module.registerHooks = createResolveHooks(host);

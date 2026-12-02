@@ -39,7 +39,7 @@ roots. Resolve hooks can supply custom conditions. For implemented built-ins,
 ESM named bindings from that shared object.
 The partial [node:module utility API](module.md) includes synchronous resolve hooks
 and createRequire for ESM-owned
-CommonJS loading, isBuiltin and a frozen inventory of available builtins.
+CommonJS loading, findPackageJSON, isBuiltin and a frozen inventory of available builtins.
 Global performance and [node:perf_hooks](perf-hooks.md) share native now/timeOrigin;
 the broader timeline/observer/profiling APIs remain absent.
 

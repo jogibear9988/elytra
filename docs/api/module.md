@@ -263,6 +263,30 @@ The unchanged compiled Code-OSS ZIP writer now runs with genuine yazl dependenci
 independent ZIP CRC/extracted-byte checks pass. This accepts that consumer, not
 extension installation or a complete VS Code workbench.
 
+## findPackageJSON(specifier, base)
+
+Find the package manifest path synchronously. Pass a bare npm package name or
+subpath to locate the package root, including self-references and scoped
+packages. A relative specifier or an absolute file URL starts the search at
+the resolved target. Use the containing module's filename or file URL as the
+base for relative and bare specifiers. Directory URLs with a trailing slash
+search from within that directory.
+
+```js
+import { findPackageJSON } from 'node:module';
+
+const manifest = findPackageJSON('my-package', import.meta.url);
+```
+
+The lookup uses the built-in resolver independently of registered hooks.
+It performs filesystem lookup without evaluating the requested module.
+Bare lookup can return the candidate manifest path for an installed directory
+without a manifest. Local lookup without a parent manifest returns the
+resolved target path, matching the tested Node 24 behavior. Missing local
+files and missing packages throw ERR_MODULE_NOT_FOUND. The current API is
+limited to local volumes and rejects package-import aliases such as `#config`
+and non-file target protocols. See the [Node 24.15 reference](https://github.com/nodejs/node/blob/v24.15.0/doc/api/module.md#modulefindpackagejsonspecifier-base).
+
 ## isBuiltin(name)
 
 Return true for an available Mite builtin, with or without node: prefix. Return
@@ -385,7 +409,7 @@ Firefly host modules keep their existing export behavior.
 
 ## Remaining module APIs
 
-Asynchronous register, findPackageJSON and compile-cache APIs are unavailable.
+Asynchronous register and compile-cache APIs are unavailable.
 Constructible Module and its partial
 CommonJS dispatch surface are described above. This does not supply a V8 compile
 cache or certify every Code-OSS bootstrap/feature path. Its cache/diagnostic

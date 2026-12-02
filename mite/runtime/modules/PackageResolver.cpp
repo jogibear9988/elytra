@@ -68,6 +68,22 @@ static bool index_key(std::string const& key)
         && value < std::numeric_limits<uint32_t>::max();
 }
 
+// The name ends before the first subpath, or after both scoped components.
+static std::string_view package_name(std::string_view request)
+{
+    auto end = request.find('/');
+    if (request.starts_with('@')) {
+        if (end == request.npos || end == 1 || end + 1 == request.size())
+            return {};
+        end = request.find('/', end + 1);
+    }
+
+    auto name = request.substr(0, end);
+    if (name.starts_with('.') || name.find_first_of("\\%") != name.npos)
+        return {};
+    return name;
+}
+
 JS::ThrowCompletionOr<Optional<fs::path>> ModuleLoader::package_scope(fs::path const& filename)
 {
     auto directory = filename.parent_path();
@@ -81,6 +97,69 @@ JS::ThrowCompletionOr<Optional<fs::path>> ModuleLoader::package_scope(fs::path c
     }
 
     return Optional<fs::path> {};
+}
+
+JS::ThrowCompletionOr<fs::path> ModuleLoader::find_package_manifest(
+    std::string const& specifier, std::string const& base)
+{
+    auto parent = URL::Parser::basic_parse(view(base));
+    if (!parent.has_value())
+        return error("ERR_INVALID_URL", "Invalid base URL", true);
+
+    if (!specifier.empty() && specifier[0] != '.' && specifier[0] != '/'
+        && !URL::Parser::basic_parse(view(specifier)).has_value()) {
+        auto name_view = package_name(specifier);
+        if (name_view.empty() || name_view.find_first_of("#?") != name_view.npos
+            || name_view.find('\0') != name_view.npos)
+            return error(
+                "ERR_INVALID_MODULE_SPECIFIER", "Invalid package name: " + specifier, true);
+        if (parent->scheme() != "file"sv)
+            return error("ERR_INVALID_URL", "Package lookup requires a file URL base", true);
+        if (!parent->serialized_host().is_empty())
+            return error(
+                "ERR_INVALID_FILE_URL_HOST", "Package lookup requires a local file URL", true);
+        auto parent_path = url_path(*parent);
+        if (!parent_path.is_absolute() || parent->file_path().contains('\0'))
+            return error("ERR_INVALID_FILE_URL_PATH", "Invalid package lookup base path", true);
+        auto encoded_parent = parent->serialize_path();
+        if (encoded_parent.contains("%2f"sv, CaseSensitivity::CaseInsensitive)
+            || encoded_parent.contains("%5c"sv, CaseSensitivity::CaseInsensitive))
+            return error(
+                "ERR_INVALID_FILE_URL_PATH", "Encoded separators in package lookup base", true);
+
+        // Manifest discovery can succeed for a package that has no public entry
+        // point. It also returns the candidate manifest path for manifestless
+        // packages, as Node does, without opening the candidate.
+        auto name = std::string(name_view);
+        if (auto scope = TRY(package_scope(parent_path)); scope.has_value()) {
+            auto config = TRY(read_package(*scope));
+            if (config.has_value()) {
+                auto self = config->as_object().get_string("name"sv);
+                auto exports = config->as_object().get("exports"sv);
+                if (self.has_value() && string(*self) == name && exports.has_value()
+                    && !exports->is_null())
+                    return *scope / "package.json";
+            }
+        }
+
+        for (auto const& directory : node_module_paths(parent_path.parent_path())) {
+            auto root = directory / path_from_utf8(name);
+            std::error_code ec;
+            if (fs::is_directory(root, ec))
+                return root / "package.json";
+        }
+
+        return error("ERR_MODULE_NOT_FOUND", "Cannot find package: " + name);
+    }
+
+    auto resolved = TRY(resolve(specifier, base, nullptr, ResolutionPurpose::PackageManifest));
+    if (resolved.scheme() != "file"sv)
+        return error("ERR_INVALID_URL_SCHEME", "The URL must be of scheme file", true);
+    auto target = url_path(resolved);
+    if (auto scope = TRY(package_scope(target)); scope.has_value())
+        return *scope / "package.json";
+    // Node 24's nearest-package reader falls back to the resolved path.
+    return target;
 }
 
 JS::ThrowCompletionOr<ModuleLoader::PackageTarget> ModuleLoader::resolve_target(
@@ -321,19 +400,11 @@ JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve_package(std::string const&
 
     if (request.empty())
         return error("ERR_INVALID_MODULE_SPECIFIER", "Package name must not be empty", true);
-    auto name_end = request.find('/');
-    if (request.starts_with('@')) {
-        if (name_end == std::string::npos || name_end == 1 || name_end + 1 == request.size())
-            return error(
-                "ERR_INVALID_MODULE_SPECIFIER", "Invalid scoped package name: " + request, true);
-        name_end = request.find('/', name_end + 1);
-    }
-
-    auto name = request.substr(0, name_end);
-    if (name.starts_with('.') || name.find_first_of("\\%") != std::string::npos)
-        return error("ERR_INVALID_MODULE_SPECIFIER", "Invalid package name: " + name, true);
-    auto subpath
-        = name_end == std::string::npos ? std::string(".") : "." + request.substr(name_end);
+    auto name_view = package_name(request);
+    if (name_view.empty())
+        return error("ERR_INVALID_MODULE_SPECIFIER", "Invalid package name: " + request, true);
+    auto name = std::string(name_view);
+    auto subpath = "." + request.substr(name.size());
     if (scope.has_value()) {
         auto package = TRY(read_package(*scope));
         auto self = package->as_object().get_string("name"sv);

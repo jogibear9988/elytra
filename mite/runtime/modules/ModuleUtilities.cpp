@@ -170,6 +170,17 @@ JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
 void ModuleLoader::install_module_utilities(JS::Object& host)
 {
     install_resolve_hook_host(host);
+    host.define_native_function(m_realm, "findPackageJSON"_utf16,
+        GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
+            [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& self = owner.get();
+                auto specifier
+                    = string(vm.argument(0).as_string().utf16_string().to_well_formed_utf8());
+                auto base = string(vm.argument(1).as_string().utf16_string().to_well_formed_utf8());
+                auto manifest = TRY(self.find_package_manifest(specifier, base));
+                return module_string(vm, path_string(manifest));
+            }),
+        2, JS::default_attributes);
     host.define_native_function(m_realm, "syncBuiltinESMExports"_utf16,
         GC::create_function(m_vm.heap(), GC::captures(native_reference(*this)),
             [](auto& owner, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {

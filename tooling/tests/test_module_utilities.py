@@ -125,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mite", type=Path, required=True)
     parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--firefly-probe", type=Path)
     parser.add_argument("--node", default=shutil.which("node"))
     args = parser.parse_args()
     if not args.node:
@@ -142,6 +143,20 @@ def main():
         )
         (dependency / "require.cjs").write_text("module.exports = 'require';\n")
         (dependency / "import.mjs").write_text("export default 'import';\n")
+        for relative, content in {
+            "node_modules/@fixture/scoped/package.json": "{}",
+            "node_modules/manifestless/index.js": "",
+            "node_modules/fs/package.json": "unparsed package manifest",
+            "self/package.json": '{"name":"internal-self","exports":"./does-not-exist.js"}',
+            "nested/package.json": "{}",
+            "nested/bad-source.mjs": "syntax error !",
+            "broken/package.json": "{",
+            "broken/entry.mjs": "",
+            "../outside/entry.mjs": "",
+        }.items():
+            file = fixtures / relative
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
         for name in ["runtime.mjs", "validation.mjs", "commonjs-entry.cjs"]:
             source = fixtures / name
             reference = run(args.node, source)
@@ -154,6 +169,13 @@ def main():
         print(
             "PASS actual GC with retained generated require/resolve and uncached synthetic parent"
         )
+        source = fixtures / "find-package-json.mjs"
+        manifests = run(args.node, source)
+        assert manifests == run(args.mite.resolve(), source)
+        assert manifests == run(args.host.resolve(), source, host=True)
+        if args.firefly_probe:
+            assert manifests == run(args.firefly_probe.resolve(), source)
+        print(manifests, end="", flush=True)
         source = fixtures / "sync-builtins.mjs"
         synced = run(args.node, source, "--expose-gc")
         assert synced == run(args.mite.resolve(), source, "--expose-gc")

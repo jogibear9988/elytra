@@ -110,7 +110,7 @@ static constexpr std::string_view console_exports[]
           "clear", "trace", "dirxml", "profile", "profileEnd", "timeStamp" };
 static constexpr std::string_view module_exports[] = { "Module", "_load", "_resolveFilename",
     "_resolveLookupPaths", "_nodeModulePaths", "_cache", "globalPaths", "createRequire",
-    "isBuiltin", "builtinModules", "registerHooks", "syncBuiltinESMExports" };
+    "isBuiltin", "builtinModules", "registerHooks", "syncBuiltinESMExports", "findPackageJSON" };
 static constexpr std::string_view perf_hooks_exports[] = { "performance" };
 static constexpr std::string_view stream_exports[] = { "Stream", "Readable", "Writable", "Duplex",
     "Transform", "PassThrough", "pipeline", "finished", "compose", "destroy", "addAbortSignal",

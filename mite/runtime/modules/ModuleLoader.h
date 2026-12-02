@@ -104,6 +104,9 @@ private:
         Optional<URL::URL> url;
     };
 
+    JS::ThrowCompletionOr<std::filesystem::path> find_package_manifest(
+        std::string const& specifier, std::string const& base);
+
     JS::ThrowCompletionOr<Optional<std::filesystem::path>> package_scope(
         std::filesystem::path const&);
 
@@ -143,7 +146,7 @@ private:
 
     JS::ThrowCompletionOr<void> sync_commonjs_cache();
 
-    enum class ResolutionPurpose { Load, Metadata };
+    enum class ResolutionPurpose { Load, Metadata, PackageManifest };
 
     // Only trusted main-process module resolution enters these realm-owned hooks.
     JS::ThrowCompletionOr<JS::Value> run_resolve_hooks(std::string const&, std::string const&,

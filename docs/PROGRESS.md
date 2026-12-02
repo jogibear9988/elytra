@@ -21743,8 +21743,8 @@ file lookup, local precedence, missing-entry fallback, startup capture,
 ESM refusal and worker behavior on macOS ARM64. The shared Firefly
 Release host passed real NODE_PATH lookup and the opt-out. All 172
 standalone suites, generated bundle reproduction, the pristine Ladybird
-check and 28,527 documentation checks passed. Fresh Linux and Windows
-validation of these search paths remains open.
+check and 28,527 documentation checks passed. Native Linux runtime run
+46790500589 passed at cfab36e8. Fresh Windows validation remains open.
 
 ## Refresh existing ESM builtin bindings
 
@@ -21761,3 +21761,20 @@ exception, late import and GC checks on macOS ARM64. The rebuilt shared
 Firefly Release probe passed the same functional fixture. All 172 standalone
 suites and 28,533 generated documentation link checks passed. Fresh Linux
 and Windows acceptance remains open.
+
+## Locate package manifests without loading modules
+
+Mite now provides node:module.findPackageJSON() in ESM and CommonJS. Bare
+package names identify an installed package or its self-reference without
+checking whether a requested subpath is exported. Relative paths and file URLs
+reuse local resolution, including real paths for regular files and directory
+URLs for nearest-manifest search. The lookup bypasses custom resolve hooks,
+uses local volumes and follows the Node 24 fallback to the resolved path when
+no parent manifest exists.
+
+The Node 24.15, standalone Mite and embedded-host differential fixture covers
+real manifests, scoped and self packages, manifestless directories, root and
+nested manifests, missing paths, invalid configuration and hook bypass. The
+rebuilt Firefly Release host passed the same fixture. All 172 standalone suites,
+28,536 documentation link checks and the pristine Ladybird check passed on
+macOS ARM64. Native Linux and Windows acceptance for this API remains open.
