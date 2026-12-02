@@ -402,6 +402,14 @@ if(APPLE AND TARGET firefly-view-offscreen)
 endif()
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/dialog/Targets.cmake")
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/file-picker/Targets.cmake")
+if(APPLE)
+    add_custom_target(
+        check-firefly-wasm-import
+        COMMAND "$<TARGET_FILE:firefly>"
+                "${FIREFLY_SOURCE_DIR}/firefly/tests/renderer/wasm-import.mjs"
+        DEPENDS firefly
+        VERBATIM)
+endif()
 include("${FIREFLY_SOURCE_DIR}/firefly/tests/gpu/Targets.cmake")
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_custom_target(
@@ -635,6 +643,7 @@ if(APPLE)
                 check-firefly-safe-storage-public
                 check-firefly-file-picker
                 check-firefly-file-input
+                check-firefly-wasm-import
                 check-firefly-preload-zoom
                 check-firefly-preload-process
                 check-firefly-preload-getters

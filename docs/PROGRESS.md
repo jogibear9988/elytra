@@ -21243,3 +21243,18 @@ actual CMake executable definitions. The generated Ninja links include the
 library for all ten targets in the owned-helper graph and all seven in the
 Windows diagnostics graph without the experimental helper. The pinned
 formatter passed. Hosted desktop and release acceptance remain pending.
+
+## Keep macOS ARM64 renderer WebAssembly on the upstream interpreter
+
+The actual Code-OSS workspace settings edit reached a WebAssembly
+instantiation with a JavaScript import. The owned macOS ARM64 helper
+trapped in LibWasm's native host-call stub publication. A diagnostic run
+with the upstream interpreter enabled wrote the settings successfully.
+
+The Firefly WebContent entry now selects the upstream interpreter on
+macOS ARM64 before VM initialization. Unmodified upstream sources and
+the existing renderer sandbox remain in use. A hidden macOS ARM64
+Release renderer passed the new Wasm fixture, which calls a genuine
+JavaScript import from guest bytecode and verifies its return value.
+The check runs in the macOS package gate. Revalidating native-tier
+support on a future pin and hosted package verification remain open.
