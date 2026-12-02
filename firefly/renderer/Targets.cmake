@@ -252,10 +252,31 @@ if(APPLE
     include("${FIREFLY_SOURCE_DIR}/firefly/renderer-helper/Targets.cmake")
 endif()
 
+# Keep Windows SDK headers out of the protocol and LibWebView translation units.
+add_library(firefly-protocol-arguments STATIC
+            "${FIREFLY_SOURCE_DIR}/firefly/tests/protocol/Arguments.cpp")
+target_link_libraries(firefly-protocol-arguments PRIVATE AK)
+if(WIN32)
+    target_link_libraries(firefly-protocol-arguments PRIVATE shell32)
+endif()
+foreach(
+    probe
+    firefly-renderer-probe
+    firefly-resource-renderer-probe
+    firefly-protocol-server-probe
+    firefly-protocol-files-probe
+    firefly-protocol-stream-server-probe
+    firefly-protocol-fetch-channel-probe
+    firefly-protocol-fetch-probe
+    firefly-protocol-navigation-probe)
+    if(TARGET "${probe}")
+        target_link_libraries("${probe}" PRIVATE firefly-protocol-arguments)
+    endif()
+endforeach()
+
 # Native Windows console probes need the same owned runtime DLL deployment as upstream helpers. This
 # does not enable the unfinished desktop/production runtime.
 if(WIN32)
-    target_link_libraries(firefly-renderer-probe PRIVATE shell32)
     foreach(probe firefly-renderer-probe firefly-isolation-probe firefly-wire-process-probe
                   firefly-autoplay-media-probe firefly-autoplay-audio-probe)
         ladybird_windows_bin(${probe} CONSOLE)

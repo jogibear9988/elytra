@@ -21196,3 +21196,12 @@ check-firefly target. The aggregate dependency is now conditional. Linux
 continues to build and execute check-firefly-openssl directly. A two-graph
 CMake fixture passed generation with and without the aggregate. Native Linux
 renderer validation remains open.
+
+## Keep Winsock macros out of Windows renderer diagnostics
+
+Native Windows renderer runs 46777256068 and 46786638099 failed when
+ProtocolArguments pulled in Winsock macros before LibCore's socket declarations.
+The UTF-16 command-line conversion now lives in its own implementation file.
+All eight diagnostic consumers link that implementation without importing the
+Windows SDK through the shared header. Local Clang syntax checking and the
+CMake consumer audit passed. Native Windows compilation remains open.
