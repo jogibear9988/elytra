@@ -181,6 +181,9 @@ private:
         std::string const& referrer, std::vector<std::string> const* conditions = nullptr,
         ResolutionPurpose = ResolutionPurpose::Load);
 
+    // A missing format means that the loader must inspect an untyped .js file.
+    JS::ThrowCompletionOr<Optional<bool>> explicit_es_module(std::filesystem::path const&);
+
     JS::ThrowCompletionOr<GC::Ref<JS::Module>> load(URL::URL const&);
 
     JS::ThrowCompletionOr<DataModule::Result> data_module(URL::URL const&, bool decode = false);

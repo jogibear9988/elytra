@@ -50,6 +50,36 @@ async function main() {
   assert.throws(() => require('./error.mjs'), /module evaluation fixture/);
 
   assert.equal(require.cache[require.resolve('./error.mjs')], undefined);
+
+  const detected = require('./detected.js');
+  assert.equal(detected.value, 41);
+  assert.equal(detected, await import('./detected.js'));
+
+  const commonjs = require('./detected-commonjs.js');
+  assert.equal(commonjs.mode, 'commonjs');
+  assert.equal(commonjs, (await import('./detected-commonjs.js')).default);
+  assert.equal((await commonjs.load()).read(), 40);
+
+  require('./detected-lexical.js');
+  assert.equal(globalThis.detectedLexicalValue, 41);
+  require('./detected-meta.js');
+  assert.match(globalThis.detectedMetaURL, /\/detected-meta\.js$/);
+
+  assert.throws(() => require('./detected-await.js'), { code: 'ERR_REQUIRE_ASYNC_MODULE' });
+
+  assert.equal(globalThis.detectedAwaitBody, undefined);
+  await import('./detected-await.js');
+  assert.equal(globalThis.detectedAwaitBody, true);
+
+  for (const file of ['./detected-invalid.js', './typed-commonjs/main.js']) {
+    assert.throws(() => require(file), SyntaxError);
+
+    assert.equal(require.cache[require.resolve(file)], undefined);
+  }
+
+  require('./typed-esm/main.js');
+  assert.equal(globalThis.typedType, 'undefined');
+
   await new Promise((resolve) => setImmediate(resolve));
   console.log('PASS synchronous ESM, live namespace, package conditions and graph refusals');
 }

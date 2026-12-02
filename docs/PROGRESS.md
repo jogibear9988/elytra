@@ -21572,3 +21572,21 @@ The sample integrity suite and 28,514 documentation link/resource checks
 passed. This run covers the verified source sample and offscreen desktop
 workflow. The new Cocoa bundle and native Windows registry path require
 separate acceptance.
+
+## Detect ES module syntax in untyped JavaScript files
+
+Mite uses the same LibJS parsers for automatic format selection and actual
+execution. Untyped .js files first use the CommonJS wrapper grammar. If that
+fails and ESM parsing succeeds, the normal ESM loader owns the record.
+Explicit .mjs/.cjs extensions and package types retain precedence.
+CommonJS requires reuse the successful wrapper parse and still reject any
+synchronous ESM graph containing top-level await before evaluation.
+
+Node 24.15, standalone Mite, the embedded host and the shared Firefly Release
+host passed the same detected entry and graph fixtures on macOS ARM64.
+Coverage includes hashbangs, static and dynamic imports, import.meta,
+lexical wrapper bindings, explicit package types, syntax failures, live
+namespace identity and top-level await. All 172 standalone suites, the
+unmodified Code-OSS device ID package test and 28,515 documentation checks
+passed. Extensionless detection, typeless-package warnings, data-URL
+require and native Linux/Windows validation of the new loader are open.

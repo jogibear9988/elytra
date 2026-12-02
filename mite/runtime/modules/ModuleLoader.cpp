@@ -21,11 +21,13 @@
 #include <LibJS/Runtime/JSONObject.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/PromiseCapability.h>
+#include <LibJS/Script.h>
 #include <LibJS/SyntheticModule.h>
 #include <LibURL/Parser.h>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
 
 namespace Mite {
 ModuleLoader::~ModuleLoader()
@@ -288,7 +290,48 @@ std::string ModuleLoader::referrer_url(JS::ImportedModuleReferrer const& referre
     });
 }
 
-JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
+static std::optional<std::string> read_module_source(fs::path const& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return {};
+    std::string source(std::istreambuf_iterator<char>(input), {});
+    if (input.bad())
+        return {};
+    return source;
+}
+
+static Utf16String commonjs_source(std::string_view source)
+{
+    if (source.starts_with("\xef\xbb\xbf"))
+        source.remove_prefix(3);
+
+    std::string wrapped = "(function(exports, require, module, __filename, __dirname) {\n";
+    if (source.starts_with("#!")) {
+        auto end = source.find('\n');
+        source.remove_prefix(end == std::string_view::npos ? source.size() : end);
+    }
+
+    wrapped += source;
+    wrapped += "\n})";
+    return Utf16String::from_utf8_with_replacement_character(view(wrapped));
+}
+
+static bool parses_as_module(std::string const& source, JS::Realm& realm, StringView filename)
+{
+    auto text = Utf16String::from_utf8_with_replacement_character(view(source));
+    return !JS::SourceTextModule::parse(text, realm, filename).is_error();
+}
+
+static bool detects_es_module(std::string const& source, JS::Realm& realm, StringView filename)
+{
+    // Use the ordinary wrapper grammar, including its lexical bindings.
+    // Neither parse runs user code, and invalid input keeps its CommonJS error.
+    return JS::Script::parse(commonjs_source(source), realm, filename).is_error()
+        && parses_as_module(source, realm, filename);
+}
+
+JS::ThrowCompletionOr<Optional<bool>> ModuleLoader::explicit_es_module(fs::path const& path)
 {
     std::error_code canonical_error;
     auto actual_path = real_path(path, canonical_error);
@@ -296,17 +339,19 @@ JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
         actual_path = path;
     auto extension = actual_path.extension();
     if (extension == ".mjs")
-        return true;
+        return Optional<bool> { true };
     if (extension == ".cjs")
-        return false;
+        return Optional<bool> { false };
     auto directory = actual_path.parent_path();
-    while (!directory.empty()) {
-        if (directory.filename() == "node_modules")
-            break;
+    while (!directory.empty() && directory.filename() != "node_modules") {
         auto config = TRY(read_package(directory));
         if (config.has_value()) {
             auto type = config->as_object().get_string("type"sv);
-            return type.has_value() && *type == "module"sv;
+            if (type.has_value() && *type == "module"sv)
+                return Optional<bool> { true };
+            if (type.has_value() && *type == "commonjs"sv)
+                return Optional<bool> { false };
+            break;
         }
 
         auto parent = directory.parent_path();
@@ -315,7 +360,18 @@ JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
         directory = parent;
     }
 
-    return false;
+    if (extension != ".js")
+        return Optional<bool> { false };
+    return Optional<bool> {};
+}
+
+JS::ThrowCompletionOr<bool> ModuleLoader::is_es_module(fs::path const& path)
+{
+    auto type = TRY(explicit_es_module(path));
+    if (type.has_value())
+        return *type;
+    auto source = read_module_source(path);
+    return source.has_value() && detects_es_module(*source, m_realm, view(path_string(path)));
 }
 
 JS::ThrowCompletionOr<URL::URL> ModuleLoader::resolve(std::string const& specifier,
@@ -495,7 +551,21 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
     if (extension != ".mjs" && extension != ".js" && extension != ".cjs" && extension != ".json")
         return error("ERR_UNKNOWN_FILE_EXTENSION",
             "Unknown module file extension: " + path_string(extension), true);
-    if (extension != ".json" && !TRY(is_es_module(path))) {
+    std::optional<std::string> source;
+    bool commonjs = false;
+    if (extension != ".json") {
+        auto type = TRY(explicit_es_module(path));
+        if (type.has_value()) {
+            commonjs = !*type;
+        } else {
+            source = read_module_source(path);
+            if (!source.has_value())
+                return error("ERR_MODULE_NOT_FOUND", "Cannot read module: " + path_string(path));
+            commonjs = !detects_es_module(*source, m_realm, view(path_string(path)));
+        }
+    }
+
+    if (commonjs) {
         if (!m_commonjs_bridge) {
             auto bridge = JS::NativeFunction::create(m_realm,
                 GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this)),
@@ -555,13 +625,11 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         return module;
     }
 
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
+    if (!source.has_value())
+        source = read_module_source(path);
+    if (!source.has_value())
         return error("ERR_MODULE_NOT_FOUND", "Cannot read module: " + path_string(path));
-    std::string source(std::istreambuf_iterator<char>(input), {});
-    if (input.bad())
-        return error("ERR_MODULE_NOT_FOUND", "Error reading module: " + path_string(path));
-    auto text = Utf16String::from_utf8_with_replacement_character(view(source));
+    auto text = Utf16String::from_utf8_with_replacement_character(view(*source));
     auto parse_source = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
         if (extension == ".json") {
             if (!url.query().has_value() && !url.fragment().has_value()) {
@@ -945,8 +1013,30 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     if (filename.extension() == ".node")
         return error("ERR_MITE_UNSUPPORTED_NATIVE_ADDON", "Native Node addons are not supported");
     bool json = filename.extension() == ".json";
-    if (!json && TRY(is_es_module(filename)))
-        return require_es_module(filename, parent);
+    GC::Root<JS::Script> compiled;
+    if (!json) {
+        auto type = TRY(explicit_es_module(filename));
+        if (type.value_or(false))
+            return require_es_module(filename, parent);
+        if (!type.has_value()) {
+            auto source = read_module_source(filename);
+            if (!source.has_value())
+                return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
+            auto name = path_string(filename);
+            GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
+                string(path_to_url(filename).serialize())) };
+            auto parsed = JS::Script::parse(
+                commonjs_source(*source), m_realm, view(name), {}, metadata.ptr(), 0);
+            if (!parsed.is_error())
+                compiled = parsed.release_value().ptr();
+            else if (parses_as_module(*source, m_realm, view(name)))
+                return require_es_module(filename, parent);
+            else
+                return m_vm.throw_completion<JS::SyntaxError>(
+                    parsed.error().first().to_utf16_string());
+        }
+    }
+
     GC::Root module { TRY(make_commonjs_module(filename, parent, main)) };
     GC::Root exports { TRY(module->get("exports"_utf16)).as_object() };
     if (main)
@@ -957,36 +1047,32 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     auto execute = [&]() -> JS::ThrowCompletionOr<JS::Value> {
         if (parent)
             TRY(add_child(*parent, *module));
-        std::ifstream input(filename, std::ios::binary);
-        if (!input)
-            return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
-        std::string source(std::istreambuf_iterator<char>(input), {});
-        if (input.bad())
-            return error("MODULE_NOT_FOUND", "Error reading module " + path_string(filename));
-        if (source.starts_with("\xef\xbb\xbf"))
-            source.erase(0, 3);
         if (json) {
+            auto source = read_module_source(filename);
+            if (!source.has_value())
+                return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
+            if (source->starts_with("\xef\xbb\xbf"))
+                source->erase(0, 3);
+
             auto value = TRY(JS::JSONObject::parse_json(
-                m_vm, Utf16String::from_utf8_with_replacement_character(view(source))));
+                m_vm, Utf16String::from_utf8_with_replacement_character(view(*source))));
             module->define_direct_property("exports"_utf16, value, JS::default_attributes);
         } else {
-            if (source.starts_with("#!")) {
-                auto end = source.find('\n');
-                source.replace(0, end == std::string::npos ? source.size() : end, "//");
+            if (!compiled) {
+                auto source = read_module_source(filename);
+                if (!source.has_value())
+                    return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
+                GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
+                    string(path_to_url(filename).serialize())) };
+                auto parsed = JS::Script::parse(commonjs_source(*source), m_realm,
+                    view(path_string(filename)), {}, metadata.ptr(), 0);
+                if (parsed.is_error())
+                    return m_vm.throw_completion<JS::SyntaxError>(
+                        parsed.error().first().to_utf16_string());
+                compiled = parsed.release_value().ptr();
             }
 
-            auto wrapped = "(function(exports, require, module, __filename, __dirname) {\n" + source
-                + "\n})";
-            GC::Root metadata { m_vm.heap().allocate<ModuleSource>(
-                string(path_to_url(filename).serialize())) };
-            auto parsed = JS::Script::parse(
-                Utf16String::from_utf8_with_replacement_character(view(wrapped)), m_realm,
-                view(path_string(filename)), {}, metadata.ptr(), 0);
-            if (parsed.is_error())
-                return m_vm.throw_completion<JS::SyntaxError>(
-                    parsed.error().first().to_utf16_string());
-            auto script = parsed.release_value();
-            auto function = TRY(m_vm.run(*script));
+            auto function = TRY(m_vm.run(*compiled));
             GC::RootVector<JS::Value> arguments;
             arguments.append(exports);
             arguments.append(require);

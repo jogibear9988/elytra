@@ -12,7 +12,7 @@ import tempfile
 from test_runtime import run
 
 
-def require_esm_fixtures(node, mite, host, fixtures):
+def require_esm_fixtures(node, mite, host, firefly_probe, fixtures):
     sources = {
         "node_modules/sync-graph/package.json": (
             '{"type":"module","exports":{"module-sync":"./a.js","default":"./wrong.js"}}'
@@ -37,6 +37,27 @@ def require_esm_fixtures(node, mite, host, fixtures):
         "mixed.cjs": "exports.value = 1; require('./mixed.mjs');",
         "mixed.mjs": "import './mixed.cjs';",
         "error.mjs": "throw Error('module evaluation fixture');",
+        "detected-entry.js": (
+            "import { value } from './detected.js'; await Promise.resolve();"
+            "console.log('PASS syntax-detected entry', value);"
+        ),
+        "detected.js": (
+            "#!/usr/bin/env node\n"
+            "import { read } from './detected-dependency.js';"
+            "export const value = read() + 1;"
+        ),
+        "detected-dependency.js": "const require = 40; export function read() { return require; }",
+        "detected-lexical.js": "const require = 41; globalThis.detectedLexicalValue = require;",
+        "detected-meta.js": "globalThis.detectedMetaURL = import.meta.url;",
+        "detected-await.js": "globalThis.detectedAwaitBody = true; await 1;",
+        "detected-commonjs.js": (
+            "module.exports = { mode: 'commonjs',load: () => import('./detected-dependency.js') };"
+        ),
+        "detected-invalid.js": "const invalid = ;",
+        "typed-commonjs/package.json": '{"type":"commonjs"}',
+        "typed-commonjs/main.js": "export const value = 42;",
+        "typed-esm/package.json": '{"type":"module"}',
+        "typed-esm/main.js": "globalThis.typedType = typeof require;",
     }
     with tempfile.TemporaryDirectory(prefix="mite-require-esm-") as directory:
         root = Path(directory)
@@ -46,23 +67,30 @@ def require_esm_fixtures(node, mite, host, fixtures):
             path.write_text(source, encoding="utf-8")
         entry = root / "require-esm.cjs"
         shutil.copyfile(fixtures / entry.name, entry)
-        commands = [(node, ""), (mite, "")]
+        # Node warns about the intentionally misdeclared CommonJS control.
+        commands = [((node, "--no-warnings"), ""), ((mite,), "")]
         if host:
-            commands.append((host, "HOST_SHUTDOWN\n"))
-        for binary, stderr in commands:
-            result = run(binary, entry)
+            commands.append(((host,), "HOST_SHUTDOWN\n"))
+        if firefly_probe:
+            commands.append(((firefly_probe,), ""))
+        for command, stderr in commands:
+            result = run(*command, entry)
             assert result.returncode == 0 and result.stderr == stderr, result
             assert (
                 result.stdout
                 == "PASS synchronous ESM, live namespace, package conditions and graph refusals\n"
             ), result
-    print("PASS modules/require-esm.cjs")
+            detected = run(*command, root / "detected-entry.js")
+            assert detected.returncode == 0 and detected.stderr == stderr, detected
+            assert detected.stdout == "PASS syntax-detected entry 41\n", detected
+    print("PASS modules/require-esm.cjs and syntax-detected .js entry")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mite", required=True)
     parser.add_argument("--host")
+    parser.add_argument("--firefly-probe", help="Native Firefly protocol registration probe")
     parser.add_argument("--node", default=shutil.which("node"))
     args = parser.parse_args()
     if not args.node:
@@ -128,7 +156,7 @@ def main():
         if not passed:
             failures += 1
             print(f"Node: {node}\nMite: {mite}", file=sys.stderr)
-    require_esm_fixtures(args.node, args.mite, args.host, fixtures)
+    require_esm_fixtures(args.node, args.mite, args.host, args.firefly_probe, fixtures)
     return int(bool(failures))
 
 
