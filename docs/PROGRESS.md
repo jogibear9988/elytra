@@ -22118,3 +22118,6 @@ The native port probe reads Rust-backed MessageEvent payloads through
 Firefly's typed observer. The mixed-traffic fixture embeds its page-owned
 script so the test runs with the regular renderer sandbox. The native
 probe and all six offscreen renderer scenarios passed on macOS ARM64.
+
+The maintained native and web source checks pass for both formatted port
+fixtures.
