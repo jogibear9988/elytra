@@ -22548,3 +22548,20 @@ The compatibility page now opens with the verified macOS package,
 offscreen workspace and native watcher coverage. It puts the initial
 startup blockers in historical context and keeps the remaining task,
 extension, webview, platform and archive checks visible.
+
+## Verify a real Code-OSS workspace process task
+
+The workbench fixture reads a process task from the second workspace's
+`.vscode/tasks.json` through the public extension API and launches it through
+Code-OSS's task service. The real task reports exit code 19 and writes a
+nonce-bearing file relative to the configured workspace. The parent verifies
+the physical bytes after shutdown. The macOS offscreen release fixture now
+requests this check.
+
+The fresh macOS ARM64 offscreen run passed the task, folder switch,
+CommonJS extension, save and independent readback, both search modes,
+workspace settings, external reload, liveness and terminal. The native
+process exited zero with no forced cleanup and no reported extension-host
+exit. Task fixture preparation and the command/output control also passed.
+The generated sample and test profile were removed with Finder metadata
+preserved. Native packaged and other-platform task acceptance remain open.

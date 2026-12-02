@@ -87,6 +87,32 @@ async function terminalWorkflow(config) {
   }
 }
 
+async function workspaceTask(config) {
+  const tasks = await vscode.tasks.fetchTasks();
+  const task = tasks.find((candidate) => candidate.name === config.label);
+  check(task?.execution instanceof vscode.ProcessExecution, 'Workspace process task discovered');
+
+  let subscription;
+  let timer;
+  const completed = new Promise((resolve, reject) => {
+    subscription = vscode.tasks.onDidEndTaskProcess((event) => {
+      if (event.execution.task.name === task.name) {
+        resolve(event.exitCode);
+      }
+    });
+    timer = setTimeout(() => reject(Error('Workspace task did not report process exit')), 25000);
+  });
+
+  try {
+    const [, exitCode] = await Promise.all([vscode.tasks.executeTask(task), completed]);
+    check(exitCode === 19, 'Actual workspace process task exited with status 19');
+    return exitCode;
+  } finally {
+    clearTimeout(timer);
+    subscription.dispose();
+  }
+}
+
 async function workspaceChanges(config, document) {
   const { externalReady, externalText } = config.workspaceSwitch;
   const settings = vscode.workspace.getConfiguration('files', document.uri);
@@ -278,6 +304,9 @@ export async function run() {
   if (config.terminal === true) {
     result.terminalPid = await terminalWorkflow(config);
     result.terminal = true;
+  }
+  if (config.task) {
+    result.taskExitCode = await workspaceTask(config.task);
   }
   await writeFile(config.result + '.tmp', JSON.stringify(result) + '\n', {
     encoding: 'utf8',

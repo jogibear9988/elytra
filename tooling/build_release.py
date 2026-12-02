@@ -442,6 +442,7 @@ def package_release(args, version_tag, build, work):
             "--sample-entry",
             "--workspace-switch",
             "--workspace-reload",
+            "--workspace-task",
             "--startup-diagnostics",
             "--timeout",
             "150",

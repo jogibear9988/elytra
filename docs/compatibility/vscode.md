@@ -12,6 +12,7 @@ See the [packaging and launch guide](../guides/code-oss-packaging.md).
 | Native macOS ARM64 workbench | The signed preview launches with the default title bar. The packaged test edits and saves an owned file, switches folders and opens a Bash terminal. |
 | Workspace search and external edits | The refreshed macOS offscreen runtime finds files and text with include and exclude globs, persists a workspace setting and reloads an external atomic replacement. |
 | Extensions | The refreshed macOS offscreen workbench discovers and runs the CommonJS fixture through the original extension host. General extension and language-server compatibility remain open. |
+| Workspace tasks | The macOS offscreen workbench discovers a process task in `.vscode/tasks.json`. It reports exit code 19 and the parent verifies the file written from the task's workspace directory. |
 | Linux x64 | The native watcher component tracks recursive changes and moved subtrees. The native packaged workbench is pending. |
 | Windows x64 | The native watcher component passes file changes and snapshots. The complete desktop, sandbox and app packages are pending. |
 
@@ -673,9 +674,9 @@ privileges, native policy integration and the remaining Code-OSS services stay o
 
 ## Remaining workbench acceptance
 
-- Exercise tasks, language servers, Git integration and additional extensions
-  through the original public APIs. Verify task process lifecycle, output and
-  working directory with an independent parent.
+- Exercise shell and problem-matcher tasks, language servers, Git integration
+  and additional extensions through the original public APIs. Repeat the
+  workspace process task in native archives and on other platforms.
 - Expand coverage for physical input, webviews and their worker resource path.
   Keep optional display capture and unsupported remote services visible in the
   [adaptation inventory](../guides/code-oss-adaptation.md).

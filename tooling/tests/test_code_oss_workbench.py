@@ -303,6 +303,7 @@ def prepare(
     sealed_entry=False,
     native_title_bar=True,
     workspace_reload=False,
+    workspace_task=False,
 ):
     marker = state / ".elytra-owned.json"
     if not state.exists():
@@ -366,6 +367,8 @@ def prepare(
         state / "external-file-ready.json",
         state / "external-file-ready.json.tmp",
         edit_workspace / "owned-terminal.txt",
+        edit_workspace / "owned-task.txt",
+        edit_workspace / ".vscode/tasks.json",
         document.with_suffix(".external-save.tmp"),
     ):
         output.unlink(missing_ok=True)
@@ -405,6 +408,37 @@ def prepare(
                 externalReady=str(state / "external-file-ready.json"),
                 externalText="external-atomic-save:" + nonce + "\n",
             )
+    if workspace_task:
+        label = "Elytra workspace task " + nonce
+        output = edit_workspace / "owned-task.txt"
+        text = "task-through-vscode:" + nonce
+        write_json(
+            edit_workspace / ".vscode/tasks.json",
+            {
+                "version": "2.0.0",
+                "tasks": [
+                    {
+                        "label": label,
+                        "type": "process",
+                        "command": "/bin/bash",
+                        "args": [
+                            "--noprofile",
+                            "--norc",
+                            "-c",
+                            'printf "%s\\n" "$1" > owned-task.txt && exit 19',
+                            "elytra-task",
+                            text,
+                        ],
+                        "options": {
+                            "cwd": "${workspaceFolder}",
+                            "env": {"BASH_ENV": "/dev/null"},
+                        },
+                        "problemMatcher": [],
+                    }
+                ],
+            },
+        )
+        config["task"] = {"label": label, "output": str(output), "text": text + "\n"}
     if terminal:
         config.update(
             terminal=True,
@@ -523,6 +557,11 @@ def main():
         help="Also test reloading an editor after the parent process replaces the file",
     )
     parser.add_argument(
+        "--workspace-task",
+        action="store_true",
+        help="Run a real workspace process task and verify its exit and output",
+    )
+    parser.add_argument(
         "--startup-diagnostics",
         action="store_true",
         help="Enable and report allowlisted native protocol milestones before process cleanup",
@@ -552,6 +591,8 @@ def main():
         parser.error("--default-title-bar requires the native Cocoa bundle")
     if args.workspace_reload and not args.workspace_switch:
         parser.error("--workspace-reload requires --workspace-switch")
+    if args.workspace_task and not args.workspace_switch:
+        parser.error("--workspace-task requires --workspace-switch")
     bundle_runtime = None
     if args.bundle:
         if sys.platform != "darwin" or args.stage or args.sample_entry:
@@ -618,6 +659,7 @@ def main():
             sealed_entry=bool(args.bundle or args.sample_entry),
             native_title_bar=not args.default_title_bar,
             workspace_reload=args.workspace_reload,
+            workspace_task=args.workspace_task,
         )
         if args.bundle:
             # Launcher owns --electron-compat and the sealed main.mjs prefix.
@@ -863,6 +905,12 @@ def main():
         )
         if saved != expected.encode():
             raise RuntimeError("Independent native final-file readback failed")
+        task_result = {}
+        if args.workspace_task:
+            task_bytes = Path(config["task"]["output"]).read_bytes()
+            if result.get("taskExitCode") != 19 or task_bytes != config["task"]["text"].encode():
+                raise RuntimeError("Independent native workspace task verification failed")
+            task_result = {"taskExitCode": 19, "taskSha256": hashlib.sha256(task_bytes).hexdigest()}
         terminal_bytes = None
         if args.terminal:
             if (
@@ -896,6 +944,7 @@ def main():
                     if args.terminal
                     else {}
                 ),
+                **task_result,
                 "nonce": config["nonce"],
                 "savedSha256": hashlib.sha256(config["expected"].encode()).hexdigest(),
                 **(
@@ -926,6 +975,8 @@ def main():
             print("PASS actual CodeOSS workspace setting persistence")
         if args.workspace_reload:
             print("PASS actual CodeOSS external file reload")
+        if args.workspace_task:
+            print("PASS actual CodeOSS workspace process task, exit19 and independent readback")
         if args.parent_liveness:
             print("PASS actual CodeOSS parent liveness across three timed API continuations")
         if args.terminal:
