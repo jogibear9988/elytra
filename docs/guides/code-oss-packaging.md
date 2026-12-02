@@ -59,6 +59,14 @@ maintained `main.mjs` selects the source-derived development renderer using
 of the OS crash handler. Firefly rejects that option. The package Launcher
 supplies the limited Electron import alias.
 
+For the pinned `@vscode/spdlog` loader, the stage selects an owned file
+logger under Mite. The original Code-OSS log consumer writes to the
+requested files with its usual level filter and timestamp format. The
+adapter also supports plain messages and bounded size-based rotation.
+Both logger factories submit each record before returning from its log
+method. The package's native addon version, custom format patterns and
+stdout logger are outside this compatibility surface.
+
 ## Seal and relocation
 
 `BUILD.json` identifies the exact upstream revision, compilation metadata hash,

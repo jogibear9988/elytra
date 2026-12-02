@@ -337,6 +337,9 @@ if(BUILD_TESTING)
         NAME mite-event-watcher
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tooling/tests/test_event_watcher.py"
                 --mite "$<TARGET_FILE:mite>")
+    add_test(NAME mite-code-oss-spdlog
+             COMMAND "$<TARGET_FILE:mite>"
+                     "${CMAKE_SOURCE_DIR}/tooling/tests/test_code_oss_spdlog.mjs")
     add_test(
         NAME mite-event-watcher-lifetime
         COMMAND

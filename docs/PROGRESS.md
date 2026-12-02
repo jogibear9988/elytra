@@ -22388,3 +22388,19 @@ checks. Firefly runtime and desktop stacking verification are pending.
 Two additional monitored macOS Code-OSS runs passed with no captured
 exception after the two uninstrumented extension-host exits. This
 window API repairs a separate missing method found in those logs.
+
+## Restore the Code-OSS extension host's file logs
+
+The staged @vscode/spdlog 0.15.8 loader now uses Mite's regular file
+operations with the pinned product's usual log-level filter and
+timestamp pattern. Writes reach the file before returning, rotation
+keeps bounded numbered backups, and dropping a logger retires it.
+The original Code-OSS consumer requires no source changes for logging.
+
+The logger suite passed under Node 24.15 and Mite on macOS ARM64. The
+staged pinned package also passed the same checks through its real ESM
+namespace, and a second application of the adapter was rejected as
+drift. The sample integrity controls and website link checks passed.
+The native macOS Firefly window-constraints suite also passed the
+always-on-top public test using hidden windows. The recompiled Code-OSS
+end-to-end workbench check is in progress.

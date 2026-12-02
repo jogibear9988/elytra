@@ -225,12 +225,11 @@ installation, configuration and proxy initialization, workspace initialization,
 and the extension-start request before eager activation. The handshake alone
 does not establish that those barriers opened.
 
-Missing readiness/activation log lines do not identify a causal await either.
-The original `spdlogLog.js` catches native logger creation failure and returns
-null; `SpdLogLogger` then buffers info/trace messages without a working logger or
-fallback output. Consequently absent `Eager extensions activated` or module-load
-traces cannot prove that execution never reached them. Observe genuine marks,
-RPC activation results or an actual extension workflow before classifying a stall.
+Earlier runs lacked readiness traces because the original `spdlogLog.js`
+caught native logger creation failures and buffered later messages. The staged
+sample now gives that original consumer a file logger backed by Mite.
+The [logging contract](../guides/code-oss-packaging.md#inputs-and-build)
+describes the supported formats and rotation.
 
 The earlier loader gaps now have genuine native replacements. The original
 `NodeModuleRequireInterceptor` patches the live Module._load/resolver path;
@@ -243,9 +242,10 @@ This is no longer an import-only constructor or assigned-field claim. See
 [CommonJS dispatch](../api/module.md#module-constructor-and-commonjs-dispatch) and
 [ADR 0203](../architecture/0203-commonjs-module-interception.md).
 
-Remaining observed gaps include native `@vscode/spdlog` bindings, missing
-`isAlwaysOnTop` and `setBackgroundThrottling` desktop methods, macOS Services menu
-support in this offscreen frontend, and a Blob-backed worker script fetch failure.
+Remaining observed gaps include `setBackgroundThrottling` and macOS Services
+menu support in the offscreen frontend. Firefly's
+[always-on-top method](../api/browser-window.md#always-on-top-windows) passes
+the native offscreen window test.
 AgentHost also reports an unavailable provider session catalog; do not confuse
 that application/provider limitation with successful editor acceptance. Determine
 the next causal initialization blocker from real host/renderer state. Custom

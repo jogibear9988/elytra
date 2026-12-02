@@ -23,6 +23,7 @@ INVENTORY = "ELYTRA-SAMPLE-FILES.json"
 ADAPTERS = (
     "policy-watcher",
     "parcel-watcher",
+    "spdlog",
     "pty",
     "native-keymap",
     "sqlite",
