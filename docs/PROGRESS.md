@@ -21668,3 +21668,12 @@ file-cache separation, resolved and unsettled awaits, and failure
 status. All 172 standalone suites, the pristine Ladybird check and
 28,520 documentation checks passed. Native Linux/Windows validation
 and other input-type values remain open.
+
+## Build the registry provider with the Windows runtime flags
+
+Native run 46781424294 reached the real CMake host target and stopped because
+the Windows graph already defines WIN32_LEAN_AND_MEAN. The registry source
+now accepts the build's existing definition while retaining support for the
+standalone package probe. The binding, loader and registry behavior are
+unchanged. The next Windows runtime run must execute the original package
+fixture before marking the integration accepted.
