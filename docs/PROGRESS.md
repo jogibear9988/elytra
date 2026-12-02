@@ -22660,3 +22660,14 @@ required no cleanup signals. The bundled extension adds 3,041,838 bytes.
 Standalone Node/Mite/Firefly JSON server probes, static resource and sample
 seal controls, release provenance checks and site validation passed.
 Hosted Cocoa archive acceptance remains open.
+
+## Verify signed macOS packaging of the JSON built-in
+
+The native macOS packager copied the sealed sample into Code-OSS.app,
+preserved the application inventory and passed deep strict signature
+verification. The actual bundled Firefly binary in runtime-only mode
+then ran the JSON server directly from the signed app and passed
+malformed and repaired document diagnostics, symbols and clean shutdown.
+The Cocoa editor acceptance check for the extracted release archive
+remains pending. The temporary native app and stages were removed after
+verification while preserving Finder metadata and compact evidence.
