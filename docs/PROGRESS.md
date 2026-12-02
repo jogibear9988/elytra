@@ -21205,3 +21205,12 @@ The UTF-16 command-line conversion now lives in its own implementation file.
 All eight diagnostic consumers link that implementation without importing the
 Windows SDK through the shared header. Local Clang syntax checking and the
 CMake consumer audit passed. Native Windows compilation remains open.
+
+## Wait for the renderer's actual isolation result
+
+Optimized macOS runs 46778910522 and 46787850610 rejected the renderer's
+node:fs import and then sampled the title immediately after navigation.
+The migration fixture now waits for its explicit isolation or capability-leak
+title and reports the observed title on failure. The timeout remains bounded.
+A local hidden Cocoa window on the current Release SDK passed the real
+HTTP, ESM and renderer isolation fixture. Fresh hosted packaging is pending.
