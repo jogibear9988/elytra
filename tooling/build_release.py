@@ -133,6 +133,21 @@ def verify_extracted_macos_apps(archives, revision):
             "--state-directory",
             "/tmp/ef-release-codeoss",
         )
+        run(
+            sys.executable,
+            ROOT / "tooling/tests/test_code_oss_workbench.py",
+            "--bundle",
+            code_oss,
+            "--default-title-bar",
+            "--builtin-json-language",
+            "--extension-format",
+            "commonjs",
+            "--timeout",
+            "120",
+            "--startup-diagnostics",
+            "--state-directory",
+            "/tmp/ef-release-json",
+        )
     except Exception as error:
         raise RuntimeError(f"Extracted release acceptance failed; retained {relocation}") from error
     else:
@@ -410,6 +425,7 @@ def package_release(args, version_tag, build, work):
         code_oss,
         "--overlay",
         work / "code-oss-release-overlay",
+        *(["--with-json-extension"] if sys.platform == "darwin" else []),
     )
     if sys.platform == "darwin":
         run(

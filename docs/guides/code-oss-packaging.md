@@ -70,7 +70,7 @@ stdout logger are outside this compatibility surface.
 ## Seal and relocation
 
 `BUILD.json` identifies the exact upstream revision, compilation metadata hash,
-sealed inventory hash and partial static-extension counts. It explicitly records
+sealed inventory hash and built-in extension counts. It explicitly records
 `desktopAcceptance: 'not-established-by-build'`.
 `ELYTRA-SAMPLE-FILES.json` inventories physical payload byte hashes, lengths,
 executable-bit records and relative link targets. The maintained entry and
@@ -172,8 +172,16 @@ The optional check opens a JSON document with an inline schema, observes a
 schema error, edits the document, checks that the diagnostic clears, resolves
 symbols through Code-OSS and verifies the saved file. The fixture uses an
 isolated profile with downloads of JSON schemas disabled. This focused check
-passed on macOS ARM64 with the offscreen runtime. The extension is prepared
-separately for the check and awaits integration into the distributable sample.
+passed on macOS ARM64 with the offscreen runtime.
+
+For the built-in version, pass `--with-json-extension` to
+`tooling/build_code_oss.py`, then use `--builtin-json-language` in the
+workbench fixture. The app contains the original JSON manifest, client and
+server with their bundled production dependencies and license notices.
+Its built-in receipt records 60 static extensions, the compiled JSON
+extension, and 34 source extensions awaiting build outputs. The macOS
+release driver enables this package layout and runs the focused JSON
+check through the extracted Cocoa Launcher.
 
 ## Workspace file watching
 
@@ -281,9 +289,9 @@ records to one successful trusted native workflow, then checks uploaded draft
 asset names, sizes, states and server SHA-256 digests before publication.
 Historical Alpha 1/2 remain their original three-product/five-asset releases.
 
-Code-OSS includes static builtin extensions only; unbuilt runtime extensions,
-webviews, remote modes, native-addon ABI compatibility and engine code cache remain
-unsupported or unaccepted. A Welcome workbench is not proof of all interactive
+The sample ships its static built-ins and can include the compiled desktop
+JSON extension. Other runtime extensions, webviews, remote modes, native-addon
+ABI compatibility and engine code cache remain unsupported or unaccepted. A Welcome workbench is not proof of all interactive
 editing, menus, terminal load/failure behavior or arbitrary extensions.
 
 Windows providers and AppContainer/broker component source do not establish a

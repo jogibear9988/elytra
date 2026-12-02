@@ -305,6 +305,7 @@ def prepare(
     workspace_reload=False,
     workspace_task=False,
     json_language_extension=None,
+    builtin_json_language=False,
 ):
     marker = state / ".elytra-owned.json"
     if not state.exists():
@@ -477,7 +478,7 @@ def prepare(
     for option, directory in storage.items():
         command.extend([option, str(directory)])
     command.extend(["--extensionDevelopmentPath", str(extension)])
-    if json_language_extension:
+    if json_language_extension and not builtin_json_language:
         command.extend(["--extensionDevelopmentPath", str(json_language_extension)])
         command.extend(["--enable-proposed-api", "vscode.json-language-features"])
     if workspace_switch:
@@ -585,10 +586,16 @@ def main():
         action="store_true",
         help="Run a real workspace process task and verify its exit and output",
     )
-    parser.add_argument(
+    language = parser.add_mutually_exclusive_group()
+    language.add_argument(
         "--json-language-extension",
         type=Path,
         help="Exercise the original desktop JSON extension from a prepared source build",
+    )
+    language.add_argument(
+        "--builtin-json-language",
+        action="store_true",
+        help="Exercise the desktop JSON extension included in the verified app",
     )
     parser.add_argument(
         "--startup-diagnostics",
@@ -622,6 +629,8 @@ def main():
         parser.error("--workspace-reload requires --workspace-switch")
     if args.workspace_task and not args.workspace_switch:
         parser.error("--workspace-task requires --workspace-switch")
+    if args.builtin_json_language and not (args.bundle or args.sample_entry):
+        parser.error("--builtin-json-language requires a verified sample or bundle")
     json_language_extension = None
     if args.json_language_extension:
         json_language_extension = args.json_language_extension.resolve(strict=True)
@@ -674,6 +683,15 @@ def main():
             from build_code_oss import verify_sample
 
             verify_sample(stage)
+    if args.builtin_json_language:
+        from build_code_oss import JSON_BUILTIN_LOCATION, JSON_BUILTIN_MODE
+
+        if (
+            json.loads((stage / "BUILD.json").read_text()).get("builtinExtensions")
+            != JSON_BUILTIN_MODE
+        ):
+            parser.error("--builtin-json-language requires the bundled JSON extension")
+        json_language_extension = (stage / JSON_BUILTIN_LOCATION).resolve(strict=True)
     state = args.state_directory.resolve()
     if sys.platform == "darwin" and len(os.fsencode(state / "profile")) > 60:
         parser.error("Use a short /tmp state directory for native Unix socket paths")
@@ -704,6 +722,7 @@ def main():
             workspace_reload=args.workspace_reload,
             workspace_task=args.workspace_task,
             json_language_extension=json_language_extension,
+            builtin_json_language=args.builtin_json_language,
         )
         if args.bundle:
             # Launcher owns --electron-compat and the sealed main.mjs prefix.

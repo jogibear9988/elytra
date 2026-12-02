@@ -22642,3 +22642,21 @@ transition, so its combined coverage remains open. No extension was
 added to the distributable sample.
 
 All 173 local runtime suites and documentation link checks passed.
+
+## Stage the original JSON extension as a Code-OSS built-in
+
+The native sample builder can now include the compiled desktop JSON
+extension alongside all 60 static built-ins. It uses the frozen production
+lockfile, bundles the original client and server, collects the transitive
+license notices, and copies nine physical runtime files. The resource
+receipt verifies the original manifest hash, exact file allowlist and 34
+remaining unbuilt source extensions. The macOS release driver enables this
+layout and requires a separate JSON workflow from the extracted archive.
+
+The sealed macOS ARM64 offscreen sample discovered the built-in without a
+development-extension path. It passed schema diagnostics, symbol queries
+after the edit, save and independent byte readback. Firefly exited zero and
+required no cleanup signals. The bundled extension adds 3,041,838 bytes.
+Standalone Node/Mite/Firefly JSON server probes, static resource and sample
+seal controls, release provenance checks and site validation passed.
+Hosted Cocoa archive acceptance remains open.

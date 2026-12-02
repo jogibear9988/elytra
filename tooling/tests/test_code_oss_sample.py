@@ -141,6 +141,32 @@ def check_resealed_device_id(root):
         raise AssertionError("Resealed replacement for the original device ID package accepted")
 
 
+def check_claimed_json_extension(root):
+    root.mkdir()
+    original_metadata = fixture(root)
+    metadata = original_metadata | {
+        "builtinExtensions": "partial-static-and-json",
+        "compiledExtensions": ["vscode.json-language-features"],
+        "unbuiltExtensionCount": original_metadata["unbuiltExtensionCount"] - 1,
+    }
+    (root / "BUILD.json").write_text(json.dumps(metadata))
+    # A profile declaration and intact old inventory cannot create the built-in.
+    rejected(lambda: verify_sample(root))
+    pin = json.loads(PIN.read_text())
+    receipt = {"mode": "partial-static-and-json", "revision": pin["revision"]}
+    (root / "ELYTRA-BUILTIN-EXTENSIONS.json").write_text(json.dumps(receipt))
+    location = root / "extensions/json-language-features"
+    for name in pin["jsonDesktopFiles"]:
+        target = location / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("unowned substituted content")
+    (root / INVENTORY).write_text(json.dumps(inventory(root)))
+    (root / "BUILD.json").write_text(
+        json.dumps(metadata | {"inventorySha256": digest(root / INVENTORY)})
+    )
+    rejected(lambda: verify_sample(root))
+
+
 def check_default_entry(root):
     (root / "src").mkdir(parents=True)
     (root / "main.mjs").write_text(ENTRY)
@@ -316,6 +342,7 @@ def main():
         check_default_entry(root / "entry")
         check_macos_package_seal(root / "macos-package-seal")
         check_resealed_device_id(root / "resealed-device-id")
+        check_claimed_json_extension(root / "claimed-json-extension")
         pruning = root / "prebuilds"
         pruning.mkdir()
         check_prebuild_pruning(pruning)

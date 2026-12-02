@@ -92,8 +92,9 @@ export function verifyBuiltinExtensions(input) {
     report.kind === 'owned-built-in-extension-stage' &&
     report.revision === pin.revision &&
     report.archiveSha256 === pin.archiveSha256, 'source identity differs');
-  require(report.mode === 'partial-static-only' ||
-    report.mode === 'upstream-standard-build', 'unknown staging mode');
+  const withJSON = report.mode === 'partial-static-and-json';
+  const pinnedStatic = report.mode === 'partial-static-only' || withJSON;
+  require(pinnedStatic || report.mode === 'upstream-standard-build', 'unknown staging mode');
   require(report.runtimeAcceptance === 'not-established', 'unverified runtime acceptance claim');
   require(report.seal?.algorithm === 'sha256' &&
     /^[a-f0-9]{64}$/.test(report.seal.digest), 'missing metadata seal');
@@ -121,19 +122,33 @@ export function verifyBuiltinExtensions(input) {
     require(bytes <= maxBytes, 'file byte budget exceeded');
     expected.set(item.path, item);
   }
-  if (report.mode === 'partial-static-only') {
-    require(expected.size === pin.staticFiles.length &&
-      bytes === pin.staticBytes, 'partial static inventory incomplete');
+  if (pinnedStatic) {
+    const jsonRoot = 'extensions/json-language-features/';
+    const extras = withJSON ? pin.jsonDesktopFiles : [];
+    require(expected.size ===
+      pin.staticFiles.length + extras.length, 'partial built-in inventory incomplete');
+    if (withJSON) {
+      require(extras.every(
+        (file) => expected.get(jsonRoot + file)?.bytes > 0
+      ), 'desktop JSON extension allowlist differs');
+      require(expected.get(jsonRoot + 'package.json')?.sha256 ===
+        pin.jsonDesktopManifestSha256, 'desktop JSON manifest differs from the original source');
+    } else {
+      require(bytes === pin.staticBytes, 'partial static inventory byte count differs');
+    }
     for (const original of pin.staticFiles) {
       require(canonicalBuiltinInventory(expected.get(original.path)) ===
         canonicalBuiltinInventory(original), 'static resource differs from maintained source pin');
     }
     require(Array.isArray(report.stagedExtensions) &&
-      report.stagedExtensions.length === pin.staticCount, 'static extension count differs');
+      report.stagedExtensions.length ===
+        pin.staticCount + Number(withJSON), 'selected extension count differs');
     require(Array.isArray(report.notStaged) &&
       canonicalBuiltinInventory(report.notStaged) ===
         canonicalBuiltinInventory(
-          pin.needsBuildExtensions
+          withJSON
+            ? pin.needsBuildExtensions.filter((item) => item.directory !== 'json-language-features')
+            : pin.needsBuildExtensions
         ), 'pending runtime extension disclosure differs');
     require(report.includeCopilot === false &&
       canonicalBuiltinInventory(report.extensions) ===
@@ -202,7 +217,23 @@ export function verifyBuiltinExtensions(input) {
     require(item.main === (manifest.main ?? null) &&
       item.browser === (manifest.browser ?? null), 'extension entry metadata differs');
   }
-  if (report.mode === 'partial-static-only') {
+  if (pinnedStatic) {
+    if (withJSON) {
+      const expected = pin.needsBuildExtensions.find(
+        (item) => item.directory === 'json-language-features'
+      );
+      const json = report.stagedExtensions.find(
+        (item) => item.location === 'extensions/json-language-features'
+      );
+      require(json?.id === expected.id &&
+        json.version === expected.version &&
+        json.main === expected.main &&
+        json.browser === expected.browser &&
+        json.desktopEntryPresent === true &&
+        json.browserEntryPresent === false &&
+        Array.isArray(json.nativeBinaryFiles) &&
+        json.nativeBinaryFiles.length === 0, 'desktop JSON extension identity differs');
+    }
     require(pin.staticExtensions.every((item) =>
       locations.has('extensions/' + item.directory)
     ), 'static extension location differs');

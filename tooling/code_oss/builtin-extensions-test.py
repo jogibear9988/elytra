@@ -53,6 +53,7 @@ def main():
             stage=stage,
             action="stage-static",
             include_copilot=False,
+            with_json_extension=False,
             node=shutil.which("node"),
         )
         assert tool.verify_stage(args)["resources"] is None

@@ -16,6 +16,9 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import tarfile
+import tempfile
+
+from prepare_json_language_extension import build_extension
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = json.loads(Path(__file__).with_name("builtin-extensions-pin.json").read_text())
@@ -24,6 +27,9 @@ INPUTS = "ELYTRA-BUILTIN-INPUTS.json"
 BUILT = "ELYTRA-BUILTIN-BUILD.json"
 STAGED = "ELYTRA-BUILTIN-EXTENSIONS.json"
 MAX_FILES, MAX_BYTES = 100000, 1024 * 1024 * 1024
+JSON_DIRECTORY = "json-language-features"
+JSON_MODE = "partial-static-and-json"
+JSON_FILES = PIN["jsonDesktopFiles"]
 
 
 def require(condition, message):
@@ -643,10 +649,11 @@ def static_source(args, inventory):
     )
     if args.action == "plan":
         return
+    mode = JSON_MODE if args.with_json_extension else "partial-static-only"
     if before["resources"] is not None:
         require(
-            before["resources"]["mode"] == "partial-static-only",
-            "Refuse to replace a built extension stage",
+            before["resources"]["mode"] == mode,
+            "Refuse to replace a different extension stage",
         )
         return  # Exact pinned inventory was already reverified; no writes.
     pending = args.stage / ".elytra-builtin-static.pending"
@@ -693,17 +700,48 @@ def static_source(args, inventory):
                     "nativeBinaryFiles": [],
                 }
             )
+        not_staged = PIN["needsBuildExtensions"]
+        if args.with_json_extension:
+            (pin,) = (item for item in not_staged if item["directory"] == JSON_DIRECTORY)
+            target = pending / JSON_DIRECTORY
+            with tempfile.TemporaryDirectory(prefix="elytra-json-extension-") as directory:
+                extension = build_extension(source, Path(directory) / "build", bundle=True)
+                for name in JSON_FILES:
+                    destination = target / name
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(physical(extension / name), destination)
+            manifest_path = target / "package.json"
+            manifest = json.loads(manifest_path.read_text())
+            staged.append(
+                {
+                    "id": pin["id"],
+                    "version": pin["version"],
+                    "location": "extensions/" + JSON_DIRECTORY,
+                    "manifestSha256": digest(manifest_path),
+                    "activation": "unverified",
+                    "main": manifest.get("main"),
+                    "browser": manifest.get("browser"),
+                    "desktopEntryPresent": True,
+                    "browserEntryPresent": False,
+                    "nativeBinaryFiles": [],
+                }
+            )
+            copied.extend(
+                {**record, "path": "extensions/" + JSON_DIRECTORY + "/" + record["path"]}
+                for record in files_under(target)
+            )
+            not_staged = [item for item in not_staged if item["directory"] != JSON_DIRECTORY]
         report = sealed(
             {
                 "schema": 1,
                 "kind": "owned-built-in-extension-stage",
                 "revision": PIN["revision"],
                 "archiveSha256": PIN["archiveSha256"],
-                "mode": "partial-static-only",
+                "mode": mode,
                 "runtimeAcceptance": "not-established",
                 "includeCopilot": False,
                 "stagedExtensions": staged,
-                "notStaged": PIN["needsBuildExtensions"],
+                "notStaged": not_staged,
                 "extensions": inventory["extensions"],
                 "marketplace": inventory["marketplace"],
                 "marketplaceStatus": [
@@ -711,7 +749,7 @@ def static_source(args, inventory):
                     for item in inventory["marketplace"]
                 ],
                 "preparedFromCompileSha256": before["core"],
-                "files": PIN["staticFiles"],
+                "files": sorted(copied, key=lambda record: record["path"]),
             }
         )
         # The copied bytes were verified against the archive; recheck compiler ownership.
@@ -774,6 +812,11 @@ def main():
     )
     parser.add_argument("--include-copilot", action="store_true")
     parser.add_argument(
+        "--with-json-extension",
+        action="store_true",
+        help="Build and stage the pinned desktop JSON extension beside static extensions",
+    )
+    parser.add_argument(
         "--action",
         choices=("plan", "prepare", "build", "stage-static", "stage-built"),
         default="plan",
@@ -782,6 +825,8 @@ def main():
     for name in ("archive", "workspace", "store", "pnpm", "static_source", "stage"):
         if getattr(args, name) is not None:
             setattr(args, name, Path(os.path.abspath(getattr(args, name))))
+    if args.with_json_extension and (args.static_source is None or args.action != "stage-static"):
+        parser.error("--with-json-extension requires --static-source and --action stage-static")
     inventory = archive_inventory(args.archive)
     if args.static_source is not None:
         require(
@@ -797,7 +842,10 @@ def main():
                     "staticSource": str(args.static_source),
                     "staticFiles": len(PIN["staticFiles"]),
                     "staticBytes": PIN["staticBytes"],
-                    "needsBuild": PIN["needsBuildCount"],
+                    "compiledExtensions": ["vscode.json-language-features"]
+                    if args.with_json_extension
+                    else [],
+                    "needsBuild": PIN["needsBuildCount"] - int(args.with_json_extension),
                     "runtimeAcceptance": "not-established",
                     "commands": [],
                 },

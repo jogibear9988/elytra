@@ -19,6 +19,18 @@
     "ms-vscode.node-debug2"
   ],
   "nativeExtensions": ["git", "microsoft-authentication"],
+  "jsonDesktopManifestSha256": "11479a43b32c95e03b342227f7dd1b9de070deb1de5b2555c442fd279d1f155e",
+  "jsonDesktopFiles": [
+    "LICENSE.txt",
+    "README.md",
+    "ThirdPartyNotices.txt",
+    "client/out/node/jsonClientMain.js",
+    "icons/json.png",
+    "package.json",
+    "package.nls.json",
+    "server/out/node/jsonServerMain.js",
+    "server/package.json"
+  ],
   "staticCount": 60,
   "needsBuildCount": 35,
   "staticFiles": [

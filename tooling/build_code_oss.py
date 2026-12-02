@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tooling/code_oss/builtin-extensions-pin.json"
 DEVICE_ID_PIN = ROOT / "vendor/deviceid/manifest.json"
 INVENTORY = "ELYTRA-SAMPLE-FILES.json"
+JSON_BUILTIN_MODE = "partial-static-and-json"
+JSON_BUILTIN_ID = "vscode.json-language-features"
+JSON_BUILTIN_LOCATION = Path("extensions/json-language-features")
+
 ADAPTERS = (
     "policy-watcher",
     "parcel-watcher",
@@ -236,6 +240,7 @@ def verify_sample(application, *, require_physical=False):
             raise ValueError("Code-OSS sample requires physical metadata: " + name)
     metadata = json.loads((application / "BUILD.json").read_text())
     pin = json.loads(PIN.read_text())
+    with_json = metadata.get("builtinExtensions") == JSON_BUILTIN_MODE
     if (
         metadata.get("schema") != 1
         or metadata.get("kind") != "firefly-code-oss-sample"
@@ -244,15 +249,32 @@ def verify_sample(application, *, require_physical=False):
         or metadata.get("runtime") != "firefly"
         or metadata.get("electronCompat") is not True
         or metadata.get("desktopAcceptance") != "not-established-by-build"
-        or metadata.get("builtinExtensions") != "partial-static-only"
+        or metadata.get("builtinExtensions") not in ("partial-static-only", JSON_BUILTIN_MODE)
+        or metadata.get("compiledExtensions", []) != ([JSON_BUILTIN_ID] if with_json else [])
         or metadata.get("staticExtensionCount") != pin["staticCount"]
-        or metadata.get("unbuiltExtensionCount") != pin["needsBuildCount"]
+        or metadata.get("unbuiltExtensionCount") != pin["needsBuildCount"] - int(with_json)
         or metadata.get("compileSha256") != digest(application / "ELYTRA-COMPILE.json")
         or metadata.get("inventorySha256") != digest(application / INVENTORY)
         or (application / "main.mjs").is_symlink()
         or (application / "main.mjs").read_text() != ENTRY
     ):
         raise ValueError("Code-OSS sample identity or launch policy differs")
+    if with_json:
+        receipt = application / "ELYTRA-BUILTIN-EXTENSIONS.json"
+        if not physical(receipt, stat.S_ISREG):
+            raise ValueError("Missing physical Code-OSS built-in receipt")
+        package = json.loads(receipt.read_text())
+        if (
+            package.get("mode") != JSON_BUILTIN_MODE
+            or package.get("revision") != pin["revision"]
+            or not all(
+                physical(application / JSON_BUILTIN_LOCATION / name, stat.S_ISREG)
+                for name in pin["jsonDesktopFiles"]
+            )
+            or digest(application / JSON_BUILTIN_LOCATION / "package.json")
+            != pin["jsonDesktopManifestSha256"]
+        ):
+            raise ValueError("Missing or altered bundled desktop JSON extension files")
     compiled = json.loads((application / "ELYTRA-COMPILE.json").read_text())
     if (
         compiled.get("schema") != 1
@@ -264,12 +286,23 @@ def verify_sample(application, *, require_physical=False):
         or not (application / "src/main.js").is_file()
     ):
         raise ValueError("Code-OSS compiler inputs or required build modes differ")
-    physical = compiled.get("physicalRendererOutput") is True
-    if require_physical and not physical:
+    physical_layout = compiled.get("physicalRendererOutput") is True
+    if require_physical and not physical_layout:
         raise ValueError("Windows packaging requires a physical Code-OSS renderer output")
-    files = inventory(application, physical_only=physical)
+    files = inventory(application, physical_only=physical_layout)
     if json.loads((application / INVENTORY).read_text()) != files:
         raise ValueError("Code-OSS sample payload drifted after compilation")
+    if with_json:
+        prefix = JSON_BUILTIN_LOCATION.as_posix() + "/"
+        extension_files = {
+            file["path"].removeprefix(prefix): file.get("bytes", 0)
+            for file in files
+            if file["path"].startswith(prefix)
+        }
+        if set(extension_files) != set(pin["jsonDesktopFiles"]) or not all(
+            extension_files.values()
+        ):
+            raise ValueError("Bundled JSON extension must contain its owned physical files")
     # The original package is a runtime compatibility input. A newly sealed
     # inventory must not legitimize an older rewritten UUID or storage loader.
     pinned = json.loads(DEVICE_ID_PIN.read_text(encoding="utf-8"))
@@ -284,7 +317,7 @@ def verify_sample(application, *, require_physical=False):
             or digest(target) != record["sha256"]
         ):
             raise ValueError("Code-OSS original device ID file differs: " + name)
-    if physical:
+    if physical_layout:
 
         def tree(prefix):
             return {
@@ -381,6 +414,11 @@ def main():
     parser.add_argument("--dependencies", type=Path, default=ROOT / "build/code-oss-dependencies")
     parser.add_argument("--overlay", type=Path, default=ROOT / "build/code-oss-release-overlay")
     parser.add_argument("--archive", type=Path, default=ROOT / "build/code-oss-source.tar.gz")
+    parser.add_argument(
+        "--with-json-extension",
+        action="store_true",
+        help="Also bundle the original desktop JSON language extension",
+    )
     args = parser.parse_args()
     paths = [
         getattr(args, key).resolve() for key in ("source", "output", "dependencies", "overlay")
@@ -448,6 +486,7 @@ def main():
         output,
         "--action",
         "stage-static",
+        *(["--with-json-extension"] if args.with_json_extension else []),
     )
     (output / "main.mjs").write_text(ENTRY)
     licenses = output / "licenses"
@@ -467,9 +506,12 @@ def main():
         "upstream": {key: pin[key] for key in ("repository", "revision", "archiveSha256")},
         "compileSha256": digest(output / "ELYTRA-COMPILE.json"),
         "inventorySha256": digest(output / INVENTORY),
-        "builtinExtensions": "partial-static-only",
+        "builtinExtensions": JSON_BUILTIN_MODE
+        if args.with_json_extension
+        else "partial-static-only",
+        **({"compiledExtensions": [JSON_BUILTIN_ID]} if args.with_json_extension else {}),
         "staticExtensionCount": pin["staticCount"],
-        "unbuiltExtensionCount": pin["needsBuildCount"],
+        "unbuiltExtensionCount": pin["needsBuildCount"] - int(args.with_json_extension),
         "desktopAcceptance": "not-established-by-build",
         "limitations": [
             "webviews",

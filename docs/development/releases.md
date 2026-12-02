@@ -53,8 +53,8 @@ The updated promotion verifier requires this four-product inventory. It does not
 reinterpret the five assets of the historical three-product alphas below.
 
 Code-OSS is compiled from its exact pinned clean Git source, with selected owned
-local-desktop adaptations, generated renderer/NLS assets and only the static
-builtin extensions. Its metadata explicitly says that compilation does not
+local-desktop adaptations, generated renderer/NLS assets, static built-ins
+and the compiled JSON language extension for the macOS release. Its metadata explicitly says that compilation does not
 establish desktop acceptance. The builder seals physical metadata, byte hashes,
 executable-bit records and internal relative dependency/renderer links; the native
 packager verifies that seal before and after copying. See the

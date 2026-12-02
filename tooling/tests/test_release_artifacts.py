@@ -156,8 +156,19 @@ def main():
         missing.unlink()
         checksums(root)
         rejected(lambda: verify(root, run, REPOSITORY))
-        fixture(root)
+        fixture(
+            root,
+            {
+                "builtinExtensions": "partial-static-and-json",
+                "compiledExtensions": ["vscode.json-language-features"],
+            },
+        )
+        assert verify(root, run, REPOSITORY)["build"]["codeOSS"]["compiledExtensions"] == [
+            "vscode.json-language-features"
+        ]
         for change in [
+            {"builtinExtensions": "partial-static-and-json"},
+            {"compiledExtensions": ["vscode.json-language-features"]},
             {"runtime": "node"},
             {"electronCompat": False},
             {"builtinExtensions": "all"},

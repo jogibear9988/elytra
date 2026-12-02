@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path, PurePosixPath
 import subprocess
+import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,22 +25,18 @@ INPUTS = [
 ]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", required=True, type=Path, help="Pinned Code-OSS Git checkout")
-    parser.add_argument("--output", required=True, type=Path, help="Fresh development workspace")
-    args = parser.parse_args()
-    source = args.source.resolve(strict=True)
-    output = args.output.resolve()
+def build_extension(source, output, *, bundle=False):
+    source = source.resolve(strict=True)
+    output = output.resolve()
     if output.exists() or source == output or source in output.parents or output in source.parents:
-        parser.error("Use a fresh output directory outside the source checkout")
+        raise ValueError("Use a fresh output directory outside the source checkout")
 
     pin = json.loads(PIN.read_text())
     actual = subprocess.check_output(
         ["git", "-C", str(source), "rev-parse", "--show-toplevel"], text=True
     ).strip()
     if Path(actual).resolve() != source:
-        parser.error("--source must be the Code-OSS checkout root")
+        raise ValueError("--source must be the Code-OSS checkout root")
     archive = subprocess.check_output(
         ["git", "-C", str(source), "archive", pin["revision"], "--", *INPUTS]
     )
@@ -73,25 +70,94 @@ def main():
     )
     esbuild = ROOT / "tooling/runtime-js/node_modules/esbuild/bin/esbuild"
     extension = output / EXTENSION
+    manifests = []
     for component, source_name, target_name, module_format in (
         ("client", "jsonClientMain.ts", "jsonClientMain.js", "cjs"),
         ("server", "jsonServerNodeMain.ts", "jsonServerMain.js", "esm"),
     ):
-        directory = extension / component
+        directory = Path(component)
+        metafile = output / f"{component}-bundle.json"
+        options = ["--packages=external"]
+        if bundle:
+            options = ["--external:vscode", f"--metafile={metafile}"]
+            if module_format == "esm":
+                options.append(
+                    "--banner:js=import { createRequire } from 'node:module'; "
+                    "const require = createRequire(import.meta.url);"
+                )
         subprocess.run(
             [
                 "node",
                 esbuild,
                 directory / "src/node" / source_name,
                 "--bundle",
-                "--packages=external",
                 "--platform=node",
                 f"--format={module_format}",
                 f"--outfile={directory / 'out/node' / target_name}",
+                *options,
             ],
+            cwd=extension,
             check=True,
         )
-    print(f"Prepared pinned Code-OSS JSON development extension at {extension}")
+        if bundle:
+            manifests.append(metafile)
+    if bundle:
+        write_notices(output, extension, manifests)
+    return extension
+
+
+def write_notices(output, extension, manifests):
+    # esbuild's input graph records exactly which package sources entered the
+    # bundles. Include full notices for those packages, excluding build tools.
+    packages = {}
+    modules = output / "extensions/node_modules"
+    for manifest in manifests:
+        inputs = json.loads(manifest.read_text())["inputs"]
+        for name in inputs:
+            path = (extension / name).resolve(strict=True)
+            if path.is_relative_to(extension):
+                continue
+            if not path.is_relative_to(modules):
+                raise ValueError(f"Unexpected extension bundle input: {name}")
+            for package in path.parents:
+                if package == modules:
+                    raise ValueError(f"Missing package identity for {name}")
+                metadata = package / "package.json"
+                if metadata.is_file():
+                    identity = json.loads(metadata.read_text())
+                    if identity.get("name") and identity.get("version"):
+                        packages[(identity["name"], identity["version"])] = package
+                        break
+    notices = []
+    for (name, version), package in sorted(packages.items()):
+        files = sorted(
+            item
+            for item in package.iterdir()
+            if item.is_file()
+            and item.name.lower().split(".")[0] in ("license", "copying", "notice")
+        )
+        if not files and (name, version) == ("@vscode/l10n", "0.0.18"):
+            # This tarball omits LICENSE. Preserve it from the pinned upstream
+            # l10n/v0.0.18 tag at fc7e3d79ddb91a2cc24a9730aad912026a43dbf2.
+            files = [Path(__file__).with_name("licenses") / "vscode-l10n.LICENSE"]
+        if not files:
+            raise ValueError(f"Missing bundled license notice: {name}@{version}")
+        notices.append(f"{name}@{version}\n")
+        notices.extend(item.read_text(encoding="utf-8").strip() + "\n" for item in files)
+    (extension / "ThirdPartyNotices.txt").write_text("\n".join(notices), encoding="utf-8")
+    shutil.copyfile(output / "LICENSE.txt", extension / "LICENSE.txt")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, type=Path, help="Pinned Code-OSS Git checkout")
+    parser.add_argument("--output", required=True, type=Path, help="Fresh development workspace")
+    parser.add_argument(
+        "--bundle", action="store_true", help="Bundle runtime packages and collect notices"
+    )
+    args = parser.parse_args()
+    extension = build_extension(args.source, args.output, bundle=args.bundle)
+    print(f"Prepared pinned Code-OSS JSON extension at {extension}")
 
 
 if __name__ == "__main__":

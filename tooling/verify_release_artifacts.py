@@ -138,11 +138,18 @@ def verify(assets, run, repository):
         "Mixed build provenance",
     )
     code_oss = builds[0].get("codeOSS", {})
+    modes = {
+        "partial-static-only": [],
+        "partial-static-and-json": ["vscode.json-language-features"],
+    }
+    mode = code_oss.get("builtinExtensions")
     require(
         code_oss.get("kind") == "firefly-code-oss-sample"
         and code_oss.get("runtime") == "firefly"
         and code_oss.get("electronCompat") is True
-        and code_oss.get("builtinExtensions") == "partial-static-only"
+        and isinstance(mode, str)
+        and mode in modes
+        and code_oss.get("compiledExtensions", []) == modes[mode]
         and code_oss.get("desktopAcceptance") == "not-established-by-build"
         and isinstance(code_oss.get("inventorySha256"), str)
         and re.fullmatch(r"[0-9a-f]{64}", code_oss["inventorySha256"]),
@@ -202,7 +209,7 @@ Designer app: {report["sizes"]["Web Component Designer"]["bytes"] / 1024**2:.2f}
 Code-OSS sample: {report["sizes"]["Code-OSS"]["bytes"] / 1024**2:.2f} MiB uncompressed.
 SIZE and SHA256SUMS records accompany all four original archives.
 Code-OSS uses Mite/LibJS and LibWeb, with explicitly limited local-desktop adapters
-and static built-in extensions. It is not Microsoft Visual Studio Code; general
+and a partial set of built-in extensions. It is not Microsoft Visual Studio Code; general
 extension/addon support and packaged desktop acceptance are not established by compilation.
 Public API/platform compatibility remains partial; consult the source's compatibility matrices.
 No older-macOS compatibility, notarization or production security audit is claimed.
