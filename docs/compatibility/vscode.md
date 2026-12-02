@@ -13,7 +13,7 @@ See the [packaging and launch guide](../guides/code-oss-packaging.md).
 | Workspace search and external edits | The refreshed macOS offscreen runtime finds files and text with include and exclude globs, persists a workspace setting and reloads an external atomic replacement. |
 | Extensions | The refreshed macOS offscreen workbench discovers and runs the CommonJS fixture through the original extension host. General extension and language-server compatibility remain open. |
 | Workspace tasks | The macOS offscreen workbench discovers a process task in `.vscode/tasks.json`. It reports exit code 19 and the parent verifies the file written from the task's workspace directory. |
-| JSON language server | The actual server from the pinned Code-OSS source passes diagnostics, symbol queries and clean shutdown over stdio under Mite and Firefly's runtime-only entry on macOS ARM64. The workbench's language-client integration remains open. |
+| JSON language server | The original desktop extension passes local schema diagnostics, document symbols after an edit and independent save verification in the macOS ARM64 offscreen workbench. Its separate server also passes direct stdio and Fork IPC checks. Packaging the extension and verifying other platforms remain open. |
 | Linux x64 | The native watcher component tracks recursive changes and moved subtrees. The native packaged workbench is pending. |
 | Windows x64 | The native watcher component passes file changes and snapshots. The complete desktop, sandbox and app packages are pending. |
 

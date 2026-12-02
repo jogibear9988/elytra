@@ -113,6 +113,58 @@ async function workspaceTask(config) {
   }
 }
 
+async function jsonLanguageWorkflow(config) {
+  const extension = vscode.extensions.getExtension('vscode.json-language-features');
+  check(
+    extension?.extensionPath === config.extension,
+    'Original desktop JSON extension discovered'
+  );
+  await extension.activate();
+
+  const uri = vscode.Uri.file(config.document);
+  const document = await vscode.workspace.openTextDocument(uri);
+  check(
+    document.languageId === 'json' && document.getText() === config.initial,
+    'Original JSON document opened with its registered language'
+  );
+  const editor = await vscode.window.showTextDocument(document);
+  check(editor.document === document, 'JSON document shown in the editor');
+
+  async function waitForDiagnostics(matches, error) {
+    const deadline = Date.now() + 20000;
+    do {
+      if (matches(vscode.languages.getDiagnostics(uri))) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } while (Date.now() < deadline);
+    throw Error(error);
+  }
+
+  await waitForDiagnostics(
+    (diagnostics) =>
+      diagnostics.some((diagnostic) => diagnostic.message.includes('Expected "number"')),
+    'The JSON client did not publish the expected local schema diagnostic'
+  );
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(
+    uri,
+    new vscode.Range(new vscode.Position(0, 0), document.positionAt(document.getText().length)),
+    config.expected
+  );
+  check(await vscode.workspace.applyEdit(edit), 'JSON document edited');
+  await waitForDiagnostics(
+    (diagnostics) => diagnostics.length === 0,
+    'The JSON client did not clear the corrected schema diagnostic'
+  );
+  const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri);
+  check(
+    symbols?.map((item) => item.name).join(',') === 'editorSymbol,repairedMarker',
+    'Original JSON language server returned the document symbols'
+  );
+  check(await document.save(), 'Corrected JSON document saved');
+}
+
 async function workspaceChanges(config, document) {
   const { externalReady, externalText } = config.workspaceSwitch;
   const settings = vscode.workspace.getConfiguration('files', document.uri);
@@ -307,6 +359,10 @@ export async function run() {
   }
   if (config.task) {
     result.taskExitCode = await workspaceTask(config.task);
+  }
+  if (config.jsonLanguage) {
+    await jsonLanguageWorkflow(config.jsonLanguage);
+    result.jsonLanguage = true;
   }
   await writeFile(config.result + '.tmp', JSON.stringify(result) + '\n', {
     encoding: 'utf8',

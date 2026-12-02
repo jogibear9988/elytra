@@ -151,6 +151,30 @@ output written before process cleanup, so shutdown messages cannot be
 mistaken for a startup milestone. The same extension, editor and terminal
 assertions still decide acceptance.
 
+## JSON language extension acceptance
+
+The editor acceptance fixture can load the original desktop JSON extension
+from the same Code-OSS pin. The preparation command copies the pinned source,
+installs its frozen production dependencies without lifecycle scripts, and
+compiles its original client and server entries. The extension stays in a
+separate development workspace.
+
+```sh
+python3 tooling/code_oss/prepare_json_language_extension.py \
+  --source build/code-oss-source --output build/code-oss-json-extension
+python3 tooling/tests/test_code_oss_workbench.py \
+  --stage build/code-oss-app --firefly build/renderer/bin/firefly-view-offscreen \
+  --extension-format commonjs --sample-entry \
+  --json-language-extension build/code-oss-json-extension/extensions/json-language-features
+```
+
+The optional check opens a JSON document with an inline schema, observes a
+schema error, edits the document, checks that the diagnostic clears, resolves
+symbols through Code-OSS and verifies the saved file. The fixture uses an
+isolated profile with downloads of JSON schemas disabled. This focused check
+passed on macOS ARM64 with the offscreen runtime. The extension is prepared
+separately for the check and awaits integration into the distributable sample.
+
 ## Workspace file watching
 
 The native sample uses the pinned `@parcel/watcher` package wrapper and

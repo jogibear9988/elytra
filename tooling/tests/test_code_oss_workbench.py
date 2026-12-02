@@ -304,6 +304,7 @@ def prepare(
     native_title_bar=True,
     workspace_reload=False,
     workspace_task=False,
+    json_language_extension=None,
 ):
     marker = state / ".elytra-owned.json"
     if not state.exists():
@@ -339,6 +340,15 @@ def prepare(
     }
     if native_title_bar:
         settings["window.titleBarStyle"] = "native"
+    if json_language_extension:
+        settings["telemetry.telemetryLevel"] = "off"
+        settings["json.schemaDownload.enable"] = False
+        settings["json.schemas"] = [
+            {
+                "fileMatch": ["/owned-language.json"],
+                "schema": {"type": "object", "properties": {"editorSymbol": {"type": "number"}}},
+            }
+        ]
     write_json(user / "settings.json", settings)
     for name in ("extension.mjs", "extension.cjs", "commonjs-helper.cjs", "tests.mjs"):
         (extension / name).write_bytes((FIXTURE / name).read_bytes())
@@ -439,6 +449,17 @@ def prepare(
             },
         )
         config["task"] = {"label": label, "output": str(output), "text": text + "\n"}
+    if json_language_extension:
+        language_document = edit_workspace / "owned-language.json"
+        initial_json = json.dumps({"editorSymbol": nonce, "testMarker": nonce}) + "\n"
+        fixed_json = json.dumps({"editorSymbol": 32, "repairedMarker": nonce}) + "\n"
+        language_document.write_text(initial_json, encoding="utf-8")
+        config["jsonLanguage"] = {
+            "extension": str(json_language_extension),
+            "document": str(language_document),
+            "initial": initial_json,
+            "expected": fixed_json,
+        }
     if terminal:
         config.update(
             terminal=True,
@@ -456,6 +477,9 @@ def prepare(
     for option, directory in storage.items():
         command.extend([option, str(directory)])
     command.extend(["--extensionDevelopmentPath", str(extension)])
+    if json_language_extension:
+        command.extend(["--extensionDevelopmentPath", str(json_language_extension)])
+        command.extend(["--enable-proposed-api", "vscode.json-language-features"])
     if workspace_switch:
         command.extend(["--enable-proposed-api", "elytra-owned.workbench-acceptance"])
     # The upstream extension-test lifecycle kills the entire app when the
@@ -562,6 +586,11 @@ def main():
         help="Run a real workspace process task and verify its exit and output",
     )
     parser.add_argument(
+        "--json-language-extension",
+        type=Path,
+        help="Exercise the original desktop JSON extension from a prepared source build",
+    )
+    parser.add_argument(
         "--startup-diagnostics",
         action="store_true",
         help="Enable and report allowlisted native protocol milestones before process cleanup",
@@ -593,6 +622,20 @@ def main():
         parser.error("--workspace-reload requires --workspace-switch")
     if args.workspace_task and not args.workspace_switch:
         parser.error("--workspace-task requires --workspace-switch")
+    json_language_extension = None
+    if args.json_language_extension:
+        json_language_extension = args.json_language_extension.resolve(strict=True)
+        manifest = json.loads((json_language_extension / "package.json").read_text())
+        if (
+            manifest.get("publisher") != "vscode"
+            or manifest.get("name") != "json-language-features"
+            or manifest.get("main") != "./client/out/node/jsonClientMain"
+            or not (json_language_extension / "client/out/node/jsonClientMain.js").is_file()
+            or not (json_language_extension / "server/out/node/jsonServerMain.js").is_file()
+        ):
+            parser.error(
+                "--json-language-extension requires the compiled desktop JSON client and server"
+            )
     bundle_runtime = None
     if args.bundle:
         if sys.platform != "darwin" or args.stage or args.sample_entry:
@@ -660,6 +703,7 @@ def main():
             native_title_bar=not args.default_title_bar,
             workspace_reload=args.workspace_reload,
             workspace_task=args.workspace_task,
+            json_language_extension=json_language_extension,
         )
         if args.bundle:
             # Launcher owns --electron-compat and the sealed main.mjs prefix.
@@ -911,6 +955,18 @@ def main():
             if result.get("taskExitCode") != 19 or task_bytes != config["task"]["text"].encode():
                 raise RuntimeError("Independent native workspace task verification failed")
             task_result = {"taskExitCode": 19, "taskSha256": hashlib.sha256(task_bytes).hexdigest()}
+        json_result = {}
+        if json_language_extension:
+            json_bytes = Path(config["jsonLanguage"]["document"]).read_bytes()
+            if (
+                result.get("jsonLanguage") is not True
+                or json_bytes != config["jsonLanguage"]["expected"].encode()
+            ):
+                raise RuntimeError("Independent JSON language editor acceptance failed")
+            json_result = {
+                "jsonLanguage": True,
+                "jsonDocumentSha256": hashlib.sha256(json_bytes).hexdigest(),
+            }
         terminal_bytes = None
         if args.terminal:
             if (
@@ -945,6 +1001,7 @@ def main():
                     else {}
                 ),
                 **task_result,
+                **json_result,
                 "nonce": config["nonce"],
                 "savedSha256": hashlib.sha256(config["expected"].encode()).hexdigest(),
                 **(
@@ -977,6 +1034,10 @@ def main():
             print("PASS actual CodeOSS external file reload")
         if args.workspace_task:
             print("PASS actual CodeOSS workspace process task, exit19 and independent readback")
+        if json_language_extension:
+            print(
+                "PASS original CodeOSS JSON extension, schema diagnostics, symbol queries and save"
+            )
         if args.parent_liveness:
             print("PASS actual CodeOSS parent liveness across three timed API continuations")
         if args.terminal:

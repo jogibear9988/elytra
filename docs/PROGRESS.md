@@ -22623,3 +22623,22 @@ The local Node/Mite fork differential passed an extensionless ESM child in
 a real type:module package, preserved argv and module URL, and checked exact
 file precedence. The real compiled JSON language server also passed
 initialize and shutdown over an extensionless IPC fork under Node and Mite.
+
+## Verify the original Code-OSS JSON language client in the editor
+
+A repeatable preparation command builds the original pinned desktop
+JSON client and server with frozen production dependencies, lifecycle
+scripts disabled and the upstream source untouched. The workbench gate
+accepts the resulting development extension as an optional input.
+
+The focused macOS ARM64 offscreen run exercised the real extension and
+its Fork IPC language server. The editor displayed the inline-schema
+number diagnostic, accepted the fix, cleared the diagnostic and asked
+the server for symbols including the newly renamed property. The test
+parent independently verified the saved JSON bytes. Firefly exited
+zero, one cleanup signal was needed and every observed child stopped.
+The broader combined run timed out before the original workspace
+transition, so its combined coverage remains open. No extension was
+added to the distributable sample.
+
+All 173 local runtime suites and documentation link checks passed.
