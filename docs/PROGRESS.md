@@ -22483,3 +22483,20 @@ The embedded idle-GC fixture now retains only weak references to an
 ordinary Error and a custom stack result that itself references the
 error. Both references cleared after idle collection. The complete
 Node, Mite CLI and embedded stack differential passed with this case.
+
+## Re-run the sealed Code-OSS workbench with ordinary error stacks
+
+The refreshed macOS ARM64 offscreen runtime and a freshly sealed
+Code-OSS sample passed the original CommonJS extension workflow.
+The same-window folder switch, both search modes, settings, physical
+save, external reload and owned Bash terminal all passed. The native
+process exited zero with no forced cleanup and the diagnostic report
+recorded no owned extension-host exits. This run does not establish
+the cause of the earlier intermittent failure. The generated sample
+and acceptance profile were removed while preserving Finder metadata
+and compact test evidence.
+
+The optimized macOS candidate with the runtime change and its GC
+regression is queued in 46852735823. Native Linux and Windows runtime
+runs for the production change are queued in 46852166632 and
+46852166631.
