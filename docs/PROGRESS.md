@@ -21174,3 +21174,16 @@ The targeted macOS ARM64 test passed with the existing Release Firefly
 SDK and pristine Ladybird 677f1ade2, including both real SIGABRT paths,
 recovery, annotation separation and clean-exit cleanup. Hosted package
 and relocation gates remain required for release.
+
+## Keep the selected-file callback declaration consistent across the Windows DLL
+
+Native Windows renderer run 46765316767 failed to compile both file-origin
+fixtures. The friend declaration for did_select omitted the export attribute
+of its existing namespace declaration. Both declarations now use WEB_API,
+matching the worker-scope declarations. Ladybird and the selected-file
+provenance logic are unchanged.
+
+Clang with the Windows x64 MSVC target reproduced the original inconsistent
+dllimport error from the declarations. The updated declarations passed in
+both DLL producer and consumer modes. The full hosted Windows renderer
+run is still required.

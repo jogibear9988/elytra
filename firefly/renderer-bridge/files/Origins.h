@@ -39,7 +39,7 @@ public:
     ~Selection();
 
 private:
-    friend void did_select(
+    friend WEB_API void did_select(
         Web::DOM::Document&, Web::HTML::SelectedFile const&, Web::FileAPI::File&);
 
     Selection(Vector<String>, Vector<String>, Span<Web::HTML::SelectedFile>);
