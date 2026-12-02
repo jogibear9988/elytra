@@ -22,6 +22,13 @@ folder the active Explorer workspace. That manual check used the native
 title-bar profile. The latest default-title fixture changes folders through
 the public VS Code API.
 
+A later macOS ARM64 offscreen run exercised filename and text search in the
+second folder. The original workspace API returned the Unicode filename and
+the exact test text with its include and exclude globs applied. The CommonJS
+extension also edited and saved the file and passed the timed parent-liveness
+checks. The app exited normally and all observed child processes stopped.
+The hosted release jobs have yet to run this expanded fixture.
+
 ## Visible macOS launch checkpoint (2026-11-17)
 
 An actual Cocoa launch (PID2398) displays the Welcome workbench, Explorer/Search/

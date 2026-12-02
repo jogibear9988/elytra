@@ -19,7 +19,9 @@ CommonJS run. Both modes reuse the same owned profile and stage.
 `--workspace-switch` starts in one owned folder and calls the public
 `vscode.openFolder` command to request a second folder in the same window.
 The second extension host must see that folder and edit and save its fixture.
-The parent checks both native extension host identities and the trace ID of
+It also uses the original filename and text search APIs with include and exclude
+globs, a Unicode filename and a run-specific text query. The text search proposal
+is enabled for the fixture extension only. The parent checks both native extension host identities and the trace ID of
 the reused workbench window. This mode uses normal development-extension
 activation so unloading the original workspace can stop its extension host
 while the editor stays alive. This covers the editor transition after folder

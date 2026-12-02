@@ -326,6 +326,7 @@ def prepare(
     manifest["main"] = "./extension.cjs" if extension_format == "commonjs" else "./extension.mjs"
     if workspace_switch:
         manifest["activationEvents"] = ["onStartupFinished"]
+        manifest["enabledApiProposals"] = ["findTextInFiles"]
     write_json(extension / "package.json", manifest)
     nonce = str(uuid.uuid4())
     document = edit_workspace / "owned-workbench.txt"
@@ -360,10 +361,18 @@ def prepare(
     if parent_liveness:
         config["parentLiveness"] = True
     if workspace_switch:
+        search = edit_workspace / "owned-search"
+        search.mkdir(mode=0o700, exist_ok=True)
+        match = search / "Grüße # workspace.txt"
+        excluded = search / "excluded.txt"
+        nonmatching = search / "control.md"
+        for path in (match, excluded, nonmatching):
+            path.write_text(nonce + "\n", encoding="utf-8")
         config["workspaceSwitch"] = {
             "initialFolder": str(workspace),
             "targetFolder": str(edit_workspace),
             "record": str(state / "workspace-switch.json"),
+            "searchMatch": str(match),
         }
     if terminal:
         config.update(
@@ -382,6 +391,8 @@ def prepare(
     for option, directory in storage.items():
         command.extend([option, str(directory)])
     command.extend(["--extensionDevelopmentPath", str(extension)])
+    if workspace_switch:
+        command.extend(["--enable-proposed-api", "elytra-owned.workbench-acceptance"])
     # The upstream extension-test lifecycle kills the entire app when the
     # source extension host unloads. A normal activation must survive the switch.
     if not workspace_switch:
@@ -745,6 +756,8 @@ def main():
                 raise RuntimeError(
                     "No authenticated same-window folder switch and new extension host"
                 )
+            if result.get("workspaceSearch") is not True:
+                raise RuntimeError("The new host did not verify workspace file and text search")
         if not all(
             result.get(name) is True
             for name in (
@@ -781,7 +794,11 @@ def main():
                 "accepted": True,
                 "extensionFormat": args.extension_format,
                 "dns": result["dns"],
-                **({"workspaceSwitched": True} if args.workspace_switch else {}),
+                **(
+                    {"workspaceSwitched": True, "workspaceSearch": True}
+                    if args.workspace_switch
+                    else {}
+                ),
                 **({"parentLiveness": True} if args.parent_liveness else {}),
                 **(
                     {
@@ -808,6 +825,9 @@ def main():
         print("PASS actual CodeOSS extension host IPv4-first DNS and startup flag")
         if args.workspace_switch:
             print("PASS actual CodeOSS same-window folder switch and new extension host")
+            print(
+                "PASS actual CodeOSS workspace file and text search with include and exclude globs"
+            )
         if args.parent_liveness:
             print("PASS actual CodeOSS parent liveness across three timed API continuations")
         if args.terminal:

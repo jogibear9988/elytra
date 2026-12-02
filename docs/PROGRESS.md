@@ -21967,3 +21967,19 @@ starting the entry, and pending top-level await in the actual entry still
 exits 13. All 172 standalone suites, generated adapter reproduction and the
 pristine Ladybird check passed on macOS ARM64. Fresh Linux and Windows
 acceptance remains open.
+
+## Verify file and text search after a real Code-OSS workspace switch
+
+The Code-OSS acceptance extension runs the original workspace filename and
+text search APIs after opening the second folder. It verifies the only
+matching Unicode filename and the exact per-run text. Distinct controls
+exercise include and exclude globs. The proposed text-search API is enabled
+only in the fixture extension. No Code-OSS or Ladybird source change is
+needed for this workflow.
+
+The macOS ARM64 offscreen Release frontend passed against the sealed
+6531648f sample on Ladybird 677f1ade2, with a genuine CommonJS extension
+host, workspace switch, search, editor save and three timed parent-liveness
+continuations. Exit was zero, and all observed processes stopped with zero
+cleanup signals. Source style and syntax passed. Hosted Cocoa and other
+platforms still need to run the expanded acceptance.

@@ -140,6 +140,29 @@ export async function run() {
       });
     }
     check(folder === targetFolder, 'The target folder became the active workspace');
+    const matches = await vscode.workspace.findFiles(
+      new vscode.RelativePattern(folders[0], 'owned-search/*.txt'),
+      new vscode.RelativePattern(folders[0], 'owned-search/excluded.txt')
+    );
+    check(
+      matches.length === 1 && matches[0].fsPath === config.workspaceSwitch.searchMatch,
+      'Workspace file search includes the Unicode filename and excludes both controls'
+    );
+    const results = [];
+    await vscode.workspace.findTextInFiles(
+      { pattern: config.nonce },
+      {
+        include: new vscode.RelativePattern(folders[0], 'owned-search/*.txt'),
+        exclude: 'owned-search/excluded.txt'
+      },
+      (result) => results.push(result)
+    );
+    check(
+      results.length === 1 &&
+        results[0].uri.fsPath === config.workspaceSwitch.searchMatch &&
+        results[0].preview?.text.trim() === config.nonce,
+      'Workspace text search returned the exact contents in the matching file'
+    );
   }
   const uri = vscode.Uri.file(config.document);
   const document = await vscode.workspace.openTextDocument(uri);
@@ -181,6 +204,7 @@ export async function run() {
   };
   if (config.workspaceSwitch) {
     result.workspaceSwitched = true;
+    result.workspaceSearch = true;
   }
   if (config.parentLiveness === true) {
     // Original CodeOSS also polls its main-process PID once per second. Keep
