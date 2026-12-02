@@ -5,6 +5,21 @@ Status: **experimental**. The signed macOS ARM64 preview on Ladybird
 Broad desktop, extension and other-platform compatibility remain open.
 See the [packaging and launch guide](../guides/code-oss-packaging.md).
 
+## Current acceptance by workflow
+
+| Workflow | Verified behavior and scope |
+| --- | --- |
+| Native macOS ARM64 workbench | The signed preview launches with the default title bar. The packaged test edits and saves an owned file, switches folders and opens a Bash terminal. |
+| Workspace search and external edits | The refreshed macOS offscreen runtime finds files and text with include and exclude globs, persists a workspace setting and reloads an external atomic replacement. |
+| Extensions | The refreshed macOS offscreen workbench discovers and runs the CommonJS fixture through the original extension host. General extension and language-server compatibility remain open. |
+| Linux x64 | The native watcher component tracks recursive changes and moved subtrees. The native packaged workbench is pending. |
+| Windows x64 | The native watcher component passes file changes and snapshots. The complete desktop, sandbox and app packages are pending. |
+
+The focused workbench test uses a fresh owned profile and a pinned Code-OSS
+sample. See the [adaptation inventory](../guides/code-oss-adaptation.md) for
+changes required by the local desktop profile. The implementation checkpoints
+below retain the evidence and limitations of their individual runs.
+
 ## Local macOS launch on the refreshed Ladybird pin
 
 The fixture used the pinned `6531648f` sample through the packaged Cocoa
@@ -484,7 +499,11 @@ Any required application/runtime adaptation must be isolated and recorded; no
 claim that Microsoft's distributed VS Code binary or every extension runs follows
 from a future Code-OSS test.
 
-## Confirmed blockers and next acceptance gates
+## Original compatibility audit
+
+This table records the initial implementation gates and the component evidence
+available at that stage. See [current acceptance](#current-acceptance-by-workflow)
+for the later integrated workbench results.
 
 | Area | Observed upstream dependency | Elytra gap and required proof |
 | --- | --- | --- |
@@ -569,7 +588,10 @@ correlation, raw byte echo and default/invalid/duplicate denial controls. The la
 product helper receiver with epoch/document/PID validation and revocation. Public
 binary/event IPC has local acceptance; port handoff remains required for Code-OSS.
 
-## Implementation order
+## Bootstrap implementation checkpoints
+
+These checkpoints predate the integrated workbench acceptance at the top of
+this page.
 
 An [audited source overlay](../architecture/0105-code-oss-native-identity.md) now
 handles the first native identity checks without fabricating Node metadata.
@@ -649,17 +671,18 @@ callback delivery and automatic grants now pass actual public-window tests. Mode
 Response/file handlers and the unchanged protocol consumer now pass too. Required
 privileges, native policy integration and the remaining Code-OSS services stay open.
 
-Immediate execution order (each step needs real native acceptance):
+## Remaining workbench acceptance
 
-| Priority | Deliverable | Exit criterion |
-| --- | --- | --- |
-| 1 | Main continuation, utility forwarding and complete session policy | The real adapted entry now passes both permission setters and unchanged webRequest registrations. Real document/main HTTP/custom request enforcement passes locally; worker/unbound navigation and WebSocket scopes are deliberately limited, and active filters temporarily exclude utility processes. Native error/rejection delivery now passes real Node/Mite/host tests; startup passes ErrorTelemetry and initChannels, then reaches CodeWindow constructor option validation and stops at titleBarOverlay in the default profile; a supported native-titlebar settings profile now passes the disabled V8 cache adaptation, spellcheck:false and native zoomFactor, then rejects
-webPreferences.enableBlinkFeatures after passing the native autoplay option. Native hidden titlebar now passes an actual Cocoa renderer batch; background, size constraints and first-mouse policy have separate component acceptance. The macOS CPU event source now registers independently of an unpublished current value. Implement real window-option behavior, remaining runtime gaps and utility parent forwarding, then validate a workbench/open-edit-save run. Display capture and fresh platform permission/interception acceptance remain open. |
-| 2 | Utility-process and native port handoff | Build on the tested real utility fork/parentPort payload slice, then implement native utility/renderer event.ports transfer and demanded authentication forwarding. Preserve native endpoint/process/document binding and revocation; pass a real Code-OSS connection beyond the main-only Protocol gate |
-| 3 | Actual main-process bootstrap | Re-run the pinned entry after each blocker; implement required protocol, lifecycle and desktop services until real startup advances |
-| 4 | Workbench bridge | Required preload/events and bounded binary MessagePort delivery connect the real workbench to main services |
-| 5 | First usable desktop workspace | Real Code-OSS window opens, edits and saves files; file changes, settings and shutdown work |
-| 6 | Development workflows and platform gates | Extension host/LSP, terminal/PTY, full required protocol/worker/webview/remote and native services pass defined workflows, followed by native packaged acceptance on each OS |
+- Exercise tasks, language servers, Git integration and additional extensions
+  through the original public APIs. Verify task process lifecycle, output and
+  working directory with an independent parent.
+- Expand coverage for physical input, webviews and their worker resource path.
+  Keep optional display capture and unsupported remote services visible in the
+  [adaptation inventory](../guides/code-oss-adaptation.md).
+- Reproduce the intermittent extension-host exit and verify its cause. Successful
+  local runs establish the listed workflows for those runs.
+- Repeat the macOS workflow in hosted release archives and establish native
+  Linux and Windows packaged workbench acceptance independently.
 
 HTTP/2/3, additional example breadth and visual website work remain behind this
 path unless a real Code-OSS trace makes one of them necessary. The sequence below

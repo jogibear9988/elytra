@@ -41,7 +41,7 @@ no Node, V8, Chromium or WSL runtime fallback is permitted by the specification.
 Priority updated 2026-11-07 at the user's request: general compatibility work should
 advance actual Code-OSS startup and developer workflows first. This does not remove
 native Windows/Linux, Designer, security, packaging or documentation requirements.
-The [Code-OSS milestones](compatibility/vscode.md#implementation-order) distinguish
+The [Code-OSS milestones](compatibility/vscode.md#remaining-workbench-acceptance) distinguish
 a running workbench from full workspace, extension and terminal acceptance.
 
 ## Planned HTTP/2 and HTTP/3

@@ -22541,3 +22541,10 @@ Linux and Windows scheduling acceptance remains pending.
 The independent optimized macOS release candidate with the title-bar
 fixture fix is run 46854306410. Its matching Linux and Windows runtime
 runs are 46855649672 and 46855649869.
+
+## Align the Code-OSS reference with integrated acceptance
+
+The compatibility page now opens with the verified macOS package,
+offscreen workspace and native watcher coverage. It puts the initial
+startup blockers in historical context and keeps the remaining task,
+extension, webview, platform and archive checks visible.
