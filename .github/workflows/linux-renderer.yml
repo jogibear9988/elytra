@@ -234,6 +234,10 @@ jobs:
         run: |
           set -o pipefail
           xvfb-run -a -s '-screen 0 1280x800x24' cmake --build build/linux-renderer --target check-firefly-file-access-sessions check-firefly-file-access check-firefly-opfs-wpt check-firefly-cssom-view --parallel 3 2>&1 | tee build/linux-renderer-file-access.log
+      - name: Hidden native window constraints and always-on-top state
+        run: |
+          set -o pipefail
+          cmake --build build/linux-renderer --target check-firefly-window-constraints --parallel 3 2>&1 | tee build/linux-renderer-window-constraints.log
       - name: Genuine DOM port consumption and isolated X11 utility relay
         env:
           QT_QPA_PLATFORM: xcb

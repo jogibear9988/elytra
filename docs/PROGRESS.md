@@ -22369,3 +22369,22 @@ including settings, external file reload, three parent-liveness checks
 and the Bash terminal. No exception was captured and the app exited
 normally with zero cleanup signals. The uninstrumented reliability
 issue remains open. Compact sanitized evidence was preserved.
+
+## Expose the native always-on-top window hint
+
+The Code-OSS workbench called isAlwaysOnTop on the main window during
+startup and workspace navigation. Firefly now reads the Qt window hint,
+accepts the alwaysOnTop constructor option and provides the default
+floating setter and change event. The native setter preserves window
+state and leaves hidden windows hidden. Wayland and custom stacking
+levels report unsupported.
+
+The C++ bridge sources passed compilation checks against the pinned Qt
+and Ladybird SDK. The dedicated hidden Electron fixture passed the
+constructor, state transitions and preserved size. The corresponding
+Firefly fixture is wired into the Linux renderer and macOS package
+checks. Firefly runtime and desktop stacking verification are pending.
+
+Two additional monitored macOS Code-OSS runs passed with no captured
+exception after the two uninstrumented extension-host exits. This
+window API repairs a separate missing method found in those logs.

@@ -25,6 +25,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/WebContentPage.h>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <UI/Qt/StringUtils.h>
@@ -34,6 +35,11 @@
 
 namespace Firefly {
 using BridgeDetail::text;
+
+static bool topmost_supported()
+{
+    return !QGuiApplication::platformName().startsWith(QStringLiteral("wayland"));
+}
 
 GC::Ref<JS::Object> Bridge::Impl::install()
 {
@@ -125,7 +131,7 @@ GC::Ref<JS::Object> Bridge::Impl::install()
     host->define_native_function(realm, "replyIpc"_utf16,
         native_binding<&Impl::native_host_reply_ipc>(), 6, JS::default_attributes);
     host->define_native_function(realm, "create"_utf16, native_binding<&Impl::native_host_create>(),
-        18, JS::default_attributes);
+        19, JS::default_attributes);
     host->define_native_function(realm, "destroy"_utf16,
         native_binding<&Impl::native_host_destroy>(), 1, JS::default_attributes);
     host->define_native_function(realm, "destroyNow"_utf16,
@@ -169,6 +175,10 @@ GC::Ref<JS::Object> Bridge::Impl::install()
         native_binding<&Impl::native_host_minimized>(), 1, JS::default_attributes);
     host->define_native_function(realm, "maximized"_utf16,
         native_binding<&Impl::native_host_maximized>(), 1, JS::default_attributes);
+    host->define_native_function(realm, "windowAlwaysOnTop"_utf16,
+        native_binding<&Impl::native_host_window_always_on_top>(), 1, JS::default_attributes);
+    host->define_native_function(realm, "setWindowAlwaysOnTop"_utf16,
+        native_binding<&Impl::native_host_set_window_always_on_top>(), 2, JS::default_attributes);
     host->define_native_function(
         realm, "pid"_utf16, native_binding<&Impl::native_host_pid>(), 1, JS::default_attributes);
     host->define_native_function(realm, "windowFullScreen"_utf16,
@@ -346,6 +356,13 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_create(JS::VM& vm)
     if (title_bar_overlay && !hidden_title_bar)
         return preload_error(vm, "ERR_FIREFLY_UNSUPPORTED_API",
             "Title bar overlay requires the Cocoa hidden title bar"sv);
+    auto topmost = vm.argument(18);
+    if (!topmost.is_undefined() && !topmost.is_boolean())
+        return preload_error(vm, "ERR_INVALID_ARG_TYPE", "alwaysOnTop must be a boolean"sv);
+    bool always_on_top = topmost.is_boolean() && topmost.as_bool();
+    if (always_on_top && !topmost_supported())
+        return preload_error(vm, "ERR_FIREFLY_UNSUPPORTED_API",
+            "Always-on-top windows are unavailable on Wayland"sv);
 
     auto first_mouse = vm.argument(12);
     if (!first_mouse.is_undefined()) {
@@ -372,7 +389,7 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_create(JS::VM& vm)
         background, limits,
         first_mouse.is_undefined() ? Optional<bool> {} : Optional<bool> { first_mouse.as_bool() },
         hidden_title_bar, zoom_factor, autoplay_policy, title_bar_overlay,
-        TRY(read_partition(vm, 17)));
+        TRY(read_partition(vm, 17)), always_on_top);
     if (id.has<WindowCreationError>()) {
         if (id.get<WindowCreationError>() == WindowCreationError::TitleBarPolicy)
             return preload_error(vm, "ERR_FIREFLY_WINDOW_TITLE_BAR",
@@ -545,6 +562,39 @@ JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_minimized(JS::VM& vm)
 JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_maximized(JS::VM& vm)
 {
     return JS::Value(TRY(window_state(vm))->window->isMaximized());
+}
+
+JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_window_always_on_top(JS::VM& vm)
+{
+    auto& window = *TRY(window_state(vm))->window;
+    if (!topmost_supported())
+        return preload_error(vm, "ERR_FIREFLY_UNSUPPORTED_API",
+            "Always-on-top windows are unavailable on Wayland"sv);
+    return JS::Value(window.windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+}
+
+JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_set_window_always_on_top(JS::VM& vm)
+{
+    auto& window = *TRY(window_state(vm))->window;
+    auto flag = vm.argument(1);
+    if (!flag.is_boolean())
+        return preload_error(vm, "ERR_INVALID_ARG_TYPE", "alwaysOnTop must be a boolean"sv);
+    if (!topmost_supported())
+        return preload_error(vm, "ERR_FIREFLY_UNSUPPORTED_API",
+            "Always-on-top windows are unavailable on Wayland"sv);
+    if (window.windowFlags().testFlag(Qt::WindowStaysOnTopHint) == flag.as_bool())
+        return JS::Value(false);
+
+    // Qt hides the widget while replacing its native flags. Restore visibility
+    // only for a window that was visible, and preserve its previous window state.
+    bool visible = window.isVisible();
+    auto state = window.windowState();
+    window.setWindowFlag(Qt::WindowStaysOnTopHint, flag.as_bool());
+    if (window.windowState() != state)
+        window.setWindowState(state);
+    if (visible && !window.isVisible())
+        window.show();
+    return JS::Value(true);
 }
 
 JS::ThrowCompletionOr<JS::Value> Bridge::Impl::native_host_pid(JS::VM& vm)

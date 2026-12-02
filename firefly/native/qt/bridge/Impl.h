@@ -474,7 +474,7 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
         u32 background_rgb = 0xffffff, WindowLimits const& limits = {},
         Optional<bool> first_mouse = {}, bool hidden_title_bar = false, double zoom_factor = 1.0,
         Autoplay::Policy autoplay_policy = Autoplay::Policy::UpstreamDefault,
-        bool title_bar_overlay = false, int partition = 0);
+        bool title_bar_overlay = false, int partition = 0, bool always_on_top = false);
 
     // Preload file/source budgets are checked before configuring the native session.
     JS::Completion preload_error(JS::VM&, char const* code, StringView message);
@@ -545,6 +545,10 @@ struct Bridge::Impl : public Mite::NativeCaptureOwner<Bridge::Impl> {
     JS::ThrowCompletionOr<JS::Value> native_host_minimized(JS::VM&);
 
     JS::ThrowCompletionOr<JS::Value> native_host_maximized(JS::VM&);
+
+    JS::ThrowCompletionOr<JS::Value> native_host_window_always_on_top(JS::VM&);
+
+    JS::ThrowCompletionOr<JS::Value> native_host_set_window_always_on_top(JS::VM&);
 
     JS::ThrowCompletionOr<JS::Value> native_host_pid(JS::VM&);
 

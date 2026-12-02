@@ -66,6 +66,7 @@ show:true is also supported.
 | setSize(width, height[, animate = false]) | undefined; dimensions as above; truthy animate rejects as unsupported |
 | minimize(), maximize(), unmaximize(), restore() | undefined; native state transitions |
 | isMinimized(), isMaximized() | boolean; native state queries |
+| isAlwaysOnTop(), setAlwaysOnTop(flag) | Read or change Qt's native stay-on-top window hint |
 | getSize() | [width, height] from native window |
 | getBounds(), getContentBounds() | Fresh native outer/client `{x, y, width, height}` DIP rectangles |
 | setBounds(rect[, animate = false]) | Partial outer rectangle; preserve omitted fields |
@@ -350,6 +351,17 @@ maximized state must not be inferred solely from isVisible or from window size.
 in Qt's native window system, or null when none is active. Instance `isFocused()`
 queries that same native activation state. Focus is not inferred from cached
 JavaScript events or from whether a window is merely visible.
+
+### Always-on-top windows
+
+Set `alwaysOnTop: true` in the constructor or call
+`window.setAlwaysOnTop(true)` to request the default floating level.
+`window.isAlwaysOnTop()` reads the current native window hint.
+Changing it emits `always-on-top-changed` with the event and the new boolean.
+The setter preserves a hidden window's visibility and the current minimize
+or maximize state. The desktop window manager controls actual stacking.
+Custom levels, relative offsets and Wayland requests fail explicitly.
+[Electron reference](https://www.electronjs.org/docs/latest/api/browser-window#winsetalwaysontopflag-level-relativelevel)
 
 ### Fullscreen queries and native handles
 

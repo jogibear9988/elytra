@@ -16,6 +16,9 @@ if(TARGET firefly-view-offscreen)
             "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_window_constraints.py"
             --firefly "$<TARGET_FILE:firefly-view-offscreen>" --native-probe
             "$<TARGET_FILE:firefly-window-constraints-probe>"
+        COMMAND
+            "${Python3_EXECUTABLE}" "${FIREFLY_SOURCE_DIR}/tooling/tests/test_window_constraints.py"
+            --firefly "$<TARGET_FILE:firefly-view-offscreen>" --topmost
         DEPENDS firefly-view-offscreen firefly-window-constraints-probe
         VERBATIM)
 endif()

@@ -78,13 +78,15 @@ Variant<int, Bridge::Impl::WindowCreationError> Bridge::Impl::create(int width, 
     QString const& title, bool show, bool frame, Optional<Preload> preload, bool use_content_size,
     Optional<int> x, Optional<int> y, u32 background_rgb, WindowLimits const& limits,
     Optional<bool> first_mouse, bool hidden_title_bar, double zoom_factor,
-    Autoplay::Policy autoplay_policy, bool title_bar_overlay, int partition)
+    Autoplay::Policy autoplay_policy, bool title_bar_overlay, int partition, bool always_on_top)
 {
     Tracing::Recorder::Scope scope(tracing, "firefly.window", "create");
     if (stopping || windows.size() >= 256 || !WindowSizeConstraints::valid(limits))
         return WindowCreationError::Geometry;
     auto id = next_id++;
     auto* window = new ChromeWindow(frame, hidden_title_bar);
+    if (always_on_top)
+        window->setWindowFlag(Qt::WindowStaysOnTopHint);
     window->setWindowTitle(title);
     window->resize(width, height);
     if (hidden_title_bar && !configure_title_bar(*window, true)) {

@@ -9152,6 +9152,7 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
           "title",
           "show",
           "frame",
+          "alwaysOnTop",
           "backgroundColor",
           "experimentalDarkMode",
           "acceptFirstMouse",
@@ -9169,6 +9170,7 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
       const title = options.title ?? "Firefly";
       const show = options.show ?? true;
       const frame = options.frame ?? true;
+      const alwaysOnTop = options.alwaysOnTop ?? false;
       const useContentSize = options.useContentSize ?? false;
       const limits = geometry.initialConstraints(options);
       const constraintWire = JSON.stringify(limits);
@@ -9195,6 +9197,9 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
       }
       if (typeof useContentSize !== "boolean") {
         throw error("ERR_INVALID_ARG_TYPE", "useContentSize must be a boolean");
+      }
+      if (typeof alwaysOnTop !== "boolean") {
+        throw error("ERR_INVALID_ARG_TYPE", "alwaysOnTop must be a boolean");
       }
       if (typeof title !== "string" || typeof show !== "boolean" || typeof frame !== "boolean") {
         throw error("ERR_INVALID_ARG_TYPE", "Invalid title/show option");
@@ -9224,7 +9229,8 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
           prefs.zoomFactor,
           prefs.autoplayPolicy,
           titleBarOverlay,
-          prefs.selection.id
+          prefs.selection.id,
+          alwaysOnTop
         )
       });
       this.webContents = new WebContents(this, contentsToken, prefs.selection.session);
@@ -9332,6 +9338,22 @@ function createFireflyApi(native, EventEmitter, paths, urls, files, streams, tra
     isMaximized() {
       alive(this);
       return native.maximized(this.id);
+    }
+    isAlwaysOnTop() {
+      alive(this);
+      return native.windowAlwaysOnTop(this.id);
+    }
+    setAlwaysOnTop(flag, level, relativeLevel) {
+      alive(this);
+      if (typeof flag !== "boolean") {
+        throw error("ERR_INVALID_ARG_TYPE", "always-on-top flag must be a boolean");
+      }
+      if (level !== void 0 && level !== "floating" || (relativeLevel ?? 0) !== 0) {
+        unsupported("BrowserWindow custom always-on-top level");
+      }
+      if (native.setWindowAlwaysOnTop(this.id, flag)) {
+        this.emit("always-on-top-changed", event(), flag);
+      }
     }
     isFullScreen() {
       alive(this);

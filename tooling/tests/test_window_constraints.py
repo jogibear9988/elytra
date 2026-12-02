@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--firefly", type=Path)
     parser.add_argument("--electron", type=Path)
     parser.add_argument("--platform", choices=["offscreen", "cocoa"], default="offscreen")
+    parser.add_argument("--topmost", action="store_true", help="Run the hidden window hint test")
     parser.add_argument(
         "--native-probe",
         type=Path,
@@ -25,6 +26,8 @@ def main():
     args = parser.parse_args()
     if args.platform == "cocoa" and (sys.platform != "darwin" or args.native_probe):
         parser.error("Cocoa requires macOS and the public Firefly executable only")
+    if args.topmost and args.native_probe:
+        parser.error("The topmost test uses the public Firefly or Electron executable")
     if not args.firefly and not args.electron and not args.native_probe:
         parser.error("Require --firefly, --electron and/or --native-probe")
     with tempfile.TemporaryDirectory(prefix="elytra-constraints-public-") as temporary:
@@ -39,11 +42,8 @@ def main():
             directory.mkdir()
             (directory / "config").mkdir()
             native = label.startswith("Firefly native")
-            source = (
-                ROOT
-                / "firefly/tests/window-constraints"
-                / ("native.mjs" if native else "public.mjs")
-            ).read_text()
+            fixture = "topmost.mjs" if args.topmost else "native.mjs" if native else "public.mjs"
+            source = (ROOT / "firefly/tests/window-constraints" / fixture).read_text()
             if label.startswith("Electron"):
                 source = source.replace("from 'firefly'", "from 'electron'")
             (directory / "public.mjs").write_text(source)
@@ -81,12 +81,16 @@ def main():
                         "PASS public constraints minimum wins conflicts remembered maximum and unchanged setter bounds",
                     ]
                 )
+                if args.topmost:
+                    markers = [
+                        "PASS public native always-on-top state, hidden visibility and preserved size"
+                    ]
                 assert process.returncode == 0 and all(marker in stdout for marker in markers), (
                     process.returncode,
                     stdout,
                     stderr,
                 )
-                if label.startswith("Firefly") and not native:
+                if label.startswith("Firefly") and not native and not args.topmost:
                     assert (
                         "PASS Firefly constraints strict bounded inputs fail before native admission or mutation"
                         in stdout
