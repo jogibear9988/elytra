@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const base = fileURLToPath(import.meta.url);
 const fixture = path.dirname(base);
-const project = path.join(fixture, 'package.json');
+const project = path.toNamespacedPath(path.join(fixture, 'package.json'));
+
+const scopeOf = (name) => path.toNamespacedPath(path.join(fixture, name, 'package.json'));
 
 const rootOf = (name) => path.join(fixture, 'node_modules', name, 'package.json');
 
@@ -20,20 +22,14 @@ assert.equal(findPackageJSON('manifestless', import.meta.url), rootOf('manifestl
 assert.equal(findPackageJSON('fs', import.meta.url), rootOf('fs'));
 assert.equal(
   findPackageJSON('internal-self/private', new URL('./self/entry.mjs', import.meta.url)),
-  path.join(fixture, 'self', 'package.json')
+  scopeOf('self')
 );
-assert.equal(
-  findPackageJSON('./nested/bad-source.mjs', base),
-  path.join(fixture, 'nested', 'package.json')
-);
+assert.equal(findPackageJSON('./nested/bad-source.mjs', base), scopeOf('nested'));
 assert.equal(findPackageJSON('./nested', new URL(import.meta.url)), project);
-assert.equal(
-  findPackageJSON('./nested/', import.meta.url),
-  path.join(fixture, 'nested', 'package.json')
-);
+assert.equal(findPackageJSON('./nested/', import.meta.url), scopeOf('nested'));
 assert.equal(
   findPackageJSON(new URL('./nested/bad-source.mjs?cache=off#file', import.meta.url)),
-  path.join(fixture, 'nested', 'package.json')
+  scopeOf('nested')
 );
 assert.equal(
   findPackageJSON(new URL('../outside/entry.mjs', import.meta.url)),
@@ -46,10 +42,7 @@ const hook = registerHooks({
   }
 });
 try {
-  assert.equal(
-    findPackageJSON('./nested/bad-source.mjs', import.meta.url),
-    path.join(fixture, 'nested', 'package.json')
-  );
+  assert.equal(findPackageJSON('./nested/bad-source.mjs', import.meta.url), scopeOf('nested'));
   assert.equal(
     findPackageJSON('fixture-dependency', import.meta.url),
     rootOf('fixture-dependency')

@@ -99,6 +99,19 @@ JS::ThrowCompletionOr<Optional<fs::path>> ModuleLoader::package_scope(fs::path c
     return Optional<fs::path> {};
 }
 
+// Node's native scope readers return extended-length paths on Windows.
+static fs::path discovered_manifest_path(fs::path const& directory)
+{
+    auto manifest = directory / "package.json";
+#ifdef _WIN32
+    // File module URLs are limited to local drive paths. Bare npm candidates
+    // use a separate URL-derived result and keep their original spelling.
+    return path_from_utf8(R"(\\?\)" + path_string(manifest));
+#else
+    return manifest;
+#endif
+}
+
 JS::ThrowCompletionOr<fs::path> ModuleLoader::find_package_manifest(
     std::string const& specifier, std::string const& base)
 {
@@ -138,7 +151,7 @@ JS::ThrowCompletionOr<fs::path> ModuleLoader::find_package_manifest(
                 auto exports = config->as_object().get("exports"sv);
                 if (self.has_value() && string(*self) == name && exports.has_value()
                     && !exports->is_null())
-                    return *scope / "package.json";
+                    return discovered_manifest_path(*scope);
             }
         }
 
@@ -157,7 +170,7 @@ JS::ThrowCompletionOr<fs::path> ModuleLoader::find_package_manifest(
         return error("ERR_INVALID_URL_SCHEME", "The URL must be of scheme file", true);
     auto target = url_path(resolved);
     if (auto scope = TRY(package_scope(target)); scope.has_value())
-        return *scope / "package.json";
+        return discovered_manifest_path(*scope);
     // Node 24's nearest-package reader falls back to the resolved path.
     return target;
 }

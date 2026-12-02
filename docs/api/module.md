@@ -291,8 +291,10 @@ The lookup uses the built-in resolver independently of registered hooks.
 It performs filesystem lookup without evaluating the requested module.
 Bare lookup can return the candidate manifest path for an installed directory
 without a manifest. Local lookup without a parent manifest returns the
-resolved target path, matching the tested Node 24 behavior. Missing local
-files and missing packages throw ERR_MODULE_NOT_FOUND. The current API is
+resolved target path, matching Node 24. On Windows, self-reference and
+nearest-scope results carry the extended-length path prefix. A bare dependency
+lookup preserves its ordinary drive path. Missing local files and missing
+packages throw ERR_MODULE_NOT_FOUND. The current API is
 limited to local volumes and rejects package-import aliases such as `#config`
 and non-file target protocols. See the [Node 24.15 reference](https://github.com/nodejs/node/blob/v24.15.0/doc/api/module.md#modulefindpackagejsonspecifier-base).
 

@@ -21855,3 +21855,17 @@ host passed the data-source transform fixture. The original data-module
 differential and quota checks, an oversized transformed UTF-8 test with retry,
 all 172 local suites and 28,551 documentation links passed on macOS ARM64.
 Native acceptance of the data load hooks remains open.
+
+## Match Windows package-manifest path spelling
+
+Windows run 46792766788 compiled successfully after the USERPROFILE fix
+and passed 168 of 169 suites. The manifest differential reached Node
+24.22.3 and found that native Windows scope searches return an
+extended-length path. Mite now uses that spelling for self-reference and
+nearest-scope manifests while leaving ordinary bare dependency candidates
+in drive-path form. The differential fixture checks exact spelling on each
+platform.
+
+Node 24.15, standalone Mite and the embedded host passed the updated
+module fixture on macOS ARM64. A fresh native Windows run must verify both
+manifest lookup and the remaining Windows startup module-path fixture.
