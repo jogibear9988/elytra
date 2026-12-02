@@ -21778,3 +21778,12 @@ nested manifests, missing paths, invalid configuration and hook bypass. The
 rebuilt Firefly Release host passed the same fixture. All 172 standalone suites,
 28,536 documentation link checks and the pristine Ladybird check passed on
 macOS ARM64. Native Linux and Windows acceptance for this API remains open.
+
+## Repair the Windows startup module-search build
+
+Windows run 46790500612 reported a compile failure at cfab36e8 because
+the pinned AK UTF-16 literal falls back to runtime construction for
+USERPROFILE. The environment key is now an ordinary constant object.
+A Clang syntax check against the pinned AK headers rejects the old
+declaration and compiles the replacement. Native Windows revalidation
+of startup module search remains open.

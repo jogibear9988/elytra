@@ -123,10 +123,10 @@ JS::ThrowCompletionOr<void> ModuleLoader::initialize_global_module_paths()
 {
 #ifdef _WIN32
     constexpr char separator = ';';
-    constexpr auto home_name = "USERPROFILE"_utf16;
+    auto const home_name = "USERPROFILE"_utf16;
 #else
     constexpr char separator = ':';
-    constexpr auto home_name = "HOME"_utf16;
+    auto const home_name = "HOME"_utf16;
 #endif
 
     auto as_path_bytes = [](JS::Value value) -> std::string {
