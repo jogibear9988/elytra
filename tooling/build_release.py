@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import compiler_cache
 from native_package.runtime_options import verify_libjs_revision
 from verify_release_artifacts import digest
 
@@ -147,6 +148,9 @@ def main():
     )
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument(
+        "--ccache", action="store_true", help="Reuse verified C/C++ compiler objects"
+    )
+    parser.add_argument(
         "--package-size-report",
         type=Path,
         help="Write measured bundle and archive bytes outside the verified release asset set",
@@ -167,6 +171,12 @@ def main():
         help="Use the C++ size optimization profile for both projects; keep all release gates",
     )
     args = parser.parse_args()
+    if args.ccache and sys.platform not in ("darwin", "linux"):
+        parser.error("Compiler-cache acceptance requires a macOS/Linux Ninja build")
+    try:
+        cache_options = compiler_cache.arguments(args.ccache)
+    except ValueError as error:
+        parser.error(str(error))
     if args.shared_openssl and (sys.platform != "darwin" or platform.machine() != "arm64"):
         parser.error("--shared-openssl currently requires native macOS ARM64")
     version_tag = args.tag or ("v" + args.snapshot)
@@ -199,6 +209,7 @@ def main():
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_TESTING=ON",
         f"-DCMAKE_TOOLCHAIN_FILE={ROOT}/build/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        *cache_options,
     ]
     if os.name == "nt":
         command.extend(["-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"])
@@ -207,6 +218,8 @@ def main():
     baseline_cpu = sys.platform == "darwin" and platform.machine() == "arm64"
     command.append(f"-DLADYBIRD_BASELINE_CPU_TARGET={'ON' if baseline_cpu else 'OFF'}")
     run(*command)
+    if args.ccache:
+        compiler_cache.check(build, "mite")
     if baseline_cpu:
         run(sys.executable, "tooling/check_macos_cpu.py", "--build", build)
     if args.optimize_size:
@@ -224,6 +237,8 @@ def main():
     renderer_options = (["--lto"] if args.lto else []) + (
         ["--optimize-size"] if args.optimize_size else []
     )
+    if args.ccache:
+        renderer_options.append("--ccache")
     if args.shared_openssl:
         renderer_options.append("--shared-openssl")
     if baseline_cpu:

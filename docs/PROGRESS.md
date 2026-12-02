@@ -22441,3 +22441,22 @@ The diagnostic controls rejected foreign process IDs, arbitrary text
 and trailing private data. Applying the same parser to the two retained
 macOS failures recovered exit code 7 in both cases. This improves the
 hosted failure evidence. The underlying intermittent exit remains open.
+
+## Reuse C/C++ objects across macOS release runs
+
+The macOS workflow enables ccache for standalone Mite and Firefly.
+It restores and saves a bounded object cache per pinned dependency
+set, size profile and OpenSSL mode. Both native build drivers verify
+the actual generated launchers, and the job records real hit/miss
+statistics. The release acceptance and upload gates still apply.
+
+On macOS ARM64, the real cache fixture passed cache-hit and
+header/source/flag invalidation checks. Standalone Release generation
+passed the M1 CPU baseline and -Oz checks with 287 cached C/C++
+commands. The native Firefly graph also verified 3,023 cached
+commands. The workflow shell and release-policy tests passed.
+A hosted warm-cache build time has yet to be measured.
+
+The c39be35c integrated standalone Mite build passed 169 Windows x64
+tests in run 46843479174, including the native file watcher suite.
+Desktop and release acceptance remain separate.

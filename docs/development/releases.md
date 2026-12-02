@@ -144,6 +144,13 @@ bytes. This is an experimental build selection, not a claim of a smaller or
 validated hosted binary before that particular job passes. Push builds retain
 the default optimization profile.
 
+The macOS workflow enables ccache for Mite and Firefly C/C++ compilation.
+The workflow verifies real cache hits and invalidation on source, header and
+flag changes, then checks the launchers in the generated Ninja commands.
+The cache retention limit is 2 GiB and the workflow keys it by the pinned
+dependencies, size profile and OpenSSL mode. The job reports actual cache
+statistics. Local release builds can opt in with `--ccache`.
+
 macOS concurrency groups distinguish the source ref/tag, push versus manual
 request and size/shared-provider profile. A later ordinary push can therefore
 replace another queued ordinary snapshot, while preserving an explicitly queued

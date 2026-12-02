@@ -47,6 +47,8 @@ jobs:
     env:
       VCPKG_MAX_CONCURRENCY: '3'
       CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      CCACHE_DIR: ${{ github.workspace }}/build/compiler-cache
+      CCACHE_CONFIGPATH: ${{ github.workspace }}/tooling/compiler-cache.conf
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -72,7 +74,7 @@ jobs:
       - name: Validate generated M1 command policy
         run: python tooling/tests/test_macos_cpu.py
       - name: Native build prerequisites
-        run: brew install cmake ninja pkg-config autoconf autoconf-archive automake libtool
+        run: brew install cmake ninja pkg-config autoconf autoconf-archive automake libtool ccache
       - name: Pinned Rust toolchain
         run: |
           rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
@@ -95,6 +97,15 @@ jobs:
             macos-arm64-release-
       - name: Bootstrap pinned native dependencies
         run: python tooling/bootstrap.py --prefetch-renderer-assets
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: compiler-cache
+        with:
+          path: build/compiler-cache
+          key: macos-arm64-release-objects-${{ hashFiles('vendor/ladybird.json', 'vcpkg.json', 'tooling/compiler-cache.conf') }}-${{ inputs.optimize_size || false }}-${{ inputs.shared_openssl || false }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            macos-arm64-release-objects-${{ hashFiles('vendor/ladybird.json', 'vcpkg.json', 'tooling/compiler-cache.conf') }}-${{ inputs.optimize_size || false }}-${{ inputs.shared_openssl || false }}-
+      - name: Verify C/C++ compiler cache invalidation
+        run: python tooling/tests/test_compiler_cache.py
       - name: Compile Release, test, package production dependencies and strip native symbols
         id: release
         env:
@@ -106,7 +117,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
-          options=(--package-size-report "$RUNNER_TEMP/elytra-package-sizes.json")
+          options=(--ccache --package-size-report "$RUNNER_TEMP/elytra-package-sizes.json")
           if [ "$OPTIMIZE_SIZE" = true ]; then options+=(--optimize-size); fi
           if [ "$SHARED_OPENSSL" = true ]; then options+=(--shared-openssl); fi
           if [ -n "$RELEASE_TAG" ]; then
@@ -167,6 +178,15 @@ jobs:
           name: release-macos-arm64
           path: build/release-assets/*
           if-no-files-found: error
+      - name: Record actual compiler cache statistics
+        if: always() && steps.compiler-cache.outcome == 'success'
+        run: ccache --show-stats | tee build/macos-release-ccache.log
+      - name: Preserve completed compiler objects
+        if: always() && steps.compiler-cache.outcome == 'success'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/compiler-cache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Preserve native diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

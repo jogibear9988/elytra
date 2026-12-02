@@ -39,7 +39,10 @@ set(LADYBIRD_ENABLE_LTO
     CACHE BOOL "Enable C++ link-time optimization")
 option(LADYBIRD_BASELINE_CPU_TARGET "Use upstream's common CPU baseline for distribution builds"
        OFF)
-set(LADYBIRD_ENABLE_CCACHE OFF)
+option(LADYBIRD_ENABLE_CCACHE "Cache C/C++ compilation with ccache" OFF)
+if(LADYBIRD_ENABLE_CCACHE)
+    include(setup_ccache)
+endif()
 set(LADYBIRD_VERSION "")
 set(LADYBIRD_BROWSER_VERSION "${PROJECT_VERSION}")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
