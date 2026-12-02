@@ -52,6 +52,60 @@ check(
 const virtual = createRequire(new URL('./missing-parent.cjs?query#hash', import.meta.url));
 check(virtual('./choice.cjs') === 'require', 'nonexistent base file and URL query/fragment');
 check(choice === 'import' && virtual('#choice') === 'require', 'require package condition');
+const expectedPaths = Module._nodeModulePaths(path.dirname(filename));
+for (const name of ['', 'fixture-dependency', '#choice']) {
+  const paths = require.resolve.paths(name);
+  check(
+    JSON.stringify(paths.slice(0, expectedPaths.length)) === JSON.stringify(expectedPaths),
+    'paths starts with actual ancestor directories'
+  );
+  paths.length = 0;
+  check(require.resolve.paths(name).length >= expectedPaths.length, 'fresh paths array');
+}
+const pathsDescriptor = Object.getOwnPropertyDescriptor(require.resolve, 'paths');
+check(
+  require.resolve.length === 2 &&
+    pathsDescriptor.value.name === 'paths' &&
+    pathsDescriptor.value.length === 1 &&
+    pathsDescriptor.enumerable &&
+    pathsDescriptor.configurable &&
+    pathsDescriptor.writable,
+  'resolve and paths shape'
+);
+check(require.resolve.paths('./choice.cjs')[0] === path.dirname(filename), 'relative lookup root');
+check(
+  require.resolve.paths('node:fs') === null && require.resolve.paths('fs') === null,
+  'builtin paths'
+);
+try {
+  require.resolve.paths(1);
+  throw new Error('non-string lookup request accepted');
+} catch (error) {
+  check(error.name === 'TypeError' && error.code === 'ERR_INVALID_ARG_TYPE', 'lookup request type');
+}
+
+const originalLookup = Module._resolveLookupPaths;
+const lookupPaths = [path.join(path.dirname(filename), 'node_modules')];
+try {
+  Module._resolveLookupPaths = function (request, parent) {
+    check(this === Module && parent.filename === filename, 'live lookup receiver and context');
+    check(request === 'fixture-dependency', 'live lookup request');
+    return lookupPaths;
+  };
+
+  check(
+    require.resolve.paths('fixture-dependency') === lookupPaths,
+    'returns the live lookup result'
+  );
+  check(
+    require.resolve('fixture-dependency') ===
+      path.join(lookupPaths[0], 'fixture-dependency', 'require.cjs'),
+    'the same lookup method governs actual resolution'
+  );
+} finally {
+  Module._resolveLookupPaths = originalLookup;
+}
+console.log('PASS require.resolve.paths uses the live lookup without loading a module');
 check(require('fixture-dependency') === 'require', 'node_modules package require condition');
 try {
   virtual('#blocked');
@@ -84,6 +138,8 @@ if (process.platform === 'win32') {
 }
 
 const retainedResolve = createRequire(import.meta.url).resolve;
+const retainedPaths = createRequire(new URL('./nested/never-present.cjs', import.meta.url)).resolve
+  .paths;
 const retainedRequire = createRequire(import.meta.url);
 const collect =
   typeof collectHostGarbage === 'function'
@@ -99,6 +155,10 @@ check(
   'retained resolve context'
 );
 check(retainedRequire('./choice.cjs') === 'require', 'retained require context after GC');
+check(
+  retainedPaths('./choice.cjs')[0] === path.join(path.dirname(filename), 'nested'),
+  'retained resolve.paths keeps the synthetic context'
+);
 try {
   retainedResolve('./not-present');
   throw new Error('missing module accepted');

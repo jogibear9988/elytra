@@ -168,6 +168,13 @@ lookup. Module._nodeModulePaths computes native ancestor node_modules directorie
 parent.paths and explicitly supplied Module.globalPaths contribute real roots.
 Mite does not discover a Node installation's global directories automatically.
 
+`require.resolve.paths(request)` calls the current Module._resolveLookupPaths
+with the same parent as require. The default method returns null for builtins,
+the parent directory for relative requests, and the configured search roots
+for other requests. The call inspects paths without looking for a file or
+evaluating a dependency. A retained paths function keeps its original
+require context alive.
+
 `require.resolve(request, {paths: [directory]})` and the corresponding
 _resolveFilename option search actual roots without modifying the supplied array.
 Relative requests use those directories directly; package requests expand through

@@ -1002,7 +1002,7 @@ GC::Ref<JS::NativeFunction> ModuleLoader::make_require(fs::path const&, GC::Ref<
     require->define_direct_property("main"_utf16,
         m_main_module ? JS::Value(m_main_module.ptr()) : JS::js_undefined(),
         JS::default_attributes);
-    require->define_native_function(m_realm, "resolve"_utf16,
+    GC::Root resolve { JS::NativeFunction::create(m_realm,
         GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this), module),
             [](auto& captured_self, auto& module, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
                 auto* self = &captured_self.get();
@@ -1017,7 +1017,22 @@ GC::Ref<JS::NativeFunction> ModuleLoader::make_require(fs::path const&, GC::Ref<
                     return self->require_error(result.release_error(), *module);
                 return result.release_value();
             }),
+        2, "resolve"_utf16) };
+    resolve->define_native_function(m_realm, "paths"_utf16,
+        GC::create_function(m_realm.vm().heap(), GC::captures(native_reference(*this), module),
+            [](auto& captured_self, auto& module, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+                auto& self = captured_self.get();
+                if (!vm.argument(0).is_string())
+                    return self.error("ERR_INVALID_ARG_TYPE", "Module ID must be a string", true);
+
+                // Reuse the loader's live lookup method with the same parent as
+                // require and resolve. Inspecting paths does not resolve a filename.
+                GC::Root constructor { TRY(self.builtin("module")) };
+                auto callback = TRY(constructor->get("_resolveLookupPaths"_utf16));
+                return JS::call(vm, callback, constructor.ptr(), vm.argument(0), module.ptr());
+            }),
         1, JS::default_attributes);
+    require->define_direct_property("resolve"_utf16, resolve.ptr(), JS::default_attributes);
     return require;
 }
 

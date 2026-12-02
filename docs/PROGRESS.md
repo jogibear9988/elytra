@@ -21699,3 +21699,20 @@ automatic ESM, explicit modes, print refusal and argument metadata.
 All 172 local suites and 28,522 documentation checks passed, and the
 Ladybird checkout is pristine. Native Linux/Windows validation of the
 new CLI behavior remains open.
+
+## Expose the actual CommonJS lookup roots
+
+Every lexical require and createRequire context now exposes a
+require.resolve.paths function. It calls the current Module._resolveLookupPaths
+with the real parent and returns the live result without resolving or
+evaluating the requested module. Builtins return null by default, relative
+requests return the parent's directory, and bare requests report the local
+search roots. Automatic discovery of Node's external global directories
+remains unsupported.
+
+Node 24.15, standalone Mite and the embedded host passed the descriptor,
+builtin, relative path, mutable lookup, actual file resolution and retained
+context GC checks on macOS ARM64. The shared Firefly Release host passed the
+same live dispatch and path checks. All 172 standalone suites, the regenerated
+runtime bundle check and 28,523 documentation checks passed. Native
+Windows/Linux validation of this API remains open.

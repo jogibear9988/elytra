@@ -132,11 +132,11 @@ function createModuleUtilities(host) {
     error.code = code;
     return error;
   }
-  function requestString(request) {
+  function requestString(request, allowEmpty = false) {
     if (typeof request !== "string") {
       throw failure("ERR_INVALID_ARG_TYPE", "Module ID must be a string");
     }
-    if (!request) {
+    if (!allowEmpty && !request) {
       throw failure("ERR_INVALID_ARG_VALUE", "Module ID must not be empty");
     }
   }
@@ -168,7 +168,7 @@ function createModuleUtilities(host) {
     return host.nodeModulePaths(from);
   };
   Module._resolveLookupPaths = function resolveLookupPaths(request, parent) {
-    requestString(request);
+    requestString(request, true);
     if (isBuiltin(request)) {
       return null;
     }
