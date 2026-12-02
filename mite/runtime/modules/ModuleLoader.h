@@ -176,8 +176,9 @@ private:
         StringView format, JS::Value import_attributes, std::optional<std::string> const& source,
         LoadHookOptions);
 
-    JS::ThrowCompletionOr<JS::Value> load_commonjs(
-        std::filesystem::path const&, GC::Ptr<JS::Object> parent = nullptr, bool main = false);
+    JS::ThrowCompletionOr<JS::Value> load_commonjs(std::filesystem::path const&,
+        GC::Ptr<JS::Object> parent = nullptr, bool main = false,
+        Utf16String const* imported_json = nullptr);
 
     JS::ThrowCompletionOr<JS::Value> require_es_module(
         std::filesystem::path const&, GC::Ptr<JS::Object> parent);

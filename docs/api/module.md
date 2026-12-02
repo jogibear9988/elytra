@@ -407,7 +407,7 @@ unavailable. The initial resolution design is in
 ### Loading sources
 
 A synchronous `load(url, context, nextLoad)` hook can transform local JavaScript
-loaded through import or require. It receives the canonical URL, available
+and JSON loaded through import or require. It receives the canonical URL, available
 format hint, import attributes and default export conditions for the loading
 path. Call `nextLoad(url, context)` to read the original source or return
 `shortCircuit: true` to supply a replacement directly. The default loader
@@ -444,8 +444,14 @@ existing exports. Synchronous require of ES modules uses the same load chain
 before evaluating a new ESM record. Top-level await and cyclic loader checks
 still apply.
 
-File coverage is limited to existing JavaScript modules. Use a resolve hook for
-redirects. File-backed JSON, builtins and native host modules use their existing
+JSON imports require the existing `with { type: 'json' }` attribute. A plain
+file URL shares the parsed object with CommonJS require. Imports with a query
+or fragment retain separate URL identities and use their own transformed
+source. An already cached CommonJS JSON value takes precedence for a plain
+file import.
+
+File coverage is limited to existing JavaScript and JSON modules. Use a resolve
+hook for redirects. Builtins and native host modules use their existing
 loaders. Format switching and custom protocols remain unavailable.
 
 ## syncBuiltinESMExports()

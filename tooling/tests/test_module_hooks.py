@@ -65,10 +65,13 @@ def main():
             "cjs-hook-esm.mjs": "export default 'original';",
             "cjs-hook-retry.cjs": "exports.original = 23;",
             "cjs-hook-ambiguous.js": "exports.original = 12;",
+            "json-hook-require.json": '{"value":1}',
+            "json-hook-import.json": "invalid on-disk JSON",
+            "json-hook-query.json": '{"value":1}',
         }
         for name, contents in fixtures.items():
             (root / name).write_text(contents, encoding="utf-8")
-        for name in ["file-load.mjs", "data-load.mjs", "commonjs-load.mjs"]:
+        for name in ["file-load.mjs", "data-load.mjs", "commonjs-load.mjs", "json-file-load.mjs"]:
             source = root / name
             loaded = run(args.node, source, "--expose-gc")
             assert loaded == run(args.mite.resolve(), source, "--expose-gc")

@@ -21886,3 +21886,18 @@ synchronous require of ESM. The rebuilt shared Firefly Release host passed
 the same functional fixture. All 172 standalone suites, the pristine Ladybird
 check and 28,553 documentation link checks passed on macOS ARM64. Fresh
 native Linux and Windows acceptance remains open for CommonJS load hooks.
+
+## Transform file-backed JSON in synchronous load hooks
+
+JSON file imports and requires now use the same source hook chain as local
+JavaScript. Imports preserve JSON attribute validation. Plain file URLs share
+the parsed value with require.cache, and query and fragment imports retain
+separate ESM identities. Prepared imported source reaches the shared cache
+without invoking a second hook or reading the file again.
+
+Node 24.15, standalone Mite and the embedded host passed the differential
+fixture for both load orders, BOM handling, byte views, deliberate on-disk
+invalid JSON with a short-circuit replacement and isolated query variants.
+The rebuilt shared Firefly Release host passed the same functional checks.
+All 172 local suites and 28,554 documentation link checks passed on macOS
+ARM64. Fresh native Windows and Linux acceptance remains open for this path.

@@ -38,7 +38,7 @@ roots. Resolve hooks can supply custom conditions. For implemented built-ins,
 [`syncBuiltinESMExports()`](module.md#syncbuiltinesmexports) refreshes existing
 ESM named bindings from that shared object.
 The partial [node:module utility API](module.md) includes synchronous resolve hooks,
-[load hooks for JavaScript and data URLs](module.md#loading-sources) and createRequire for ESM-owned
+[load hooks for JavaScript, JSON and data URLs](module.md#loading-sources) and createRequire for ESM-owned
 CommonJS loading, findPackageJSON, isBuiltin and a frozen inventory of available builtins.
 Global performance and [node:perf_hooks](perf-hooks.md) share native now/timeOrigin;
 the broader timeline/observer/profiling APIs remain absent.

@@ -349,6 +349,13 @@ std::optional<std::string> ModuleLoader::read_module_source(fs::path const& path
     return source;
 }
 
+static Utf16String json_module_text(Utf16String text)
+{
+    if (text.utf16_view().starts_with(u"\ufeff"sv))
+        return Utf16String::from_utf16(text.utf16_view().substring_view(1));
+    return text;
+}
+
 static Utf16String commonjs_source(std::string_view source)
 {
     if (source.starts_with("\xef\xbb\xbf"))
@@ -616,8 +623,8 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         if (m_data_module_count >= DataModule::module_limit
             || retained > DataModule::retained_limit - m_data_module_bytes)
             return error("ERR_MITE_DATA_MODULE_LIMIT", "Data module cache budget exceeded");
-        if (is_json && text.utf16_view().starts_with(u"\ufeff"sv))
-            text = Utf16String::from_utf16(text.utf16_view().substring_view(1));
+        if (is_json)
+            text = json_module_text(std::move(text));
         auto parse = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
             if (is_json)
                 return TRY(JS::parse_json_module(m_realm, text, ByteString(view(identity))));
@@ -769,15 +776,15 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
         return module;
     }
 
+    bool is_json = extension == ".json";
     Utf16String text;
-    if (m_load_hook_dispatcher && (import_attributes.is_object() || from_require)
-        && extension != ".json") {
+    if (m_load_hook_dispatcher && (import_attributes.is_object() || from_require)) {
         auto hint = LoadHookOptions::Hint::Resolved;
         if ((source.has_value() || require_esm) && !supplied_format)
             hint = from_require ? LoadHookOptions::Hint::Unspecified
                                 : LoadHookOptions::Hint::Ambiguous;
-        text = TRY(run_load_hooks(identity, "module"sv, import_attributes, source,
-            { .format_hint = hint, .from_require = from_require }));
+        text = TRY(run_load_hooks(identity, is_json ? "json"sv : "module"sv, import_attributes,
+            source, { .format_hint = hint, .from_require = from_require }));
     } else {
         if (!source.has_value())
             source = read_module_source(path);
@@ -787,14 +794,17 @@ JS::ThrowCompletionOr<GC::Ref<JS::Module>> ModuleLoader::load(URL::URL const& ur
     }
 
     auto parse_source = [&]() -> JS::ThrowCompletionOr<GC::Ref<JS::Module>> {
-        if (extension == ".json") {
+        if (is_json) {
             if (!url.query().has_value() && !url.fragment().has_value()) {
-                auto value = TRY(load_commonjs(path));
+                // Both loaders share unqualified JSON through require.cache.
+                // Give CommonJS the imported source without running the hook twice.
+                auto value = TRY(load_commonjs(path, nullptr, false, &text));
                 return JS::SyntheticModule::create_default_export_synthetic_module(
                     m_realm, value, ByteString(view(identity)));
             }
 
-            return TRY(JS::parse_json_module(m_realm, text, ByteString(view(identity))));
+            return TRY(JS::parse_json_module(
+                m_realm, json_module_text(std::move(text)), ByteString(view(identity))));
         }
 
         GC::Root metadata { m_vm.heap().allocate<ModuleSource>(identity) };
@@ -1203,8 +1213,8 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::require_es_module(
     return result[0];
 }
 
-JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
-    fs::path const& filename, GC::Ptr<JS::Object> parent, bool main)
+JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(fs::path const& filename,
+    GC::Ptr<JS::Object> parent, bool main, Utf16String const* imported_json)
 {
     TRY(sync_commonjs_cache());
     auto filename_text = path_string(filename);
@@ -1222,6 +1232,15 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
     bool json = filename.extension() == ".json";
     GC::Root<JS::Script> compiled;
     Optional<Utf16String> transformed;
+    if (json && !imported_json && !main) {
+        auto file_url = string(path_to_url(filename).serialize());
+        if (m_loads_in_progress.contains(file_url))
+            return error("ERR_MITE_LOAD_HOOK_REENTRY", "Recursive module load hook: " + file_url);
+        if (m_load_hook_dispatcher)
+            transformed = TRY(run_load_hooks(
+                file_url, "json"sv, JS::js_undefined(), {}, { .from_require = true }));
+    }
+
     if (!json && m_prepared_commonjs_sources) {
         auto prepared = m_prepared_commonjs_sources->find(filename_text);
         if (prepared != m_prepared_commonjs_sources->end())
@@ -1273,14 +1292,19 @@ JS::ThrowCompletionOr<JS::Value> ModuleLoader::load_commonjs(
         if (parent)
             TRY(add_child(*parent, *module));
         if (json) {
-            auto source = read_module_source(filename);
-            if (!source.has_value())
-                return error("MODULE_NOT_FOUND", "Cannot read module " + path_string(filename));
-            if (source->starts_with("\xef\xbb\xbf"))
-                source->erase(0, 3);
+            Utf16String text;
+            if (imported_json) {
+                text = *imported_json;
+            } else if (transformed.has_value()) {
+                text = transformed.release_value();
+            } else {
+                auto source = read_module_source(filename);
+                if (!source.has_value())
+                    return error("MODULE_NOT_FOUND", "Cannot read module " + filename_text);
+                text = Utf16String::from_utf8_with_replacement_character(view(*source));
+            }
 
-            auto value = TRY(JS::JSONObject::parse_json(
-                m_vm, Utf16String::from_utf8_with_replacement_character(view(*source))));
+            auto value = TRY(JS::JSONObject::parse_json(m_vm, json_module_text(std::move(text))));
             module->define_direct_property("exports"_utf16, value, JS::default_attributes);
         } else {
             if (!compiled) {
