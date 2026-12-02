@@ -22341,3 +22341,16 @@ The merged macOS ARM64 offscreen build passed renderer isolation, the
 real DOM port observer, all six renderer port scenarios and the native
 protocol-renderer fixture. Hosted runs for this merge and the complete
 optimized package are still required.
+
+## Add a native Linux Code-OSS workspace acceptance run
+
+The Linux renderer workflow can compile the same sealed Code-OSS sample
+and run the existing workbench fixture with the native offscreen
+frontend. The opt-in dispatch checks real workspace switch and search,
+editor save and external reload, settings, terminal output and process
+retirement. It preserves build and public acceptance logs. The existing
+Linux Designer and package gates remain required for this workflow.
+
+The workflow YAML, both shell steps and the rebuilt documentation site
+pass local checks. The first hosted Linux workbench run and a Linux
+Code-OSS package remain outstanding.

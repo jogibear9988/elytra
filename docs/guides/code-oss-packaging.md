@@ -234,6 +234,14 @@ needs to pass this gate.
 
 ## Artifacts and remaining support
 
+The Linux renderer workflow has an experimental `code_oss` dispatch
+input. It compiles the sealed sample for the Linux host and exercises the
+real native runtime with the offscreen frontend. The test requires a
+same-window folder switch, file and text search, editor save, automatic
+reload after an external replacement, workspace settings and a real
+Bash terminal. Linux workbench acceptance is pending. This run does
+not produce an installable Code-OSS archive.
+
 A successful current release build creates four product archives: `mite`,
 `firefly`, `web-component-designer` and `code-oss`, plus SIZE and SHA256SUMS metadata.
 The promotion verifier binds their unchanged bytes and matching build/source
