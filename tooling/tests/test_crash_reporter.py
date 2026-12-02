@@ -29,6 +29,8 @@ def main():
         root = Path(temporary)
         directory = root / "Reports 世界"
         directory.mkdir(mode=0o700)
+        main_report = None
+        main_text = ""
         for mode in ["crash", "recover", "helper"]:
             command = [
                 str(args.firefly.resolve()),
@@ -96,11 +98,19 @@ def main():
                 assert any(p.name.endswith(".pending") for p in directory.iterdir()), list(
                     directory.iterdir()
                 )
+            if mode == "recover":
+                # Only the main PID crashed before recovery. Distinguish the
+                # reports by when they appear, independently of upstream names.
+                recovered = list(directory.glob("*.txt"))
+                assert len(recovered) == 1, recovered
+                main_report = recovered[0]
+                main_text = main_report.read_text()
+
         reports = list(directory.glob("*.txt"))
-        assert len(reports) == 2, list(directory.iterdir())
-        main_report = next(p for p in reports if "-Browser-" in p.name)
-        helper_report = next(p for p in reports if "-WebContent-" in p.name)
+        assert len(reports) == 2 and main_report in reports, reports
+        (helper_report,) = (report for report in reports if report != main_report)
         text = main_report.read_text()
+        assert text == main_text, "The helper launch changed the recovered main report"
         assert "SIGABRT" in text and "Native stack" in text, text
         metadata = [
             json.loads(line.removeprefix("Firefly application: "))
@@ -138,7 +148,7 @@ def main():
             p.stat() for p in reports
         ]
         assert stat.S_IMODE(directory.stat().st_mode) == 0o700, directory.stat()
-        assert reports[0].stat().st_uid == os.getuid()
+        assert all(report.stat().st_uid == os.getuid() for report in reports), reports
         assert not any(p.name.endswith(".pending") for p in directory.iterdir()), list(
             directory.iterdir()
         )

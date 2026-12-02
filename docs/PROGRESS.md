@@ -21157,3 +21157,20 @@ locally against pinned OpenSSL 3.6.5 on macOS ARM64. Its digest and verified
 TLS 1.2/1.3 round trips and hostname rejection passed on that host.
 The ELF linkage, original HTTP cache failure and relocated Linux apps
 require native CI verification before promoting the candidate.
+
+## Verify report recovery independently of Ladybird process names
+
+Hosted macOS run 46765316907 produced both reports before failing in the
+test's filename lookup. The pinned Ladybird store uses executable names
+for completed reports, including ladybird and ladybird-render.
+
+The native acceptance fixture records the main report immediately after
+the recovery launch. It then requires a distinct report from the actual
+owned renderer PID and confirms the recovered main report did not change.
+Both reports still require the expected signal, frozen application
+metadata, privacy exclusions, file permissions and ownership.
+
+The targeted macOS ARM64 test passed with the existing Release Firefly
+SDK and pristine Ladybird 677f1ade2, including both real SIGABRT paths,
+recovery, annotation separation and clean-exit cleanup. Hosted package
+and relocation gates remain required for release.
