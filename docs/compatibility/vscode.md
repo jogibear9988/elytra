@@ -34,8 +34,10 @@ setting through the configuration API. The sealed sample uses Mite's native
 recursive file events through the original Parcel watcher wrapper. An
 independent parent verified the settings file and the original editor save,
 then atomically replaced the open file. The editor reported the new clean
-contents through the original document API. Hosted Cocoa, Windows, Linux
-recursive subscriptions and long-running watcher acceptance remain open.
+contents through the original document API. The native Windows watcher
+component also passed file changes and snapshot checks. Full hosted
+Cocoa and Windows workbench acceptance, Linux recursive watcher acceptance
+and long-running watcher coverage remain open. [Windows component run](https://github.com/jogibear9988/elytra/actions/runs/46839045995)
 
 ## Visible macOS launch checkpoint (2026-11-17)
 

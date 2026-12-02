@@ -22130,3 +22130,12 @@ synchronous stdio, launch errors, timeout, output bounds, shell dispatch
 and loop isolation with real child processes. The API reference now
 links both runs and points readers to the synchronous API section.
 The rebuilt website passed checks for all 370 pages and 28,582 local links.
+
+## Record native Windows workspace watcher component acceptance
+
+Windows x64 run 46839045995 passed all 169 enabled Mite tests at
+76782ced, including the native watcher suite and its Parcel binding
+checks for filesystem changes, snapshots, ignores and unsubscribe.
+This verifies the watcher component only. The Windows Code-OSS desktop
+workflow and the new Linux inotify backend still need acceptance. The
+updated compatibility matrices pass the website build and link checks.
