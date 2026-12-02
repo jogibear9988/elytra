@@ -8,6 +8,7 @@ if (!['darwin', 'linux', 'win32'].includes(process.platform)) {
   fs.writeFileSync('recursive/nested/child.txt', 'baseline');
   fs.writeFileSync('recursive/nested/replaced.txt', 'before');
   fs.writeFileSync('recursive/nested/staging.tmp', 'after');
+  fs.writeFileSync('recursive/nested/ready.txt', '');
   const observed = new Set();
   const watcher = fs.watch('recursive', { recursive: true, persistent: false }, (kind, name) => {
     if (kind !== 'change' && kind !== 'rename') {
@@ -23,6 +24,16 @@ if (!['darwin', 'linux', 'win32'].includes(process.platform)) {
   });
 
   try {
+    // Successful watcher construction can precede native event delivery.
+    // Wait for an independent nested event before mutating the test files.
+    const readyDeadline = Date.now() + 3500;
+    while (!observed.has('nested/ready.txt') && Date.now() < readyDeadline) {
+      fs.appendFileSync('recursive/nested/ready.txt', '.');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (!observed.has('nested/ready.txt')) {
+      throw Error('The recursive watcher did not deliver the readiness event');
+    }
     fs.appendFileSync('recursive/nested/child.txt', '-changed');
     fs.renameSync('recursive/nested/staging.tmp', 'recursive/nested/replaced.txt');
     const deadline = Date.now() + 3500;

@@ -22585,3 +22585,12 @@ extensions lockfile and esbuild as ESM, passed initialize, malformed and
 repaired document diagnostics, symbols and clean shutdown under Node,
 Mite and Firefly's runtime-only entry. Workbench client integration and
 other-platform stdin verification remain pending.
+
+## Wait for actual recursive watcher readiness in the differential test
+
+During the macOS ARM64 runtime suite the Node 24.15 reference missed
+the two initial recursive filesystem events. The fixture now waits for
+a real nested marker event before testing the separate file write and
+atomic replacement. It still requires both expected file events and
+the replaced file's actual contents. The native Node/Mite watcher suite
+passed after the change. Production watcher behavior is unchanged.
