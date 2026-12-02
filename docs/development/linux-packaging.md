@@ -123,3 +123,27 @@ Compatible host glibc/loader, X11 and host
 GPU/audio drivers/services remain requirements. Wayland, other architectures,
 older glibc/distributions, installer/signing/update lifecycle and complete security
 containment are not established. See [ADR 0094](../architecture/0094-linux-elf-package-closure.md).
+
+## Code-OSS archive
+
+To package the pinned Code-OSS sample, install the pinned build tools and
+compile the sample with its desktop JSON extension. The dedicated packager
+mode verifies the sealed source, copies its relative dependency links and
+verifies the copy. The launcher selects the sealed entry and enables the
+Electron import alias.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
+python3 tooling/build_code_oss.py --with-json-extension
+python3 tooling/package_linux.py \
+  --build build/linux-renderer --mite-build build/linux-package-mite \
+  --app build/code-oss-app --output build/linux-code-oss-candidate \
+  --name code-oss --version 0.1.0-dev.0 --code-oss --archive
+```
+
+The renderer workflow has a manual `code_oss` input for this candidate.
+It checks the archive and ELF closure, then runs the workspace and bundled JSON
+editor workflows using the extracted launcher's actual X11 frontend under
+Xvfb and Openbox. Both must pass before CI uploads the archive and its digest
+as `linux-code-oss-package-candidate`. Native Linux Code-OSS package acceptance
+is pending.

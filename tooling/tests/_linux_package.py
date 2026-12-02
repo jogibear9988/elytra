@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -11,7 +12,15 @@ from test_renderer import ROOT
 
 
 def packaged_app(
-    build, mite_build, application, temporary, artifacts, name, *, version="0.1.0-dev.0"
+    build,
+    mite_build,
+    application,
+    temporary,
+    artifacts,
+    name,
+    *,
+    version="0.1.0-dev.0",
+    code_oss=False,
 ):
     source = temporary / "package-stage"
     result = subprocess.run(
@@ -31,6 +40,7 @@ def packaged_app(
             "--name",
             name,
             "--archive",
+            *(["--code-oss"] if code_oss else []),
         ],
         capture_output=True,
         text=True,
@@ -45,7 +55,7 @@ def packaged_app(
     with tarfile.open(archive, "r:gz") as package:
         package.extractall(relocated, filter="data")
     # The extracted archive, never its staging tree, is the application under test.
-    source.rename(temporary / "unused staging tree")
+    shutil.rmtree(source)
     root = relocated / f"{name}-{version}-linux-x64"
     sums = json.loads((root / "SHA256SUMS.json").read_text())
     actual = {

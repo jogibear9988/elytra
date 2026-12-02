@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tarfile
 
+from build_code_oss import verify_sample as verify_code_oss_sample
 from designer_shell import verify_designer_shell
 from native_package import elf
 from native_package.notices import cache_value, notices
@@ -73,6 +74,7 @@ def stage(
     strip=True,
     mite_build=None,
     electron_compat=False,
+    code_oss=False,
 ):
     elf.native_tools()
     build = Path(build).resolve(strict=True)
@@ -82,7 +84,15 @@ def stage(
     if any(cache_value(sdk, "LADYBIRD_BASELINE_CPU_TARGET") != "ON" for sdk in [build, mite_build]):
         raise ValueError("Linux app distribution requires the portable CPU baseline in both SDKs")
     application = Path(application).resolve(strict=True)
-    verify_designer_shell(application)
+    code_oss_metadata = None
+    if code_oss:
+        if entry is not None or dependencies != "production":
+            raise ValueError("Code-OSS requires its sealed entry and production dependency tree")
+        code_oss_metadata = verify_code_oss_sample(application)
+        electron_compat = True
+        entry = "main.mjs"
+    else:
+        verify_designer_shell(application)
     output = Path(output).resolve()
     if output.exists() or output.is_symlink():
         raise ValueError("Linux package output must be fresh")
@@ -134,7 +144,14 @@ def stage(
         verify_electron_compat(build / "bin/firefly")
     codecs = bundled_codecs(build)
     output.mkdir(parents=True)
-    payload = copy_application(application, output / "app", dependencies)
+    if code_oss:
+        # Keep pnpm aliases and the compiler's relative out -> src link intact.
+        shutil.copytree(application, output / "app", symlinks=True)
+        if verify_code_oss_sample(output / "app") != code_oss_metadata:
+            raise ValueError("Staged Code-OSS sample differs from the verified source metadata")
+        payload = {"mode": "production", "sealed": True}
+    else:
+        payload = copy_application(application, output / "app", dependencies)
     shutil.copytree(source_runtime / "share", output / "firefly-runtime/share", symlinks=False)
     main_icu = stage_runtime_icu_data(build, output / "share/Lagom/icu", output)
     helper_icu = stage_runtime_icu_data(
@@ -210,6 +227,7 @@ def stage(
         "standaloneMiteBundled": False,
         "cpuBaseline": {"firefly": "x86-64-v2", "mite": "x86-64-v2"},
         "dependencies": payload,
+        **({"codeOSS": code_oss_metadata} if code_oss else {}),
         "dynamicQtPlugins": plugins,
         "rustPackages": rust_packages,
         "distributionLibraries": system,
@@ -246,6 +264,9 @@ def main():
     )
     parser.add_argument("--dependencies", choices=["production", "all"], default="production")
     parser.add_argument("--symbols", choices=["stripped", "keep"], default="stripped")
+    parser.add_argument(
+        "--code-oss", action="store_true", help="Package a verified Code-OSS sample as built"
+    )
     parser.add_argument("--archive", action="store_true")
     args = parser.parse_args()
     archive = Path(str(args.output) + ".tar.gz")
@@ -262,6 +283,7 @@ def main():
         args.symbols == "stripped",
         args.mite_build,
         args.electron_compat,
+        code_oss=args.code_oss,
     )
     if args.archive:
         with tarfile.open(archive, "w:gz") as file:

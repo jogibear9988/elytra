@@ -22671,3 +22671,23 @@ malformed and repaired document diagnostics, symbols and clean shutdown.
 The Cocoa editor acceptance check for the extracted release archive
 remains pending. The temporary native app and stages were removed after
 verification while preserving Finder metadata and compact evidence.
+
+## Stage Code-OSS as a native Linux archive
+
+The Linux packager accepts the verified Code-OSS sample with its sealed
+main entry and opt-in Electron alias. Packaging preserves the compiler
+and production dependency links, verifies the copied inventory, and
+records the sample receipt in the outer build manifest. The existing
+ELF closure, archive checksum and relocation checks also cover this
+package.
+
+The manual Linux renderer workflow now builds the original desktop JSON
+extension and launches the archive under isolated native X11. Workspace
+switch, search, external reload and the terminal run in a separate
+profile from the bundled JSON diagnostics and symbol checks. CI uploads
+the archive after both workflows succeed.
+
+Local source-seal, release artifact and renderer-platform CTest checks
+passed, along with Python formatting, YAML parsing and Ladybird pin
+verification. The actual x64 package build and X11 editor acceptance
+remain pending in hosted CI.

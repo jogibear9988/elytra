@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run real CodeOSS extension/editor acceptance offscreen or through a signed native bundle."""
+"""Run real Code-OSS extension and editor acceptance from a stage or native package."""
 
 import _support
 
@@ -560,6 +560,9 @@ def main():
     selection.add_argument(
         "--bundle", type=Path, help="Launch this relocated, signed macOS Code-OSS.app"
     )
+    selection.add_argument(
+        "--linux-package", type=Path, help="Launch this extracted Linux Code-OSS package"
+    )
     parser.add_argument("--stage", type=Path)
     parser.add_argument(
         "--state-directory", type=Path, default=Path("/tmp/ef-workbench-acceptance")
@@ -629,7 +632,8 @@ def main():
         parser.error("--workspace-reload requires --workspace-switch")
     if args.workspace_task and not args.workspace_switch:
         parser.error("--workspace-task requires --workspace-switch")
-    if args.builtin_json_language and not (args.bundle or args.sample_entry):
+    packaged = bool(args.bundle or args.linux_package)
+    if args.builtin_json_language and not (packaged or args.sample_entry):
         parser.error("--builtin-json-language requires a verified sample or bundle")
     json_language_extension = None
     if args.json_language_extension:
@@ -646,7 +650,33 @@ def main():
                 "--json-language-extension requires the compiled desktop JSON client and server"
             )
     bundle_runtime = None
-    if args.bundle:
+    if args.linux_package:
+        from _x11 import isolated_display
+        from build_code_oss import verify_sample
+
+        if args.stage or args.sample_entry:
+            parser.error("--linux-package derives its own stage and entry")
+        isolated_display(os.environ)
+        package = args.linux_package.resolve(strict=True)
+        binary = package / "launch"
+        bundle_runtime = package / "bin/firefly"
+        stage = package / "app"
+        for path in (binary, bundle_runtime, stage):
+            if path.resolve(strict=True) != path:
+                parser.error("Linux app stage and executables must be physical package paths")
+        if not stage.is_dir() or any(
+            not path.is_file() or not os.access(path, os.X_OK) for path in (binary, bundle_runtime)
+        ):
+            parser.error("Linux package requires an app directory and executable launcher/runtime")
+        metadata = json.loads((package / "BUILD.json").read_text())
+        if (
+            metadata.get("platform") != "linux"
+            or metadata.get("entry") != "main.mjs"
+            or metadata.get("electronCompat") is not True
+            or metadata.get("codeOSS") != verify_sample(stage)
+        ):
+            parser.error("Linux package does not match the verified Code-OSS app")
+    elif args.bundle:
         if sys.platform != "darwin" or args.stage or args.sample_entry:
             parser.error("--bundle requires macOS and derives its own stage/entry")
         bundle = args.bundle.resolve(strict=True)
@@ -717,14 +747,14 @@ def main():
             args.terminal,
             args.parent_liveness,
             args.workspace_switch,
-            sealed_entry=bool(args.bundle or args.sample_entry),
+            sealed_entry=bool(packaged or args.sample_entry),
             native_title_bar=not args.default_title_bar,
             workspace_reload=args.workspace_reload,
             workspace_task=args.workspace_task,
             json_language_extension=json_language_extension,
             builtin_json_language=args.builtin_json_language,
         )
-        if args.bundle:
+        if packaged:
             # Launcher owns --electron-compat and the sealed main.mjs prefix.
             # Supply only normal application CLI arguments, never another entry.
             command = [str(binary), *arguments[1:]]
@@ -755,18 +785,17 @@ def main():
             XDG_DATA_HOME=str(state / "xdg"),
             XDG_CACHE_HOME=str(state / "xdg"),
         )
-        if not (args.bundle or args.sample_entry):
+        if not (packaged or args.sample_entry):
             environment.update(VSCODE_DEV="1", ELYTRA_CODE_OSS_LOCAL_DESKTOP="1")
-        if args.bundle:
-            # This acceptance exercises the actual Cocoa provider; no offscreen
-            # omission or inherited runtime diagnostic mode substitutes for it.
+        if packaged:
+            # Select the actual native frontend and clear inherited runtime diagnostics.
             environment = {
                 key: value
                 for key, value in environment.items()
                 if not key.startswith(("FIREFLY_", "LIBWEB_FIREFLY_", "MITE_"))
             }
             environment.pop("ELYTRA_CODE_OSS_OFFSCREEN_DIAGNOSTIC", None)
-            environment["QT_QPA_PLATFORM"] = "cocoa"
+            environment["QT_QPA_PLATFORM"] = "cocoa" if args.bundle else "xcb"
         if args.startup_diagnostics:
             environment["FIREFLY_IPC_BYTES_DIAGNOSTIC"] = "1"
         raw = state / "run.private.log"
@@ -863,7 +892,7 @@ def main():
         startup = None
         if args.startup_diagnostics:
             startup = {
-                "frontend": "cocoa" if args.bundle else "offscreen",
+                "frontend": environment["QT_QPA_PLATFORM"],
                 "timedOut": timed_out,
                 "nativeExit": natural_exit,
                 "cleanupSignals": tree.signals if tree else 0,
@@ -880,16 +909,14 @@ def main():
                 "processes": [asdict(value) for value in tree.members.values()] if tree else [],
                 "allStopped": True,
                 "cleanupSignals": tree.signals if tree else 0,
-                **(
-                    {"bundleRuntimeObserved": tree.runtime_observed} if args.bundle and tree else {}
-                ),
+                **({"bundleRuntimeObserved": tree.runtime_observed} if packaged and tree else {}),
             },
         )
         if failure:
             raise failure
         if natural_exit != 0:
             raise RuntimeError("CodeOSS extension workflow exited nonzero")
-        if args.bundle and not tree.runtime_observed:
+        if packaged and not tree.runtime_observed:
             raise RuntimeError(
                 "Packaged Launcher was never observed executing the exact bundled Firefly runtime"
             )

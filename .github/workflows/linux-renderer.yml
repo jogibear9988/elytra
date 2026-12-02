@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       code_oss:
-        description: Run the experimental Code-OSS workspace test against the native Linux renderer
+        description: Build and test the experimental native Linux Code-OSS archive
         type: boolean
         default: false
 permissions:
@@ -252,25 +252,6 @@ jobs:
         run: |
           set -o pipefail
           xvfb-run -a -s '-screen 0 1280x800x24' python tooling/tests/test_electron_compat.py --firefly build/linux-renderer/bin/firefly 2>&1 | tee build/linux-renderer-electron-compat.log
-      - name: Build the pinned Code-OSS sample for Linux
-        if: inputs.code_oss
-        run: |
-          set -o pipefail
-          npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
-          python tooling/build_code_oss.py 2>&1 | tee build/linux-renderer-code-oss-build.log
-      - name: Exercise the real Code-OSS workspace and native file watcher
-        if: inputs.code_oss
-        run: |
-          set -o pipefail
-          cmake --build build/linux-renderer --target firefly-view-offscreen --parallel 3
-          state=$(mktemp -d /tmp/ef-workbench.XXXXXX)
-          python tooling/tests/test_code_oss_workbench.py \
-            --firefly build/linux-renderer/bin/firefly-view-offscreen \
-            --stage build/code-oss-app --state-directory "$state" \
-            --sample-entry --extension-format commonjs \
-            --workspace-switch --workspace-reload --terminal \
-            --parent-liveness --startup-diagnostics --timeout 150 \
-            2>&1 | tee build/linux-renderer-code-oss-workbench.log
       - name: Compile separate standalone Release Mite for package validation
         run: |
           set -o pipefail
@@ -304,6 +285,29 @@ jobs:
         with:
           name: linux-designer-package-candidate
           path: build/linux-designer-packages
+          if-no-files-found: error
+      - name: Build the pinned Code-OSS sample and bundled JSON language extension for Linux
+        if: inputs.code_oss
+        run: |
+          set -o pipefail
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tooling/code_oss
+          python tooling/build_code_oss.py --with-json-extension 2>&1 | tee build/linux-renderer-code-oss-build.log
+      - name: Actual extracted Code-OSS archive, workspace and JSON editor workflows
+        if: inputs.code_oss
+        env:
+          QT_QPA_PLATFORM: xcb
+          FIREFLY_TEST_ISOLATED_X11: '1'
+        run: |
+          set -o pipefail
+          ulimit -c 524288
+          snapshot="0.1.0-dev.${GITHUB_RUN_NUMBER}"
+          xvfb-run -a -s '-screen 0 1280x900x24' python tooling/tests/test_linux_code_oss_package.py --build build/linux-renderer --mite-build build/linux-package-mite --app build/code-oss-app --version "$snapshot" 2>&1 | tee build/linux-renderer-code-oss-package.log
+      - name: Preserve accepted experimental Code-OSS Linux candidate
+        if: inputs.code_oss
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: linux-code-oss-package-candidate
+          path: build/linux-code-oss-packages
           if-no-files-found: error
       - name: Diagnose native crash instruction and stack without rerunning acceptance
         if: failure()
@@ -356,6 +360,7 @@ jobs:
             build/linux-runtime-artifacts
             build/linux-package-artifacts
             build/linux-designer-package-artifacts
+            build/linux-code-oss-package-artifacts
             build/designer-last-ui.log
             build/linux-package-mite/CMakeCache.txt
             build/renderer-artifacts/window.png
