@@ -80,7 +80,10 @@ The Windows sample entry resolves the original storage file's exact native
 request to a Firefly main-process binding for the Windows registry. Other
 native addon requests follow the normal unsupported-addon path. The owned
 entry is part of the sample seal, so stages from before this change need a
-fresh build. The native Windows desktop and release packaging still require acceptance.
+fresh build. The native Windows Mite host passed the original package's UUID
+generation, real registry readback and native-addon refusal for a different
+caller. The native Windows desktop and release packaging still require
+acceptance. [Windows runtime acceptance](https://github.com/jogibear9988/elytra/actions/runs/46786022489)
 
 Executable-bit inventory checks describe the native mode reported by the host.
 Windows Python `chmod` does not provide POSIX execute-bit semantics; a source-only

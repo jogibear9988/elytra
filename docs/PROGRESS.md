@@ -21716,3 +21716,14 @@ context GC checks on macOS ARM64. The shared Firefly Release host passed the
 same live dispatch and path checks. All 172 standalone suites, the regenerated
 runtime bundle check and 28,523 documentation checks passed. Native
 Windows/Linux validation of this API remains open.
+
+## Verify the original Code-OSS device ID package on native Windows
+
+Windows run 46786022489 passed all 169 runtime suites, including the actual
+firefly-code-oss-windows-device-id fixture at ea5ccb57. The unchanged package
+generated a UUID, and the same host persisted and read back its value through
+the isolated real Windows registry. The exact launcher hook rejected a native
+request from an unrelated caller. Windows package run 46786022491 passed
+the macro-aware registry probe and both relocated PE sample payload fixtures.
+The native Workbench and distributable desktop application require separate
+acceptance.
