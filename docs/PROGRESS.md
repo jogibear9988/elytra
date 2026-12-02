@@ -22724,3 +22724,20 @@ Monaco worker, and the pruned dependency files returned 404. The test
 staging was removed. Workflow YAML parsing, Python formatting,
 release-artifact controls and the upstream pin check passed. Native
 Windows Designer server acceptance is pending.
+
+## Keep the origin-private entry quota consistent at capacity
+
+Origin-private creation reserves a physical entry slot before creating a
+file, directory or writable staging file. A full bucket can reopen
+existing entries and still report its usage. Failed creation leaves no
+extra entry. A staged writer uses the same quota and gives its slot back
+on close or abort. Writer admission checks its copy budget in the same
+measurement before creating a staging file.
+
+The macOS ARM64 Release Firefly build and hidden native picker and
+private-session probes passed. The new native regression seeded 4,094
+entries, filled the last slot, checked both kinds of refused creation
+and a refused staged writer, verified that usage remained measurable,
+and proved that aborting a stage frees the slot. The documentation
+build checked 370 pages and 28,641 links and resources. The Ladybird pin
+is unchanged. Fresh Linux and Windows acceptance remains open.

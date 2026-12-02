@@ -78,7 +78,7 @@ struct FileAccessGrants::PrivateBucket : RefCounted<PrivateBucket> {
     {
     }
 
-    ErrorOr<void> check_growth(u64 bytes) const;
+    ErrorOr<void> check_growth(u64 bytes, size_t new_entries = 0) const;
 
     ErrorOr<NonnullOwnPtr<Core::File>> open_locator(
         ReadonlySpan<String>, Kind, bool writable = false) const;
@@ -553,7 +553,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::admit_saved_file(Document ow
     auto file = open_entry(target->parent->fd(), name, Kind::File);
     if (create && file.is_error() && file.error().is_errno() && file.error().code() == ENOENT) {
         if (bucket)
-            TRY(bucket->check_growth(0));
+            TRY(bucket->check_growth(0, 1));
         auto fd = openat(target->parent->fd(), target->name.characters(),
             O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd < 0 && errno != EEXIST)
@@ -730,11 +730,6 @@ ErrorOr<String> FileAccessGrants::start_write(
     if (!entry->private_bucket
         && !TRY(WindowsFileAccess::is_same_entry(entry->descriptor(), *original)))
         return Error::from_errno(EAGAIN);
-
-    auto sequence = TRY(WriteSequence::acquire(basename, lock, move(parent), move(original)));
-    auto file
-        = TRY(WindowsFileAccess::create_stage(*sequence->parent, name.view(), *sequence->current));
-    ArmedScopeGuard unlink_on_error = [&] { (void)WindowsFileAccess::discard_stage(*file); };
 #else
     auto parent = entry->private_bucket
         ? TRY(entry->private_bucket->open_locator(
@@ -752,8 +747,35 @@ ErrorOr<String> FileAccessGrants::start_write(
                 TRY(Core::System::fstat(entry->descriptor().fd()))))
             return Error::from_errno(EAGAIN);
     }
+#endif
 
     auto sequence = TRY(WriteSequence::acquire(basename, lock, move(parent), move(original)));
+
+    u64 copy_size = 0;
+    if (keep_existing_data) {
+#ifdef AK_OS_WINDOWS
+        copy_size = TRY(WindowsFileAccess::size(*sequence->current));
+#else
+        auto metadata = TRY(Core::System::fstat(sequence->current->fd()));
+        if (metadata.st_size < 0)
+            return Error::from_errno(EIO);
+        copy_size = static_cast<u64>(metadata.st_size);
+#endif
+    }
+
+    // Reserve room for the staging entry and any existing data before creating it.
+    if (entry->private_bucket)
+        TRY(entry->private_bucket->check_growth(copy_size, 1));
+
+    auto copy_revision = copy_size ? sequence->version : Optional<String> {};
+    if (copy_size && !copy_revision.has_value())
+        return Error::from_errno(EAGAIN);
+
+#ifdef AK_OS_WINDOWS
+    auto file
+        = TRY(WindowsFileAccess::create_stage(*sequence->parent, name.view(), *sequence->current));
+    ArmedScopeGuard unlink_on_error = [&] { (void)WindowsFileAccess::discard_stage(*file); };
+#else
     auto parent_fd = sequence->parent->fd();
     auto fd = openat(
         parent_fd, name.characters(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -766,24 +788,6 @@ ErrorOr<String> FileAccessGrants::start_write(
     auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
     close_on_error.disarm();
 #endif
-
-    u64 copy_size = 0;
-    if (keep_existing_data) {
-#ifdef AK_OS_WINDOWS
-        copy_size = TRY(WindowsFileAccess::size(*sequence->current));
-#else
-        auto metadata = TRY(Core::System::fstat(sequence->current->fd()));
-        if (metadata.st_size < 0)
-            return Error::from_errno(EIO);
-        copy_size = static_cast<u64>(metadata.st_size);
-#endif
-        if (entry->private_bucket)
-            TRY(entry->private_bucket->check_growth(copy_size));
-    }
-
-    auto copy_revision = copy_size ? sequence->version : Optional<String> {};
-    if (copy_size && !copy_revision.has_value())
-        return Error::from_errno(EAGAIN);
 
     auto* writer = new (nothrow) Writer { owner, token, move(sequence), move(file), move(name),
         entry->private_bucket, copy_size, 0, move(copy_revision) };
@@ -1344,8 +1348,6 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
             return Error::from_errno(E2BIG);
         current_parent = TRY(bucket->open_locator(private_path->span(), Kind::Directory));
         TRY(private_path->try_append(TRY(String::from_utf8(name))));
-        if (create)
-            TRY(bucket->check_growth(0));
     } else {
         TRY(check_public_directory(parent->descriptor().fd()));
         if (create
@@ -1355,7 +1357,14 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
     }
 
     auto& parent_file = current_parent ? *current_parent : parent->descriptor();
-    auto file = TRY(WindowsFileAccess::open_child(parent_file, name, kind, create));
+    auto opened = WindowsFileAccess::open_child(parent_file, name, kind, create && !bucket);
+    if (bucket && create && opened.is_error() && opened.error().is_errno()
+        && opened.error().code() == ENOENT) {
+        TRY(bucket->check_growth(0, 1));
+        opened = WindowsFileAccess::open_child(parent_file, name, kind, true);
+    }
+
+    auto file = TRY(move(opened));
     if (!bucket)
         TRY(check_public_directory(file->fd()));
     auto writable = parent->writable;
@@ -1393,7 +1402,7 @@ ErrorOr<FileAccessGrants::Handle> FileAccessGrants::child(
             if (errno != ENOENT)
                 return Error::from_errno(errno);
             if (bucket)
-                TRY(bucket->check_growth(0));
+                TRY(bucket->check_growth(0, 1));
             if (mkdirat(fd, basename.characters(), 0700) < 0 && errno != EEXIST)
                 return Error::from_errno(errno);
         }
@@ -2063,6 +2072,7 @@ ErrorOr<Optional<Vector<String>>> FileAccessGrants::resolve(
 }
 
 static constexpr u64 private_storage_quota = 64 * 1024 * 1024;
+static constexpr size_t private_storage_entry_limit = 4095;
 
 #ifndef AK_OS_WINDOWS
 static ErrorOr<void> measure_bucket(
@@ -2118,12 +2128,12 @@ static ErrorOr<void> measure_bucket(
 
 #endif
 
-ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth) const
+ErrorOr<void> FileAccessGrants::PrivateBucket::check_growth(u64 growth, size_t new_entries) const
 {
-    if (growth > private_storage_quota)
+    if (growth > private_storage_quota || new_entries > private_storage_entry_limit)
         return Error::from_errno(ENOSPC);
     auto bytes = private_storage_quota - growth;
-    size_t entries = 4095;
+    auto entries = private_storage_entry_limit - new_entries;
 #ifdef AK_OS_WINDOWS
     return WindowsFileAccess::measure_bucket(*directory, 64, entries, bytes);
 #else
@@ -2177,7 +2187,7 @@ ErrorOr<u64> FileAccessGrants::private_usage(StringView profile_data, StringView
 #endif
 
     auto measured = [&]() -> ErrorOr<u64> {
-        size_t entries = 4095;
+        auto entries = private_storage_entry_limit;
         auto remaining = private_storage_quota;
         auto private_area = TRY(open_profile_file_area(profile_data, false));
 #ifdef AK_OS_WINDOWS

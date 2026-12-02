@@ -240,8 +240,12 @@ picker. Persistent profiles keep files across navigation and application
 restarts. Named non-persistent sessions keep files until the session closes.
 Each origin has its own root. Native picker grants cannot enter the private
 backing directory.
-The filesystem stores up to 64 MiB per origin, including staged writes.
-`navigator.storage.estimate()` includes those bytes in the origin's
+The filesystem stores up to 64 MiB and 4,095 entries per origin.
+Both limits include writable staging files. Opening an existing file or
+directory still works at the entry limit. Creating a new entry or
+opening a writable stream fails with `QuotaExceededError` until space
+is available. Closing or aborting a writable stream releases its staging
+entry. `navigator.storage.estimate()` includes file bytes in the origin's
 reported storage usage from a Window, dedicated worker, or shared worker.
 
 Existing origin-private handles read the new contents after another

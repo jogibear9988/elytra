@@ -43,9 +43,56 @@ static ErrorOr<Web::HTML::SelectedFile> round_trip_drop(Web::HTML::SelectedFile 
     return decoder.decode<Web::HTML::SelectedFile>();
 }
 
+static void check_private_entry_quota()
+{
+    using Grants = Firefly::FileAccessGrants;
+    using Kind = Grants::Kind;
+    constexpr Grants::Document owner { 1, 1 };
+    QTemporaryDir profile;
+    require(profile.isValid(), "prepare an entry-quota profile");
+    auto profile_bytes = QFileInfo(profile.path()).canonicalFilePath().toUtf8();
+    StringView profile_path { profile_bytes.constData(),
+        static_cast<size_t>(profile_bytes.size()) };
+    Grants grants;
+    auto root = MUST(grants.admit_private(owner, profile_path, "entry-budget"sv));
+    QDir backing(profile.filePath("ElytraOriginFiles/entry-budget"));
+    for (int index = 0; index < 4094; ++index) {
+        QFile file(backing.filePath(QString::number(index)));
+        require(
+            file.open(QIODevice::WriteOnly | QIODevice::NewOnly), "seed the bucket entry limit");
+    }
+
+    auto file = MUST(grants.child(owner, root.token, "last"sv, Kind::File, true));
+    auto reopened = MUST(grants.child(owner, root.token, "last"sv, Kind::File, true));
+    require(MUST(grants.is_same_entry(owner, file.token, reopened.token)),
+        "create can reopen an existing file in a full bucket");
+    auto refuse = [](auto result) {
+        require(result.is_error() && result.error().is_errno() && result.error().code() == E2BIG,
+            "a full bucket refuses new physical entries");
+    };
+
+    refuse(grants.child(owner, root.token, "overflow-file"sv, Kind::File, true));
+    refuse(grants.child(owner, root.token, "overflow-dir"sv, Kind::Directory, true));
+    refuse(grants.begin_write(owner, file.token, false));
+    require(!backing.exists("overflow-file") && !backing.exists("overflow-dir")
+            && MUST(Grants::private_usage(profile_path, "entry-budget"sv)) == 0,
+        "refused entry growth leaves the bucket measurable");
+
+    MUST(grants.remove(owner, root.token, "0"sv, false));
+    auto stage = MUST(grants.begin_write(owner, file.token, false));
+    refuse(grants.child(owner, root.token, "while-writing"sv, Kind::File, true));
+    MUST(grants.finish_write(owner, stage, false));
+    auto directory = MUST(grants.child(owner, root.token, "last-dir"sv, Kind::Directory, true));
+    auto directory_alias
+        = MUST(grants.child(owner, root.token, "last-dir"sv, Kind::Directory, true));
+    require(MUST(grants.is_same_entry(owner, directory.token, directory_alias.token)),
+        "aborting a stage frees its entry slot and existing directories still open");
+}
+
 int main(int argc, char** argv)
 {
     QApplication application(argc, argv);
+    check_private_entry_quota();
     QMimeDatabase mime_database;
     VERIFY(
         Firefly::FilePicker::mime_patterns(mime_database, "image/*", 1) == QStringList { "*.png" });
